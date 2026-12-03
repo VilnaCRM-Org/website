@@ -1,4 +1,4 @@
-FROM public.ecr.aws/docker/library/node:24.18.0-alpine3.23@sha256:595398b0081eacda8e1c4c5b97b76cd1020e4d58a8ebcb4843b9bca1e79e7436 AS base
+FROM public.ecr.aws/docker/library/node:26.14.0-alpine3.23@sha256:b8c56f4bf34a261b6f580d6b0bc56cee3bd0271208a8457935d47d5778b411cc AS base
 
 # bash lives here, not in a devcontainer lifecycle command, so it carries the same
 # version pin as everything else: `devcontainer exec` hardcodes `bash -c`, but this
@@ -41,7 +41,7 @@ RUN node scripts/patchSwaggerServer.mjs && \
 # Static export needs neither the build toolchain nor node_modules, only `serve`
 # and `out/` — a clean base instead of inheriting `base` keeps the image within
 # the docker-perf budget. `curl` stays for the compose prod healthcheck.
-FROM public.ecr.aws/docker/library/node:24.18.0-alpine3.23@sha256:595398b0081eacda8e1c4c5b97b76cd1020e4d58a8ebcb4843b9bca1e79e7436 AS production
+FROM public.ecr.aws/docker/library/node:26.14.0-alpine3.23@sha256:b8c56f4bf34a261b6f580d6b0bc56cee3bd0271208a8457935d47d5778b411cc AS production
 
 RUN apk add --no-cache curl=8.22.0-r0 && \
     npm install -g serve@14.2.0
