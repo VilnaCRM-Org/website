@@ -45,6 +45,8 @@ this repository's `specs/README.md` naming (`<type>-<spec-name>-<date>.md` under
 | Correction pass 3 | - | epics, research, brief | main worker | |
 | Readiness 4 | implementation-readiness | readiness | independent review process | **PASS**: 0 blocking, 0 major, 2 minor (accepted) |
 | Review round 1 | - | all seven | main worker | 16 findings from the automated reviewer, all valid and corrected (see Review round 1) |
+| Review round 2 | - | readiness, run-summary | main worker | 2 findings from the automated reviewer, corrected (commit 8b2dc32; see Review round 2 note) |
+| Review round 3 | - | all seven | main worker | 9 findings from the third automated review, all valid and corrected (see Review round 3) |
 
 Bounded loop: 4 of `MAX_ITERATIONS=5` used.
 
@@ -82,7 +84,7 @@ applied while planning, with the evidence named.
 | ci-infrastructure-failure-diagnosis | repo | EXECUTE | deploy and sandbox red checks reasoning used in research 4.1 and 10 (infrastructure-wide failures vs code) |
 | ci-workflow | repo | EXECUTE | gates affected listed in architecture 5; ci/publish/promote workflows planned (T19.7.3) |
 | code-organization | repo | EXECUTE | new files placed under config/, scripts/ci/, deploy/, docs/ per existing conventions |
-| code-review | repo | NOT APPLICABLE | no review comments exist for this planning PR |
+| code-review | repo | EXECUTE | the review workflow was used: each finding of the automated review rounds was checked against the documents and the repository, then fixed or rejected with a reason (Review rounds 1, 2 and 3) |
 | complexity-management | repo | EXECUTE | generator split into importable core plus CLI (T19.3.3) to stay under metrics-policy |
 | contract-testing-workflow | repo | EXECUTE | checked: no change to USER_SERVICE_VERSION or gql documents is planned |
 | documentation-creation | repo | NOT APPLICABLE | documentation suite already exists; sync skill covers updates |
@@ -194,6 +196,37 @@ bundle. All 16 are valid. The counts are unchanged: 37 WEB-FR, 14 WEB-NFR, 12 st
 | 4816058842 | Iteration-4 outcome contradicts accepted-minor | Valid: n1 and n2 were accepted, not fixed | readiness iteration table; run-summary execution log; post-verdict row added |
 | 4816058847 | Four proposed stories, not three | Valid: S19.7, S19.8a, S19.8b, S19.9 | brief scope |
 
+## Review round 3 (automated review, 9 findings)
+
+The third automated review round left 9 findings. Each was checked against the current
+documents and the repository. All 9 are valid. The counts are unchanged: 37 WEB-FR, 14 WEB-NFR,
+12 stories, 59 tasks, 9 ADRs (the fixes extend existing requirements, tasks and ADRs, and add
+two design risks, R-16 and R-17, to the architecture risk table).
+
+| Id | Short name | Disposition | Where fixed |
+| --- | --- | --- | --- |
+| 4816421938 | Prior release assets are not retained across rollouts | Valid: the image holds only the current export, so a page of an earlier release gets 404 for its chunks, and the asset check of WEB-FR-33 runs only before the switch | architecture W-2 (retention for 14 days and at least two releases, copied from the previously promoted image; shared store rejected) and R-16; PRD WEB-FR-10, WEB-NFR-1; epics T19.3.5, T19.5.2, S19.3 and S19.5 acceptance |
+| 4816421941 | Runtime-config change can break the live S3 site before cutover | Valid: S19.1 does not run before S19.6 by dependency and the S3 path never runs the pod init step, so neutral defaults could ship. Ordering S19.1 after S19.6 is impossible (S19.6 depends on S19.5, which depends on S19.1 transitively, via S19.3 and S19.7), so the init script gets a build mode | architecture W-4 and R-17; PRD WEB-FR-1; epics T19.1.5, T19.1.7, S19.1 acceptance |
+| 4816421943 | HTML parity claim | Valid: W-4 changes every HTML document | architecture W-6 now claims unchanged rendered appearance and keeps the visual regression check |
+| 4816421945 | Edge not tested when it supplies error headers | Valid: T19.4.2 probed only the server, while W-7 allows the HTTPRoute layer | epics T19.4.2 (same checks through the edge in k3d when the fallback is selected; the gate fails if only the server was probed) |
+| 4816421946 | Noindex via init render | Valid: an init render changes HTML only and cannot set a response header or cover non-HTML | epics T19.5.3 (chart filter or server header rule, no init render); PRD WEB-FR-26 |
+| 4816421951 | Legacy endpoint before the runtime seam exists | Valid: S19.8a lands in P3, before S19.1 | epics T19.8.2 and T19.8.6 (build-time variable in S19.8a, moved to runtime config in S19.8b); PRD WEB-FR-31 and A-4; architecture W-9 |
+| 4816421955 | UX check attributed to the independent review | Valid: the section was written after the verdict | readiness front matter (`postVerdictSteps`) and the section heading and note; the independent steps list no longer names step 04 |
+| 4816421959 | Image listing as Q3 fallback | Valid: a listing cannot reject `/%73w.js` while keeping `/sw.js` | research Q3 (reject before decoding, edge fallback); PRD WEB-FR-11; epics T19.3.6 (encoded allow-listed name in the hostile table) |
+| 4816421961 | Code-review triage row | Valid: the row said no review comments exist while review rounds are recorded | run-summary skill-triage row changed to EXECUTE with the evidence |
+
+Review round 2 (commit 8b2dc32) answered two findings: the visual-baselines row of the readiness
+UX table now claims unchanged rendered appearance, and the round-1 count sentence was made
+precise. That fix missed the same claim in architecture W-6, which round 3 (4816421943)
+corrected.
+
+Follow-up to round 3, after an independent check of the fixes: the asset retention now states
+its limits (forward window during the canary accepted as residual risk R-16 with WEB-NFR-1
+narrowed, first image, roll-forward rollback, retained sets gated by the listing test); the
+build mode reads `.env.production`, runs after `lint-runtime-config`, and its test covers every
+value of the runtime schema; S19.8b and its scheduling note name the legacy endpoint; T19.1.5
+names website-infrastructure as the owner of the build that calls the mode. Counts unchanged.
+
 ## Open questions, warnings, next step
 
 1. Add S19.7 to S19.9 (about 9 more days) and S19.8a as a dependency of S14.12 in the org epics.
@@ -206,12 +239,12 @@ bundle. All 16 are valid. The counts are unchanged: 37 WEB-FR, 14 WEB-NFR, 12 st
 ## Artifact sha256
 
 ```text
-2f5d17b18aa87f16612b640b1af768c05a491f43980f99474673bbd14ee1cc7f  architecture-546-k8s-static-web-server-2026-12-06.md
+2b4932588a79c4d71a2ce6c6049746aaf51cf8217d6385a55ff7e9af79efb49a  architecture-546-k8s-static-web-server-2026-12-06.md
 a465b560d508527bf898a1f3fd870c56601b25930308cc706cbe7845b2238825  brief-546-k8s-static-web-server-2026-12-06.md
-f79d68b1b590f506f96c1255ef64e7f8918167dc50089515ccab366bf8f22775  epics-546-k8s-static-web-server-2026-12-06.md
-35b64f433f8cfaaaf07ab3abcf20d385f98ca8c01b97304f885b7c78bb142f4d  prd-546-k8s-static-web-server-2026-12-06.md
-3d2c9824ba8646c4332e33949bae9a38e18d383e2b859e40e7e02b2e8bd9ed28  readiness-546-k8s-static-web-server-2026-12-06.md
-192f3bd7916d3c8792b7fb641e6dbb0233b9fa936e798b868a608de766ef529f  research-546-k8s-static-web-server-2026-12-06.md
+6f71ef643de5e0b5be2a052716cbbf416ef02244e043fdbf96c434c6ed58393e  epics-546-k8s-static-web-server-2026-12-06.md
+b303f46843dab9e8e0b44dbb230cfc542c4558ec5653a8826874a6cbb110e26f  prd-546-k8s-static-web-server-2026-12-06.md
+715b80791f7bcefc9f646513b25a4e2092f492e08648f8aaac08a5afca94ac16  readiness-546-k8s-static-web-server-2026-12-06.md
+458e611ca0b0946713532662d57461e0fde5d1f4953add107a42cdeec1120a18  research-546-k8s-static-web-server-2026-12-06.md
 ```
 
 The sha256 of this file is not self-recorded; it appears in the commit.

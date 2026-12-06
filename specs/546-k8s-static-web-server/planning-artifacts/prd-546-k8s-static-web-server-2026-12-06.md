@@ -24,7 +24,7 @@ VilnaCRM-Org/bootstrap-infrastructure#311. Stories are in the
 
 | Id | Requirement | Acceptance | Org |
 | --- | --- | --- | --- |
-| WEB-FR-1 | One image digest shall serve test and prod. Environment-specific values (GraphQL endpoint, api origin for Sentry trace targets, Sentry DSN and sample rate, analytics id, flags endpoint) shall be supplied at start, never at build. | The same digest passes the same Playwright journey with two runtime configurations | FR-61 |
+| WEB-FR-1 | One image digest shall serve test and prod. Environment-specific values (GraphQL endpoint, api origin for Sentry trace targets, Sentry DSN and sample rate, analytics id, flags endpoint) shall be supplied at start, never at build. Until the DNS switch the S3 artifact is still published by CodePipeline without the init step, so the init script has a build mode that writes the production values (kept in `.env.production` for this mode only, until S19.9) into `out/` for that artifact. | The same digest passes the same Playwright journey with two runtime configurations | FR-61 |
 | WEB-FR-2 | Runtime values shall reach the browser as an inline JSON data block present in every exported HTML document, read synchronously, validated by a schema, with safe defaults. Operator-supplied values shall be serialised HTML-safe (`<`, `>`, `&`, U+2028 and U+2029 escaped) so no value can close the script element or inject markup. No fetched config file. | Unit test over the reader; rendering test with a hostile value such as `</script>`; Lighthouse mobile floor unchanged | FR-61 |
 | WEB-FR-3 | An init step shall render the block into an emptyDir copy of the site and fail non-zero, naming the variable, when a required value is missing or invalid. It shall never start the server on partial configuration. | Container test for each failure | FR-61, NFR-14 |
 | WEB-FR-4 | A build gate shall fail when `out/` contains an environment-specific value or a continuous-deployment header variable. The two `NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER_*` variables shall be removed. | Seeded-value test turns the gate red | FR-61 |
@@ -43,8 +43,8 @@ VilnaCRM-Org/bootstrap-infrastructure#311. Stories are in the
 | --- | --- | --- | --- |
 | WEB-FR-8 | One generator shall emit the static-web-server configuration from `config/routes.json`, `config/security-headers.json` and a new `config/serving-policy.json` (allowed directories, files and extensions, cache classes, 404 parameters). Output shall be deterministic and committed; a check mode shall fail CI on any hand edit or stale output. | Generator tests; drift check | FR-61 |
 | WEB-FR-9 | Route rewrites shall equal today's ROUTE_MAP: `/`, `/en`, `/en/`, `/en/docs/api`, `/en/docs/api/`, `/swagger`, `/swagger/`. `/offline` stays unmapped: it is excluded from the generated rewrite sources and requests for `/offline` return the 404 shape, while `/offline.html` is served. Every rewrite target shall exist in the export. | Live requests including `/offline`; minimality check | FR-61 |
-| WEB-FR-10 | The served root shall contain only allow-listed files (fail-closed by construction): allowed directories with allowed extensions, plus the exact root files. No source map, no unexported JSON, no dotfile except `.well-known/security.txt`. | Image listing test equals the allow-list | FR-61, NFR-14 |
-| WEB-FR-11 | Percent-escaped URIs and dot segments shall return the 404 and never be decoded to a file. | Table of hostile URIs against the server | FR-61 |
+| WEB-FR-10 | The served root shall contain only allow-listed files (fail-closed by construction): allowed directories with allowed extensions, plus the exact root files. No source map, no unexported JSON, no dotfile except `.well-known/security.txt`. The root also holds the hashed `_next/static` files of earlier releases inside the retention window (14 days, at least two releases), so an older open page still gets its chunks (ADR W-2). | Image listing test equals the allow-list plus the retained sets; rollout test | FR-61, NFR-14 |
+| WEB-FR-11 | Percent-escaped URIs and dot segments shall return the 404 and never be decoded to a file. Rejection happens before decoding, so an encoded spelling of an allow-listed file (such as `/%73w.js`) is also the 404. | Table of hostile URIs, including an encoded allow-listed name, against the selected server and edge | FR-61 |
 | WEB-FR-12 | Every rejected path shall return the synthetic 404: status exactly 404, `text/html; charset=utf-8`, `cache-control: public, max-age=60` and six security headers; for GET, a non-empty branded body containing `Page not found - VilnaCRM` and a robots `noindex` meta; for HEAD, the same status and headers (including content-type) and no body. Never 500, never the SPA shell with 200. | Shape test; `smoke-response-shape.sh` | FR-61 |
 | WEB-FR-13 | The six security headers shall be present on 200, 304 and 404 responses of every path class. A configuration that cannot be parsed shall stop the server (no pass-through). | `lint-headers` over live responses | FR-61, NFR-14 |
 | WEB-FR-14 | Cache classes shall be set by the server: `/_next/static/**` `public, max-age=31536000, immutable`; every other allowed path `public, max-age=0, must-revalidate`; conditional requests answered with 304. | Live header test per class | FR-61 |
@@ -69,7 +69,7 @@ VilnaCRM-Org/bootstrap-infrastructure#311. Stories are in the
 | WEB-FR-23 | Images shall be built, signed and attested by the org `service-publish.yml` (digest, cosign, SBOM, provenance); `ci.yml`, `publish.yml`, `promote.yml` shall call the org reusable workflows. `release-provenance.yml` is superseded. | Verify by digest in a render fixture | FR-35, FR-36, FR-46 |
 | WEB-FR-24 | `deploy/chart` shall consume the `vilna-service` library chart: Chart.yaml, values, schema, local, test and prod values, `release.yaml` (written only by the org App), thin templates, helm-unittest. Two replicas in prod, one in test. | helm-unittest; admission fixtures | FR-41, FR-43, FR-45, NFR-28 |
 | WEB-FR-25 | Probes shall use the server's health path; PodDisruptionBudget, spread, requests and limits inside the platform estimate; default-deny network policy with ingress only from the edge and observability, DNS egress only. | Render tests | FR-29, FR-43, NFR-19 |
-| WEB-FR-26 | HTTPRoutes shall serve the apex and `www` (and test twins) and one parallel host for the cutover. The test environment shall answer `X-Robots-Tag: noindex`. | Route render test; header test | FR-22 |
+| WEB-FR-26 | HTTPRoutes shall serve the apex and `www` (and test twins) and one parallel host for the cutover. The test environment shall answer `X-Robots-Tag: noindex` as an HTTP response header on HTML and non-HTML responses, set by a chart filter or a server header rule. | Route render test; header test on a page and an asset | FR-22 |
 | WEB-FR-27 | The pod shall expose Prometheus metrics or the chart shall document the edge-derived series, so the standard error-ratio and p95 recording rules work. | Metric series present in a k3d run | FR-50, NFR-26 |
 | WEB-FR-28 | A Tilt fragment shall build the `production` stage and port-forward to `website.localhost`. | `tilt ci` in the local platform | FR-55 |
 | WEB-FR-29 | The scheduled uptime check shall stay an out-of-cluster workflow with the alert issue; a failing probe shall raise the alert. | `tests/bats/uptime_workflow.bats` plus a failing-probe case | FR-54 |
@@ -79,7 +79,7 @@ VilnaCRM-Org/bootstrap-infrastructure#311. Stories are in the
 | Id | Requirement | Acceptance | Org |
 | --- | --- | --- | --- |
 | WEB-FR-30 | The site shall evaluate flags with the OpenFeature web SDK and the GO Feature Flag web provider at the flags endpoint from runtime config. The flags endpoint is a build-time variable in S19.8a and moves to the runtime config in S19.8b. The code default of every flag is off; an unreachable relay shall not block render. | Jest and Playwright with the relay down | FR-52, FR-75 |
-| WEB-FR-31 | The sign-up path shall call the Kubernetes user API only when `user-service.k8s-exposure` is on for the session. Off means route disabled: under A1-true the existing unavailable state; under A1-false the optional legacy GraphQL endpoint of the runtime config. | Playwright for on and off, per A1 outcome | FR-75 |
+| WEB-FR-31 | The sign-up path shall call the Kubernetes user API only when `user-service.k8s-exposure` is on for the session. Off means route disabled: under A1-true the existing unavailable state; under A1-false the optional legacy GraphQL endpoint (a build-time variable in S19.8a, the runtime config from S19.8b). | Playwright for on and off, per A1 outcome | FR-75 |
 | WEB-FR-32 | `deploy/flags/test.yaml` and `prod.yaml` shall exist and pass `flags-lint`. | Lint | FR-52 |
 
 ### G. Cutover and retirement (S19.6, S19.9, S20.2)
@@ -96,7 +96,7 @@ VilnaCRM-Org/bootstrap-infrastructure#311. Stories are in the
 
 | Id | Requirement | Measure | Org |
 | --- | --- | --- | --- |
-| WEB-NFR-1 | No downtime at the switch or on release | Probe record; rollout with `maxUnavailable` 0 | NFR-5 |
+| WEB-NFR-1 | No downtime at the switch or on release, and no 404 for a hashed asset of an earlier release still open in a browser. Accepted residual risk (R-16): during a canary step a page of the new release may get 404 for a new chunk from a replica of the previous release | Probe record; rollout with `maxUnavailable` 0; rollout asset test in k3d (earlier-release pages must pass; the forward case is recorded, not gated) | NFR-5 |
 | WEB-NFR-2 | Behavioural parity: no response property listed in research 3.2 may regress | Parity table | NFR-5 |
 | WEB-NFR-3 | Supply chain: 100 percent of image references by digest, signed, admitted | Admission fixtures | NFR-11 |
 | WEB-NFR-4 | Hardening: non-root, read-only root, Pod Security restricted, default-deny network | Render and admission tests | NFR-13, NFR-14 |
@@ -118,7 +118,7 @@ VilnaCRM-Org/bootstrap-infrastructure#311. Stories are in the
 | A-1 | A new `config/serving-policy.json` is acceptable as the third generator source. |
 | A-2 | The parallel host is `web-k8s` on the apex domain (bootstrap decides). |
 | A-3 | Test indexing is blocked by a response header; canonical artifacts stay unchanged. |
-| A-4 | Under A1-true, exposure off equals the existing unavailable state; under A1-false it selects the legacy GraphQL endpoint. |
+| A-4 | Under A1-true, exposure off equals the existing unavailable state; under A1-false it selects the legacy GraphQL endpoint (a build-time variable in S19.8a, runtime config from S19.8b). |
 | A-5 | Helper scripts follow this repository's conventions (mjs and bash), not new Python, because repository rules win over the org default. |
 | OQ-1 | HTTPRoute filters and probe path overrides in `vilna-service` (E7). |
 | OQ-2 | Whether bootstrap provides one shared asset-check helper. |

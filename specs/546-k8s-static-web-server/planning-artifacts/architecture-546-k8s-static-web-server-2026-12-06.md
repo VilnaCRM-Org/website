@@ -82,7 +82,35 @@ for a fixed environment pair, which loses the one-digest property and is not pre
 - Consequences: `.map`, stray JSON and dotfiles cannot be served because they are not there.
   A new exported path that is not allow-listed disappears from the image, and
   `verify-edge-allowlist` (completeness over `out/`) fails the build, as it does today.
-- Rejected: shipping all of `out/` and blocking by rules (default-allow, regresses #383).
+- Retention of prior release assets: a visitor can keep an older page open across a release,
+  and that page still requests the hashed chunks of its own build. So the image root also holds
+  the hashed `_next/static` files of earlier releases. The build copies them from the
+  previously promoted image into the new one and records each retained set with its release
+  date in a manifest inside the image. Sets older than the retention window are dropped. The
+  window is 14 days and never fewer than the two previous releases, which covers the supported
+  client lifetime (a browser tab left open). Hashed names do not collide across releases, and
+  the allow-list filter applies to the retained files like any other. A replica of any release
+  therefore answers 200 for the chunks of every earlier release in the window, during and
+  after a rollout. `maxUnavailable: 0` alone does not give this.
+- Limits of retention. (1) It is backward only. The deploy is an Argo Rollouts canary (section
+  2), so while it runs a page served by a new replica can request a chunk of the new release
+  from a replica of the previous one, which does not hold it. This forward window lasts for
+  the canary steps only; it is recorded as an accepted residual risk (R-16) and not removed,
+  because a blue-green switch would replace the canary the platform and WEB-NFR-1 assume.
+  (2) The first image has no promoted predecessor, so it starts with an empty manifest and is
+  built from the same commit as the last S3 release; the pre-switch asset check (WEB-FR-33)
+  proves that the assets of that release are served. (3) A rollback is a roll-forward: the
+  earlier commit is rebuilt on top of the current promoted image, so the newer chunks stay in
+  the retained sets. Redeploying an older digest is not used for a release rollback; if the
+  controller reverts a canary to the older digest, that digest lacks the newer chunks, pages of
+  the newer release get 404 for them, and this is recorded as part of R-16. The DNS rollback of
+  the switch (frozen S3 stack) is unaffected. (4) `verify-edge-allowlist` completeness over
+  `out/` does not cover retained sets, so the listing test of T19.3.5 is their gate. The
+  predecessor digest is recorded in the image provenance, the build needs read access to the
+  promoted image in the registry, and the image size measurement includes retained-set growth.
+- Rejected: shipping all of `out/` and blocking by rules (default-allow, regresses #383); a
+  shared asset store (a new stateful dependency that the fail-closed image listing cannot
+  check).
 
 ### ADR W-3 Three sources, one generator, committed output
 
@@ -109,7 +137,15 @@ for a fixed environment pair, which loses the one-digest property and is not pre
   end the data block; the schema validation runs before the write.
 - Consequences: no extra request, no blocking script, CSP unaffected (data block). Tests of
   `env.ts` split in two. `NEXT_PUBLIC_*` for runtime values disappear from `.env` and from
-  the build.
+  the build of the image; the only exception is the build mode below.
+- Until the DNS switch the production site is still the `out/` export published to S3 by
+  CodePipeline, and that path never runs the pod init step. So the init script has a build
+  mode that renders the production values into `out/` for the S3 artifact (same schema, same
+  serialiser). The build mode reads the production values from `.env.production`, which keeps
+  them, and only for this mode, until S19.9 removes the mode; the values are not inlined into
+  the bundle. It runs after `lint-runtime-config` has checked the plain `out/`. The build mode
+  is removed with the CloudFront path in S19.9. S19.1 can then land before the switch without shipping neutral
+  defaults to the live site.
 - Rejected: a fetched `runtime-config.json` (extra round trip on the critical path); a
   blocking `runtime-config.js` (LCP cost).
 
@@ -130,7 +166,8 @@ for a fixed environment pair, which loses the one-digest property and is not pre
   Lighthouse, visual, a11y, memory-leak, load and e2e run against it (health command
   adapted: the server image may have no curl).
 - Consequences: finds real header and routing issues before deploy; visual baselines are
-  unchanged because HTML is unchanged; Lighthouse and load numbers may move slightly with
+  unchanged because the rendered appearance is unchanged (the runtime block changes the HTML
+  source, so the visual regression check stays); Lighthouse and load numbers may move slightly with
   compression, and any floor change is raise-only.
 
 ### ADR W-7 Headers in two layers if the server skips error responses
@@ -158,7 +195,8 @@ for a fixed environment pair, which loses the one-digest property and is not pre
   (S28.5); this plan is valid for the web provider.
 - Consequences: relay outage leaves features dark; the sign-up submit consults the
   `user-service.k8s-exposure` flag only. Off means route disabled (A1-true: existing
-  unavailable state; A1-false: optional legacy GraphQL endpoint from runtime config, OQ-5).
+  unavailable state; A1-false: optional legacy GraphQL endpoint, OQ-5). In S19.8a (P3) the legacy endpoint is a
+  build-time variable like the flags endpoint; S19.8b moves both to runtime config.
 
 ## 4. Mapping of CloudFront behaviour to server configuration
 
@@ -213,3 +251,5 @@ See research section 10 (R-1 to R-9). Additional design risks:
 | R-13 | Compression changes Lighthouse numbers | Raise-only floors; measure before and after |
 | R-14 | Two parallel gate sets drift | Phase 1 parity table; one story owns removal |
 | R-15 | Flag provider choice may change in S28.5 | Web code behind one module; tests mock the provider interface |
+| R-16 | An older open page requests hashed chunks that a new image no longer holds, so a new replica answers 404 | Retention of prior release assets (W-2); listing and rollout tests (T19.3.5, T19.5.2). Residual, accepted: during the canary a page of the new release can request a new chunk from a replica of the previous release, and a revert to an older digest lacks the newer chunks; the canary steps are short, a failed chunk fails only that load, and release rollback is a roll-forward |
+| R-17 | S19.1 lands before the switch and the S3 build ships neutral runtime defaults to the live site | Build mode of the init script renders production values into `out/` (W-4, T19.1.5) |

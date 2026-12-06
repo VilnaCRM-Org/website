@@ -34,12 +34,12 @@ none edits a gate to turn it green. Production source gets no comments and no in
 | S19.7 | Image on static-web-server, publish and promote (proposed) | P4 | - | 3 | no | S19.3, S6.x publish workflow, S7 chart |
 | S19.5 | Chart, apex and `www` routes, uptime check | P4 | 2 | 2 | no | S19.3, S19.7, S3.10 |
 | S19.8a | Flag client and sign-up gate with a build-time flags endpoint (proposed) | P3, before S14.12 | - | 2 | no | S9.6, S28.5 |
-| S19.8b | Move the flags endpoint to runtime config (proposed) | P4 | - | 1 | no | S19.1, S19.8a |
+| S19.8b | Move the flags and legacy endpoints to runtime config (proposed) | P4 | - | 1 | no | S19.1, S19.8a |
 | S20.2 | Consumer verification of the ui-toolkit tarball | P4 | 2 | 2 | no | S20.1 |
 | S19.6 | website DNS switch | P4 | 1 | 1 (website side) | yes | S19.4, S19.5, S18.6, S3.11 |
 | S19.9 | Retire the AWS delivery path, re-point guardrails (proposed) | P4 to P5 | - | 3 | partly | per task: T19.9.1 S30.6 (D3); T19.9.3 S19.6; T19.9.6 S11.3 |
 
-Org stories S19.1 to S19.6 total 10 days (S20.2 adds 2); repo estimate about 25 days including the proposed stories. NFR coverage by task: WEB-NFR-1 S19.5 and S19.6 probes; 2 S19.4 parity; 3 S19.7; 4 S19.5; 5 S19.7 (T19.7.5); 6 T19.1.6; 7 S19.7 (T19.7.3); 8 and 9 T19.7.5; 10 S19.9; 11 T19.7.5; 12 every story; 13 T19.3.8; 14 S19.9.
+Org stories S19.1 to S19.6 total 10 days (S20.2 adds 2); repo estimate about 25 days including the proposed stories. NFR coverage by task: WEB-NFR-1 S19.5 (rollout asset test, T19.5.2) and S19.6 probes; 2 S19.4 parity; 3 S19.7; 4 S19.5; 5 S19.7 (T19.7.5); 6 T19.1.6; 7 S19.7 (T19.7.3); 8 and 9 T19.7.5; 10 S19.9; 11 T19.7.5; 12 every story; 13 T19.3.8; 14 S19.9.
 
 ## Story S28.3-W: Web provider slice (website side of E28)
 
@@ -70,7 +70,7 @@ test and prod.
 Tasks:
 
 - T19.1.1 Inventory every `NEXT_PUBLIC_*` consumer in `src` and `pages` and classify build or
-  runtime (research section 7). Output: a table in `docs/` (new `docs/runtime-config.md`).
+  runtime (research section 7). Output: a table in `docs/` (new `docs/runtime-config.md`). Also record which in-repo make target the S3 build (CodeBuild, owned by website-infrastructure) calls.
 - T19.1.2 Add `src/config/runtime/` (source reader, schema, types) modelled on the crm
   `app-config-source` and `app-config-schema` split: dependency-free reader on the paint
   path, schema-validated accessor elsewhere. Place it where dependency-cruiser's allowed
@@ -86,18 +86,25 @@ Tasks:
   (re-grep first; the list is from a read of `main`).
 - T19.1.5 Init step: `scripts/render-runtime-config.mjs` copies the served root into the
   emptyDir and rewrites the block in each document; validates with the same schema; exits
-  non-zero naming the variable. Values are serialised HTML-safe (escape `<`, `>`, `&`, U+2028, U+2029) and a Jest test renders a hostile value such as `</script>` and asserts the block stays one intact data block and parses back to the original value. Decide the image variant (shell or separate init image),
-  measure copy time and size, size the startup probe from it.
-- T19.1.6 `make lint-runtime-config` (the flags endpoint is exempt until T19.8.6 lands, which may share this PR): scans `out/` for values that must be runtime (a seeded
+  non-zero naming the variable. It also has a build mode that rewrites the block in `out/`
+  with the production values from `.env.production`, which keeps them (and only for this mode) until S19.9 removes the mode; it runs after `lint-runtime-config` has checked the plain `out/`. The CodeBuild project lives in website-infrastructure, so T19.1.1 names the in-repo make target that CodeBuild calls and the build mode is hooked into that target; if it cannot be, a buildspec change in website-infrastructure is an explicit dependency of S19.1. The CodePipeline build that
+  publishes to S3 runs this mode, so the live site keeps its
+  GraphQL endpoint, Sentry and analytics values until the switch; the mode is removed in
+  S19.9 with the CloudFront path. Values are serialised HTML-safe (escape `<`, `>`, `&`, U+2028, U+2029) and a Jest test renders a hostile value such as `</script>` and asserts the block stays one intact data block and parses back to the original value. Decide the image variant (shell or separate init image),
+  measure copy time and size (including the growth of the retained asset sets, T19.3.5), size the startup probe from it.
+- T19.1.6 `make lint-runtime-config` (the flags endpoint and the optional legacy GraphQL endpoint are exempt until T19.8.6 lands, which may share this PR): scans `out/` before the build mode runs, for values that must be runtime (a seeded
   environment value) and for the CD header variables. It needs a build, so it runs from
   `validate-build-artifact.sh` after `build-out`, not in the hermetic `make lint`; Bats case
   that seeds a value and expects red. The WEB-NFR-6 grep gate (no AWS reference in image or chart) is added in T19.7.5 where the image and chart exist.
 - T19.1.7 Playwright: one build, two runtime configurations, same journey; asserts the GraphQL
-  endpoint the form posts to differs.
+  endpoint the form posts to differs. A Jest or Bats case runs the build mode over a fixture
+  `out/` and asserts that every value of the runtime schema (the GraphQL endpoint, Sentry DSN and sample rate, analytics id, trace targets, the flags endpoint and, under A1-false, the legacy GraphQL endpoint) is in
+  every document (the S3 artifact is not left on neutral defaults).
 
 Acceptance:
 
 - Given one image, when started with test and prod configuration, then each serves correctly.
+- Given the S3 build before the switch, when the build mode has run, then every document of `out/` carries every production runtime value of the schema, including the flags endpoint and, under A1-false, the legacy GraphQL endpoint, and none of the neutral defaults.
 - Given a build-time environment variable in the bundle, when the check runs, then it fails.
 - Given a missing required value, when the init step runs, then it exits non-zero naming it.
 - Given a value containing `</script>`, when the block is rendered, then the document still has one data block and the value round-trips unchanged.
@@ -146,9 +153,12 @@ Tasks:
   JSON, cache classes, hostile-input table, refuses an empty allow-list, refuses an unknown
   header name.
 - T19.3.5 Image-root filter step (build-time copy of the allow-listed subset) and the listing
-  test (used in S19.4 and S19.7).
+  test (used in S19.4 and S19.7). The step also copies the hashed `_next/static` files of the
+  previous releases from the previously promoted image (ADR W-2: 14 days, never fewer than two
+  releases) and writes the retention manifest. Listing tests: the retained sets are present,
+  a set past the window is absent, and retained files obey the allow-list.
 - T19.3.6 Regression specs: `/en` returns the English landing and `/en/docs/api` the docs page
-  (named after #333); `/secret.json`, `/.env`, `/x.map`, `/offline`, `%2E` forms return the 404 shape; `/offline.html` returns 200.
+  (named after #333); `/secret.json`, `/.env`, `/x.map`, `/offline`, `%2E` forms return the 404 shape; `/offline.html` returns 200. The hostile table includes an encoded spelling of an allow-listed file (`/%73w.js` against `/sw.js`) and expects the 404 shape, so decoding is rejected before any file lookup, on the selected server and, if the Q3 fallback is used, through the edge.
 - T19.3.8 Add guardrail assertions B2 (generated configuration present, deterministic, generator
   coverage pinned at 100 in `jest.config.ts`) and D2 (generated output drift and size sanity)
   beside B and D, with Bats cases (WEB-FR-18). The generated 404 document keeps the `noindex`
@@ -162,6 +172,7 @@ Acceptance:
 - Given the sources, when the generator runs, then output is byte-identical on a second run.
 - Given a hand edit to the generated file, when CI runs, then it fails.
 - Given the hostile URI table, when requested, then every row is the 404 shape.
+- Given an image built after a release, when listed, then it holds the hashed assets of the releases inside the retention window.
 - Given class 1 and class 2 paths, when requested, then the cache directives match.
 
 Verification: generator tests, live-server spec, `make test-a11y` on the generated 404, `make generate-serving-config SERVING_CONFIG_CHECK=1`.
@@ -177,7 +188,7 @@ Tasks:
 - T19.4.2 `lint-headers.mjs`: add a live mode as its own target `make lint-headers-live` (outside the container-run `lint` aggregate; runs in the image job of S19.7 and on the host with the pinned binary) that requests a running server (the image from
   S19.7 when Docker is available, otherwise the pinned server binary on the host path used by
   `EXEC_MODE=host`; the container has no Docker socket) for a page, an asset, an unknown path and HEAD, plus a conditional GET (`If-None-Match` or `If-Modified-Since` with the validator of the first response) that must return 304, asserting the
-  policy baseline and the minimum-denied features on each, and on the 304 the six headers and the applicable cache directive; keep the baseline table.
+  policy baseline and the minimum-denied features on each, and on the 304 the six headers and the applicable cache directive; keep the baseline table. If T19.3.1 shows that the server omits headers on error responses and the HTTPRoute header layer of ADR W-7 is selected, the same checks for the 404 and the other error responses also run through the edge in k3d (S19.5), and the gate fails when only the server was probed.
 - T19.4.3 Parity table in `docs/serving.md`: every case of `cloudfront-routing.test.ts` and
   `cloudfront-security-headers.test.ts` mapped to a generator test, a live test or marked
   "not applicable: reason" (for example the fail-open catch).
@@ -232,11 +243,11 @@ Tasks:
 - T19.5.1 `deploy/chart`: Chart.yaml (library dependency), values, `values.schema.json`,
   local, test, prod values, thin template, `release.yaml` placeholder written only by the org
   App (never by a human or agent), helm-unittest tests.
-- T19.5.2 Values: 2 replicas prod, 1 test, rollout `maxUnavailable` 0 (WEB-NFR-1); probe paths; resources; PDB; hostname spread;
+- T19.5.2 Values: 2 replicas prod, 1 test, rollout `maxUnavailable` 0 (WEB-NFR-1); rollout test in k3d (WEB-NFR-1, ADR W-2): hold a page of release N open, roll out release N+1, then request every hashed asset of that page through the Service, before, during (replicas of both releases answer) and after the rollout, and expect 200 each time, plus one asset past the retention window expecting the 404 shape. Forward case: load a page served by an N+1 replica during the canary and request its assets while N replicas still answer; the test records the status per step and does not gate on it, because the residual window is accepted in R-16 (any 404 must be limited to the canary steps and must clear once the rollout completes). Also a roll-forward test: rebuild the earlier commit on the current image and assert that the newer chunks are still present; probe paths; resources; PDB; hostname spread;
   default-deny network with edge and observability ingress and DNS egress only; Pod Security
   restricted.
 - T19.5.3 HTTPRoutes: apex, `www`, test twins, parallel host; test `X-Robots-Tag: noindex`
-  (chart filter or init render, per OQ-1); a route pointing at a missing Service fails render.
+  as an HTTP response header on every response, HTML and non-HTML, from a chart filter or a server header rule enabled for the test environment (per OQ-1; an init render of the HTML cannot satisfy WEB-FR-26); a route pointing at a missing Service fails render.
 - T19.5.4 Metrics: ServiceMonitor and recording-rule inputs; confirm series in k3d (Q6).
 - T19.5.5 `deploy/flags/test.yaml` and `prod.yaml` (empty definitions) passing `flags-lint`.
 - T19.5.6 Uptime check: keep `uptime-check.yml` out of cluster; add a Bats case where a failing
@@ -246,6 +257,7 @@ Acceptance:
 
 - Given the chart, when rendered, then it passes admission fixtures.
 - Given the uptime check failing, when it runs, then an alert issue is raised.
+- Given a page of the previous release and a rollout to a new release, when its hashed assets are requested from any replica, then each returns 200.
 
 Verification: helm-unittest, render fixtures, k3d install, Bats. Traces: WEB-FR-24 to 27, 29, 32.
 
@@ -256,8 +268,7 @@ Tasks:
 - T19.8.1 `src/config/flags/` with provider initialisation after first paint, anonymous
   session key, defaults off. In S19.8a the flags endpoint comes from a build-time variable (the runtime seam of S19.1 is not yet available in P3); T19.8.6 moves it to the runtime config.
 - T19.8.2 Gate the sign-up submit on `user-service.k8s-exposure` (A-4): off is route disabled,
-  the existing unavailable state under A1-true, or the optional legacy GraphQL endpoint of the runtime
-  config under A1-false.
+  the existing unavailable state under A1-true, or the optional legacy GraphQL endpoint under A1-false. In S19.8a that legacy endpoint is a build-time variable, as the runtime config does not exist in P3; T19.8.6 moves it to the runtime config.
 - T19.8.3 Jest with a mocked provider; Playwright for flag on, off, relay down (site loads).
 - T19.8.4 Bundle budget check against `lighthouserc*.js`; no floor change.
 - T19.8.5 Accessibility: the unavailable state is announced as today; `make test-a11y`.
@@ -269,9 +280,9 @@ Acceptance:
 - Given the flag off, when the form submits, then the Kubernetes route is not called and the A1 outcome applies (unavailable state, or the legacy origin).
 
 Verification: Jest, Playwright, `make test-a11y`. Traces: WEB-FR-30, 31. Depends on S9.6, S28.5 (S19.8b also S19.1).
-Scheduling decision: the org rehearses the ladder (S14.12, P3) before P4, and S19.1 (runtime config) depends on crm S18.1 in P4. So S19.8a (T19.8.1, T19.8.2, T19.8.3 to T19.8.5) lands in P3 with the flags endpoint read from a build-time variable, and S19.8b (T19.8.6) moves the endpoint into the runtime block once S19.1 lands. The orchestrator is asked to add S19.8a as a dependency of S14.12.
+Scheduling decision: the org rehearses the ladder (S14.12, P3) before P4, and S19.1 (runtime config) depends on crm S18.1 in P4. So S19.8a (T19.8.1, T19.8.2, T19.8.3 to T19.8.5) lands in P3 with the flags endpoint and the optional legacy GraphQL endpoint read from build-time variables, and S19.8b (T19.8.6) moves both endpoints into the runtime block once S19.1 lands. The orchestrator is asked to add S19.8a as a dependency of S14.12.
 
-- T19.8.6 Move the flags endpoint from the build-time variable to the runtime block; Playwright with two configurations.
+- T19.8.6 Move the flags endpoint and the optional legacy GraphQL endpoint from their build-time variables to the runtime block; Playwright with two configurations.
 
 ## Story S20.2: Consumer verification of the ui-toolkit tarball
 
@@ -375,7 +386,7 @@ Verification: `make lint`, `make test-bats`, grep. Traces: WEB-FR-18, 35. Depend
 - [ ] S19.6 website DNS switch (human-only)
 - [ ] S19.7 Image on static-web-server, publish and promote (proposed)
 - [ ] S19.8a Flag client and sign-up gate, build-time endpoint (proposed, P3, before S14.12)
-- [ ] S19.8b Flags endpoint in runtime config (proposed, P4)
+- [ ] S19.8b Flags and legacy endpoints in runtime config (proposed, P4)
 - [ ] S19.9 Retire the AWS delivery path, re-point guardrails (proposed)
 - [ ] S20.2 Consumer verification of the ui-toolkit tarball
 ```

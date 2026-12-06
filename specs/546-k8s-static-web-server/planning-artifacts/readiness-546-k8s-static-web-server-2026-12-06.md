@@ -5,9 +5,10 @@ stepsCompleted:
   - step-01-document-discovery
   - step-02-prd-analysis
   - step-03-epic-coverage-validation
-  - step-04-ux-alignment
   - step-05-epic-quality-review
   - step-06-final-assessment
+postVerdictSteps:
+  - step-04-ux-alignment
 inputDocuments:
   - ./research-546-k8s-static-web-server-2026-12-06.md
   - ./brief-546-k8s-static-web-server-2026-12-06.md
@@ -35,6 +36,8 @@ summarises them.
 | 3 | FAIL | 0 blocking, 1 major (P1), 5 minor | All corrected |
 | 4 | PASS | 0 blocking, 0 major, 2 minor | n1 and n2 accepted, not fixed (see Accepted minor findings) |
 | Post-verdict | Automated review round 1 | 16 findings, all verified valid | All corrected; see the run summary, Review round 1 |
+| Post-verdict | Automated review round 2 | 2 findings, corrected in commit 8b2dc32 | See the run summary, Review round 2 |
+| Post-verdict | Automated review, third round | 9 findings, all verified valid | All corrected; see the run summary, Review round 3 |
 
 ## Blocking and major findings and how they were fixed
 
@@ -52,7 +55,10 @@ summarises them.
 | M8, M9 | NFRs without tasks; ECR bases beyond the main Dockerfile | Per-task NFR line; WEB-FR-37 covering all six Dockerfiles |
 | N3 | Blocking smoke checks would break the scheduled uptime workflow before the switch | Blocking for in-cluster hosts first, production origin after T19.9.3 |
 
-## UX alignment (step 04)
+## UX alignment (step 04, added after the verdict)
+
+The independent review skipped this step. The section below was written by the main worker
+after the iteration 4 verdict and has not been independently assessed.
 
 No UX specification exists for this work and none is required: the brief puts any UI or copy
 change out of scope. The user-visible and accessibility behaviour that the plan does touch was
