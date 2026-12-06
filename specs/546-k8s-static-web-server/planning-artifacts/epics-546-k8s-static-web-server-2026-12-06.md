@@ -155,7 +155,7 @@ Tasks:
 - T19.3.5 Image-root filter step (build-time copy of the allow-listed subset) and the listing
   test (used in S19.4 and S19.7). The step also copies the hashed `_next/static` files of the
   previous releases from the previously promoted image (ADR W-2: 14 days counted from the moment the release stopped serving pages, never fewer than two
-  releases), records the predecessor digest it copied from, and writes the retention manifest (release, release date, end-of-service moment). For the first image it copies the `_next/static` sets of the S3 releases still inside the window from the S3 bucket or the retained artifacts, one manifest entry each. Listing tests: the retained sets are present,
+  releases), records the predecessor digest it copied from, and writes the retention manifest (release, release date, end-of-service moment). For the first image it copies the `_next/static` sets of the S3 releases still inside the window from the S3 bucket or the retained artifacts, one manifest entry each; the end-of-service moment of an earlier S3 release is the S3 deployment of its successor, and the last S3 release is recorded open-ended until the first build after the DNS switch writes the recorded switch moment as its end of service. Listing tests: the retained sets are present,
   a set that stopped serving pages more than 14 days ago and is beyond the two most recent previous releases is absent, the second-previous release is still present even when it stopped serving pages more than 14 days ago (the two-release minimum), a release with an old release date that stopped serving pages recently is present, the first image holds the seeded S3 sets and they equal the in-window S3 releases and sets derived from the S3 deploy history and bucket listing (a source outside the image; a missing release fails the test), and retained files obey the allow-list.
 - T19.3.6 Regression specs: `/en` returns the English landing and `/en/docs/api` the docs page
   (named after #333); `/secret.json`, `/.env`, `/x.map`, `/offline`, `%2E` forms return the 404 shape; `/offline.html` returns 200. The hostile table includes an encoded spelling of an allow-listed file (`/%73w.js` against `/sw.js`) and expects the 404 shape. When the Q3 fallback is not selected, the direct-server table must give the 404 shape for every row. When Q3 shows that the server decodes `/%73w.js` and the edge fallback is selected, the direct server may legitimately return `/sw.js` with 200, so the direct-server rows are recorded but not required, and the edge run must give the 404 shape. The edge run in k3d happens in every case, not only when the fallback is chosen.
@@ -324,7 +324,8 @@ Tasks:
   stored under `src/test/load`. Test-zone rehearsal record: switch and revert the test apex and
   `www` records with probes at zero failures (org criterion).
 - T19.6.3 Switch runbook section in `docs/deployment-runbook.md`: preconditions, TTL drop 24
-  hours ahead, switch, rollback (including the check that the additive `_next/static` upload record covers every release promoted since the switch, T19.7.3), soak; test-zone rehearsal first.
+  hours ahead, switch (recording the switch moment, which the next build writes into the
+  manifest as the end of service of the last S3 release, T19.3.5), rollback (including the check that the additive `_next/static` upload record covers every release promoted since the switch, T19.7.3), soak; test-zone rehearsal first.
 - T19.6.4 A human approves and runs the Pulumi change (bootstrap S3.11). Agents do not.
 
 Acceptance:

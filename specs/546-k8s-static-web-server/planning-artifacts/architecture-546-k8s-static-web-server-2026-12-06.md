@@ -88,7 +88,8 @@ for a fixed environment pair, which loses the one-digest property and is not pre
   previously promoted image into the new one and records each retained set in a manifest
   inside the image, with its release date and with the moment it stopped serving pages (the
   promotion of its successor); the next build writes the end-of-service moment of each release
-  into the manifest, taking it from the promotion time of the current promoted image. Sets whose release stopped serving pages more than 14 days ago
+  into the manifest, taking it from the promotion time of the current promoted image (except the last S3
+  release, which stays open-ended until the DNS switch; see limit (2) below). Sets whose release stopped serving pages more than 14 days ago
   are dropped, unless the release is one of the two most recent previous releases. The window
   is therefore measured from the end of service of a release, not from its release date, and
   is never fewer than the two previous releases; it covers the supported client lifetime (a
@@ -109,8 +110,12 @@ for a fixed environment pair, which loses the one-digest property and is not pre
   because the platform rollout uses a canary (section 1) and this plan does not replace it.
   (2) The first image has no promoted predecessor, so it is seeded: it holds the `_next/static`
   sets of the S3 releases still inside the window (taken from the S3 bucket or the retained
-  artifacts of earlier builds), one manifest entry each with its end-of-service moment, and it
-  is built from the same commit as the last S3 release. The pre-switch check (WEB-FR-33)
+  artifacts of earlier builds), one manifest entry each with its end-of-service moment (the S3 deployment of its
+  successor), and it is built from the same commit as the last S3 release. The last S3
+  release still serves through CloudFront until the DNS switch, so its entry is open-ended in
+  the first image; the cutover records the switch moment, and the first build after the switch
+  writes it into the manifest as that release's end of service, so its 14 days start at the
+  switch. The pre-switch check (WEB-FR-33)
   proves that the assets of that release (current CloudFront `index.html`) and the seeded
   assets of the earlier S3 releases answer 200 through the new path. The expected list of S3
   releases and their `_next/static` sets does not come from the image: it is derived from a

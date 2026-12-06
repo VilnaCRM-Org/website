@@ -40,6 +40,7 @@ summarises them.
 | Post-verdict | Automated review, third round | 9 findings, all verified valid | All corrected; see the run summary, Review round 3 |
 | Post-verdict | Automated review, fourth round | 4 findings, all verified valid | All corrected; see the run summary, Review round 4 |
 | Post-verdict | Automated review, fifth round | 6 findings, all verified valid | All corrected; see the run summary, Review round 5 |
+| Post-verdict | Automated review, sixth round | 1 finding, verified valid | Corrected; see the run summary, Review round 6 |
 
 ## Blocking and major findings and how they were fixed
 

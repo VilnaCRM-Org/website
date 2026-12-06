@@ -49,6 +49,7 @@ this repository's `specs/README.md` naming (`<type>-<spec-name>-<date>.md` under
 | Review round 3 | - | all seven | main worker | 9 findings from the third automated review, all valid and corrected (see Review round 3) |
 | Review round 4 | - | prd, epics, architecture, readiness | main worker | 4 findings from the fourth automated review, all valid and corrected (see Review round 4) |
 | Review round 5 | - | prd, epics, architecture, readiness, run-summary | main worker | 6 findings from the fifth automated review, all valid and corrected (see Review round 5) |
+| Review round 6 | - | epics, architecture, run-summary | main worker | 1 finding from the sixth automated review, valid and corrected (see Review round 6) |
 
 Bounded loop: 4 of `MAX_ITERATIONS=5` used.
 
@@ -265,6 +266,12 @@ tasks, and add one design risk, R-18, to the architecture risk table).
 | 4816629429 | S19.1 requires endpoints that move later | Valid: S19.1 asserted the flags and legacy endpoints in every document, but T19.8.6 moves them later | epics T19.1.6, T19.1.7 and S19.1 acceptance (S19.1 schema without those endpoints); T19.8.6 and a new S19.8b acceptance carry the assertion; PRD WEB-FR-1 |
 | 4816629432 | Hostile URI table not run through the edge | Valid: the edge run happened only when the Q3 fallback was chosen | epics T19.3.6 and S19.3 acceptance (edge run in every case); PRD WEB-FR-11. Second half of the same comment: the direct-server table must not require the 404 when the edge fallback is selected, because a server that decodes `/%73w.js` may legitimately return `/sw.js` with 200. Fixed as: fallback not selected, every direct-server row is the 404 shape; fallback selected, direct-server rows are recorded but not required and the edge run must give the 404 shape |
 
+
+## Review round 6 (automated review, 1 finding)
+
+| Comment | Finding | Disposition |
+| --- | --- | --- |
+| 4816659826 | The seeded first image needs an end-of-service moment for every S3 release, but the last S3 release keeps serving through CloudFront until the DNS switch. | Valid. Architecture W-2 limit (2) and T19.3.5: an earlier S3 release ends at the S3 deployment of its successor; the last S3 release is recorded open-ended in the first image, the switch moment is recorded at cutover (T19.6.3), and the first build after the switch writes it as that release's end of service, so its 14 days start at the switch. Counts unchanged. |
 ## Open questions, warnings, next step
 
 1. Add S19.7 to S19.9 (about 9 more days) and S19.8a as a dependency of S14.12 in the org epics.
@@ -277,11 +284,11 @@ tasks, and add one design risk, R-18, to the architecture risk table).
 ## Artifact sha256
 
 ```text
-fae7b85474f1a58da30d98edbbaaf8b69f75619cad53d126f1d71227fcf2308f  architecture-546-k8s-static-web-server-2026-12-06.md
+3c4f92277d9d980ebe959845a48a072b91474be7d5ab35dcbe6cda39369dc313  architecture-546-k8s-static-web-server-2026-12-06.md
 a465b560d508527bf898a1f3fd870c56601b25930308cc706cbe7845b2238825  brief-546-k8s-static-web-server-2026-12-06.md
-14e98fa65bdeb8a41ebd85776d1281a2f6b1fa6fe79272f56a0bc730f02b34f9  epics-546-k8s-static-web-server-2026-12-06.md
+5ac4f8c67776acd2b0dbe6f3d70a5700a8b137c382ec6eb4a0ecd9e14fd2336f  epics-546-k8s-static-web-server-2026-12-06.md
 f97e06a28e072f524ce23b4491649a75cd25ff060a036e8c7bd67501e545410b  prd-546-k8s-static-web-server-2026-12-06.md
-d59d9280fa1cb178d62e656441c9e4e064bed3d1028fee9817c8cee63cce9367  readiness-546-k8s-static-web-server-2026-12-06.md
+dacd9917ce86222955e0b2ff65e8fadb87ae851bb69ff3c2007abc628330abca  readiness-546-k8s-static-web-server-2026-12-06.md
 458e611ca0b0946713532662d57461e0fde5d1f4953add107a42cdeec1120a18  research-546-k8s-static-web-server-2026-12-06.md
 ```
 
