@@ -77,7 +77,7 @@ Tasks:
   folders accept it; adjust only through the `architecture` skill, never the rules.
 - T19.1.3 Add the inline data block to `pages/_document.tsx` with neutral defaults; change
   `pages/_app.tsx` (Sentry DSN, trace sample rate, `tracePropagationTargets`, analytics id)
-  and the Apollo link (api origin) to the runtime accessor; reduce `src/config/env.ts` to
+  and the Apollo link (GraphQL endpoint, `NEXT_PUBLIC_GRAPHQL_API_URL`) to the runtime accessor; reduce `src/config/env.ts` to
   build-time values. Jest unit tests to the 100 percent floor; mutation scope entries if the
   files sit under the mutable segments.
 - T19.1.4 Remove `NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER_NAME` and `_VALUE` from `.env`,
@@ -86,20 +86,21 @@ Tasks:
   (re-grep first; the list is from a read of `main`).
 - T19.1.5 Init step: `scripts/render-runtime-config.mjs` copies the served root into the
   emptyDir and rewrites the block in each document; validates with the same schema; exits
-  non-zero naming the variable. Decide the image variant (shell or separate init image),
+  non-zero naming the variable. Values are serialised HTML-safe (escape `<`, `>`, `&`, U+2028, U+2029) and a Jest test renders a hostile value such as `</script>` and asserts the block stays one intact data block and parses back to the original value. Decide the image variant (shell or separate init image),
   measure copy time and size, size the startup probe from it.
 - T19.1.6 `make lint-runtime-config` (the flags endpoint is exempt until T19.8.6 lands, which may share this PR): scans `out/` for values that must be runtime (a seeded
   environment value) and for the CD header variables. It needs a build, so it runs from
   `validate-build-artifact.sh` after `build-out`, not in the hermetic `make lint`; Bats case
   that seeds a value and expects red. The WEB-NFR-6 grep gate (no AWS reference in image or chart) is added in T19.7.5 where the image and chart exist.
-- T19.1.7 Playwright: one build, two runtime configurations, same journey; asserts the api
-  origin the form posts to differs.
+- T19.1.7 Playwright: one build, two runtime configurations, same journey; asserts the GraphQL
+  endpoint the form posts to differs.
 
 Acceptance:
 
 - Given one image, when started with test and prod configuration, then each serves correctly.
 - Given a build-time environment variable in the bundle, when the check runs, then it fails.
 - Given a missing required value, when the init step runs, then it exits non-zero naming it.
+- Given a value containing `</script>`, when the block is rendered, then the document still has one data block and the value round-trips unchanged.
 - Given the Lighthouse mobile gate, when run, then no floor is lowered and no extra request exists.
 
 Verification: Jest, Playwright, `make lint-runtime-config`, `make test-bats`. Traces: WEB-FR-1 to 5.
@@ -141,13 +142,13 @@ Tasks:
   404 document; adds `make generate-serving-config` and the check mode
   `SERVING_CONFIG_CHECK=1`; check included in `lint`.
 - T19.3.4 Generator unit tests (Jest, 100 percent per-file like the `edge` layer): determinism,
-  rewrites equal ROUTE_MAP including trailing slashes, `/offline` unmapped, headers equal the
+  rewrites equal ROUTE_MAP including trailing slashes, `/offline` excluded from the rewrite sources (no rewrite for it, so `/offline` is the 404 shape), headers equal the
   JSON, cache classes, hostile-input table, refuses an empty allow-list, refuses an unknown
   header name.
 - T19.3.5 Image-root filter step (build-time copy of the allow-listed subset) and the listing
   test (used in S19.4 and S19.7).
 - T19.3.6 Regression specs: `/en` returns the English landing and `/en/docs/api` the docs page
-  (named after #333); `/secret.json`, `/.env`, `/x.map`, `%2E` forms return the 404 shape.
+  (named after #333); `/secret.json`, `/.env`, `/x.map`, `/offline`, `%2E` forms return the 404 shape; `/offline.html` returns 200.
 - T19.3.8 Add guardrail assertions B2 (generated configuration present, deterministic, generator
   coverage pinned at 100 in `jest.config.ts`) and D2 (generated output drift and size sanity)
   beside B and D, with Bats cases (WEB-FR-18). The generated 404 document keeps the `noindex`
@@ -175,8 +176,8 @@ Tasks:
   stays until S19.9. `validate-build-artifact.sh` runs both.
 - T19.4.2 `lint-headers.mjs`: add a live mode as its own target `make lint-headers-live` (outside the container-run `lint` aggregate; runs in the image job of S19.7 and on the host with the pinned binary) that requests a running server (the image from
   S19.7 when Docker is available, otherwise the pinned server binary on the host path used by
-  `EXEC_MODE=host`; the container has no Docker socket) for a page, an asset, an unknown path and HEAD, asserting the
-  policy baseline and the minimum-denied features; keep the baseline table.
+  `EXEC_MODE=host`; the container has no Docker socket) for a page, an asset, an unknown path and HEAD, plus a conditional GET (`If-None-Match` or `If-Modified-Since` with the validator of the first response) that must return 304, asserting the
+  policy baseline and the minimum-denied features on each, and on the 304 the six headers and the applicable cache directive; keep the baseline table.
 - T19.4.3 Parity table in `docs/serving.md`: every case of `cloudfront-routing.test.ts` and
   `cloudfront-security-headers.test.ts` mapped to a generator test, a live test or marked
   "not applicable: reason" (for example the fail-open catch).
@@ -191,6 +192,7 @@ Acceptance:
 
 - Given a valid configuration, when the lints run, then they pass.
 - Given a missing security header, when linted, then they fail.
+- Given a conditional GET with a valid validator, when linted live, then the response is 304 with all six headers and the cache directive of its class.
 - Given the parity table, when reviewed, then no CloudFront case lacks a counterpart.
 
 Verification: `make lint-headers`, `make lint-headers-live`, `make lint-prod-guardrails`, `make test-bats`, `make test-unit-edge`.
@@ -200,7 +202,7 @@ Traces: WEB-FR-16, 17, 18, 19, 20. Depends on S19.3 (live mode runs in S19.7's i
 
 Tasks:
 
-- T19.7.1 Move every base off ECR and Docker Hub in `Dockerfile`, `Apollo.Dockerfile`, `MemoryLeak.Dockerfile`, `Mockoon.Dockerfile`, `Playwright.Dockerfile` and `src/test/load/Dockerfile`, or record a maintainer exception for test-only images (WEB-FR-37); update or retire `scripts/ci/ecr-mirror.sh` and amend ADR 0014. Dockerfile `production` stage: server base from an accepted registry, digest-pinned
+- T19.7.1 Move every base off ECR and Docker Hub in `Dockerfile`, `Apollo.Dockerfile`, `MemoryLeak.Dockerfile`, `Mockoon.Dockerfile`, `Playwright.Dockerfile` and `src/test/load/Dockerfile`; `make lint-docker-policy` shall pass for all six Dockerfiles with no exception (WEB-FR-37); update or retire `scripts/ci/ecr-mirror.sh` and amend ADR 0014. Dockerfile `production` stage: server base from an accepted registry, digest-pinned
   (Dependabot docker ecosystem covers it), non-root, read-only root, no `serve`, no `curl` unless
   the variant has it; update compose `prod` healthcheck. `make lint-docker-policy` green.
 - T19.7.2 Run the test stacks on it: `make test-e2e`, `test-visual`, `test-a11y`,
@@ -252,9 +254,9 @@ Verification: helm-unittest, render fixtures, k3d install, Bats. Traces: WEB-FR-
 Tasks:
 
 - T19.8.1 `src/config/flags/` with provider initialisation after first paint, anonymous
-  session key, defaults off, flags endpoint from runtime config.
+  session key, defaults off. In S19.8a the flags endpoint comes from a build-time variable (the runtime seam of S19.1 is not yet available in P3); T19.8.6 moves it to the runtime config.
 - T19.8.2 Gate the sign-up submit on `user-service.k8s-exposure` (A-4): off is route disabled,
-  the existing unavailable state under A1-true, or the optional legacy api origin of the runtime
+  the existing unavailable state under A1-true, or the optional legacy GraphQL endpoint of the runtime
   config under A1-false.
 - T19.8.3 Jest with a mocked provider; Playwright for flag on, off, relay down (site loads).
 - T19.8.4 Bundle budget check against `lighthouserc*.js`; no floor change.

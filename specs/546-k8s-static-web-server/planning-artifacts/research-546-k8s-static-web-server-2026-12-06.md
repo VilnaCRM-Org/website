@@ -198,18 +198,22 @@ mirror logic for CI pulls then needs to cover it.
 
 `src/config/env.ts` (zod) reads `process.env.NEXT_PUBLIC_*`, which Next inlines at build time.
 Consumers include `pages/_app.tsx` (Sentry DSN and trace sample rate, GA measurement id,
-`tracePropagationTargets`) and the Apollo and sign-up code (`NEXT_PUBLIC_API_URL`).
+`tracePropagationTargets`) and the Apollo client (`src/features/landing/api/graphql/apollo.ts`), which
+posts the sign-up mutation to `NEXT_PUBLIC_GRAPHQL_API_URL`. `NEXT_PUBLIC_API_URL` is read only by
+`pages/_app.tsx` as a Sentry trace-propagation target, together with `NEXT_PUBLIC_DEVELOPMENT_API_URL`.
 
 | Variable | Differs per environment | Decision |
 | --- | --- | --- |
-| `NEXT_PUBLIC_API_URL` (api host) | yes (`api.vilnacrm.com` vs the test twin) | runtime |
+| `NEXT_PUBLIC_GRAPHQL_API_URL` (GraphQL endpoint of the sign-up mutation, `apollo.ts`) | yes (the production api host vs the test twin) | runtime |
+| `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_DEVELOPMENT_API_URL` (Sentry `tracePropagationTargets` only) | yes (`api.vilnacrm.com` vs the test twin) | runtime |
 | `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | yes | runtime |
 | `NEXT_PUBLIC_GA_MEASUREMENT_ID` | yes (empty in test) | runtime |
 | New: flags endpoint (the `flags` host) | yes | runtime |
 | New: indexable switch | yes (test must not be indexed) | runtime or edge filter |
 | `NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER_NAME` and `_VALUE` | CloudFront continuous-deployment staging only | remove (no staging distribution) |
 | `NEXT_PUBLIC_MAIN_LANGUAGE`, `NEXT_PUBLIC_FALLBACK_LANGUAGE` | no, and they shape the exported routes | stay build-time |
-| Contact address, policy URLs, `NEXT_PUBLIC_USER_SERVICE_VERSION` | no | stay build-time |
+| Contact address, policy URLs | no | stay build-time |
+| `USER_SERVICE_VERSION` (the single contract pin in `.env`; not a `NEXT_PUBLIC_*` variable and not in `src/config/env.ts`) | no | not part of runtime config; stays a build and contract-gate input, unchanged |
 
 The crm precedent (`/home/user/crm/src/config/runtime`) keeps configuration in an inline JSON
 data block of `index.html`, because a fetched config file cannot be found by the preload scanner
@@ -224,7 +228,7 @@ header, not by rewriting those files (assumption A-3 in the PRD).
 ## 8. Flags and the caller-side ladder
 
 Strategy 3.8 and FR-75: the exposure of the backend route is decided by the caller. The website
-sign-up form posts to the user API (`NEXT_PUBLIC_API_URL`). The website therefore evaluates the
+sign-up form posts the mutation to the user API GraphQL endpoint (`NEXT_PUBLIC_GRAPHQL_API_URL`). The website therefore evaluates the
 flag `user-service.k8s-exposure` (QA cohort, then 1, 5, 25, 50, 100 percent of caller sessions)
 through the OpenFeature web SDK and the GO Feature Flag web provider (OFREP) at the restricted
 flags host (`POST /ofrep/v1/evaluate/*` only, CORS limited to the site origins, org S3.10). The
@@ -232,7 +236,7 @@ code default is off, so a relay outage keeps new behaviour dark. The flag defini
 user API live in the user-service repository; the website carries only the evaluation and its
 own empty `deploy/flags/{test,prod}.yaml` so the relay's retriever list stays uniform.
 
-Open product question: what a visitor sees while the flag is off for their session. Under decision A1-true the backend is greenfield (strategy 5: no legacy runtime, fallback is "route disabled"), so the plan assumes the existing "service unavailable" error state and adds no new UI. Under A1-false a legacy origin exists and "off" must mean "use the legacy origin"; the runtime schema therefore carries an optional second api origin (OQ-5). A1 is recorded in P0.
+Open product question: what a visitor sees while the flag is off for their session. Under decision A1-true the backend is greenfield (strategy 5: no legacy runtime, fallback is "route disabled"), so the plan assumes the existing "service unavailable" error state and adds no new UI. Under A1-false a legacy origin exists and "off" must mean "use the legacy origin"; the runtime schema therefore carries an optional second GraphQL endpoint (OQ-5). A1 is recorded in P0.
 
 ## 9. ui-toolkit consumer verification (E20, S20.2)
 

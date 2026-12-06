@@ -53,7 +53,7 @@ rollback.
 
 In scope (website repository only):
 
-- E19 stories S19.1 to S19.6 as the org defines them, plus three proposed stories the org
+- E19 stories S19.1 to S19.6 as the org defines them, plus four proposed stories the org
   epics omit: S19.7 image and delivery workflows, S19.8a and S19.8b OpenFeature web seam and ladder,
   S19.9 retirement of the AWS delivery path and re-pointing of the guardrails.
 - E28 slice: the web-provider proof (S28.3-W) and the production use (S19.8a, S19.8b).
@@ -69,9 +69,9 @@ only.
 
 | Measure | Target | How observed |
 | --- | --- | --- |
-| Behavioural parity | Every case of the CloudFront edge tests has a counterpart against a running server | Parity table in S19.4 reviewed by a maintainer |
+| Behavioural parity | Every case of the CloudFront edge tests has a named counterpart: a generator test, a live-server test, or a documented not-applicable reason (for example the fail-open catch) | Parity table in S19.4 reviewed by a maintainer |
 | One digest | The same digest serves test and prod with different runtime configuration | Image test with two configurations; CI check that `out/` carries no environment value |
-| Headers on every response | Six headers on 200, 304 and 404, GET and HEAD | `make lint-headers` against the running image |
+| Headers on every response | Six headers on 200, 304 and 404, GET and HEAD | `make lint-headers-live` against the running image (`make lint-headers` stays the CloudFront check until S19.9) |
 | Switch quality | Zero failed k6 probe requests during the switch; every hashed asset of the CloudFront `index.html` returns 200 from the cluster | Asset check output; probe record |
 | No weaker gate | Quality floors in `.claude/react-sdlc.yml` unchanged; no guardrail assertion removed without an equal replacement | Diff review by the code owner |
 | Size | Resident memory per replica inside the platform estimate for the site (about 0.12 GB for two replicas) | Measured in S19.7 |
@@ -100,7 +100,7 @@ only.
 >
 > Assumption: under A1-true, while the exposure flag is off for a session, the sign-up form shows its
 > existing service-unavailable state; no new UI is added. Under A1-false the flag chooses between a
-> legacy and a Kubernetes api origin (optional second origin in runtime config).
+> legacy and a Kubernetes GraphQL endpoint (optional second endpoint in runtime config).
 >
 > Assumption: static-web-server capabilities listed as Q1 to Q10 in the research are proven in
 > the first task of S19.3; a failed check selects the recorded fallback, not a weaker gate.

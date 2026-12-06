@@ -102,7 +102,11 @@ for a fixed environment pair, which loses the one-digest property and is not pre
   neutral defaults; the init step substitutes validated values in every document. A new
   module under `src/config/runtime` reads the block lazily and memoised; `src/config/env.ts`
   keeps only build-time values; `pages/_app.tsx` reads Sentry, analytics and the api origin
-  from the runtime module.
+  (trace targets) from the runtime module, and the Apollo link reads the GraphQL endpoint
+  (`NEXT_PUBLIC_GRAPHQL_API_URL` today) from it.
+- Serialisation: the init step writes the block with an HTML-safe JSON serialiser that escapes
+  `<`, `>`, `&`, U+2028 and U+2029 as unicode escapes, so a value such as `</script>` cannot
+  end the data block; the schema validation runs before the write.
 - Consequences: no extra request, no blocking script, CSP unaffected (data block). Tests of
   `env.ts` split in two. `NEXT_PUBLIC_*` for runtime values disappear from `.env` and from
   the build.
@@ -154,13 +158,13 @@ for a fixed environment pair, which loses the one-digest property and is not pre
   (S28.5); this plan is valid for the web provider.
 - Consequences: relay outage leaves features dark; the sign-up submit consults the
   `user-service.k8s-exposure` flag only. Off means route disabled (A1-true: existing
-  unavailable state; A1-false: optional legacy api origin from runtime config, OQ-5).
+  unavailable state; A1-false: optional legacy GraphQL endpoint from runtime config, OQ-5).
 
 ## 4. Mapping of CloudFront behaviour to server configuration
 
 | CloudFront today | Target | Check |
 | --- | --- | --- |
-| ROUTE_MAP rewrite | `advanced.rewrites` generated from routes plus trailing-slash variants | live GET |
+| ROUTE_MAP rewrite | `advanced.rewrites` generated from the `config/routes.json` entries except `/offline` (excluded from the rewrite sources, so `/offline` returns the 404 shape and `/offline.html` is served), plus trailing-slash variants | live GET; live `/offline` is 404 |
 | ALLOWED_DIRS, FILES, EXTENSIONS | image root content (W-2) | listing test |
 | Unsafe URI rejection | server path normalisation, proven by table (Q3) | hostile URI table |
 | Synthetic 404 builder | error page generated from one constant (including the `noindex` meta), kept outside the served root so it is not a 200 page at its own URL (Q5) | shape test |
@@ -174,7 +178,7 @@ for a fixed environment pair, which loses the one-digest property and is not pre
 
 | Gate | Phase 1 (additive, S19.3 to S19.5) | Phase 2 (after S11.3, S19.9) |
 | --- | --- | --- |
-| `lint-headers` | CloudFront check kept; new `lint-headers-live` runs on the image or pinned binary | CloudFront half removed |
+| `lint-headers` | CloudFront check kept; new `lint-headers-live` runs on the image or pinned binary (page, asset, 404, HEAD, conditional GET returning 304) | CloudFront half removed |
 | `verify-edge-allowlist` | runs on generated configuration plus image | file renamed only if the Makefile and bats follow |
 | `lint-prod-guardrails` | add B2 (generated config present, deterministic, coverage pinned) and D2 (generator output size and drift) | remove B, D, edge Jest layer pin replaced by generator layer pin; G inverted; E and F unchanged |
 | `test-unit-edge` | keeps CloudFront cases and `public/sw.js` | CloudFront cases removed after parity table |

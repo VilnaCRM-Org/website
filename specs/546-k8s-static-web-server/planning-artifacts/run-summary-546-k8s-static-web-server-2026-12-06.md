@@ -30,7 +30,7 @@ this repository's `specs/README.md` naming (`<type>-<spec-name>-<date>.md` under
 
 ## Subagent execution log
 
-| Phase | BMAD command | Artifact | Model and effort | Validation rounds |
+| Phase | BMAD command | Artifact | Executor | Validation rounds |
 | --- | --- | --- | --- | --- |
 | Research | analyst (applied directly) | research | main worker | reviewed in 4 readiness rounds |
 | Brief | create-brief (applied directly) | brief | main worker | same |
@@ -43,7 +43,8 @@ this repository's `specs/README.md` naming (`<type>-<spec-name>-<date>.md` under
 | Correction pass 2 | - | prd, architecture, epics, research | main worker | |
 | Readiness 3 | implementation-readiness | readiness | independent review process | FAIL: 1 major, 5 minor |
 | Correction pass 3 | - | epics, research, brief | main worker | |
-| Readiness 4 | implementation-readiness | readiness | independent review process | **PASS**: 0 blocking, 0 major, 2 minor (fixed) |
+| Readiness 4 | implementation-readiness | readiness | independent review process | **PASS**: 0 blocking, 0 major, 2 minor (accepted) |
+| Review round 1 | - | all seven | main worker | 16 findings from the automated reviewer, all valid and corrected (see Review round 1) |
 
 Bounded loop: 4 of `MAX_ITERATIONS=5` used.
 
@@ -165,6 +166,34 @@ applied while planning, with the evidence named.
 | two-colour-focus-ring | plugin | NOT APPLICABLE | not applicable: planning-only run and the story set adds no work of this kind |
 | uri-path-validation-normalization | plugin | NOT APPLICABLE | not applicable: planning-only run and the story set adds no work of this kind |
 
+## Review round 1 (automated reviewer, 16 findings)
+
+An automated reviewer (a review bot acting as the pull request reviewer, not the independent
+readiness reviewer) left 16 findings on the pull request. Each was checked against the
+repository (`src/features/landing/api/graphql/apollo.ts`, `pages/_app.tsx`, `src/config/env.ts`,
+`.env`, `scripts/cloudfront_routing.js`, `config/routes.json`, the six Dockerfiles) and the
+bundle. All 16 are valid. The counts are unchanged: 37 WEB-FR, 14 WEB-NFR, 12 stories, 59 tasks
+(every fix edits an existing requirement, task or criterion; none adds one).
+
+| Id | Short name | Disposition | Where fixed |
+| --- | --- | --- | --- |
+| 4816058771 | Sign-up uses the GraphQL endpoint, not `NEXT_PUBLIC_API_URL` | Valid: `apollo.ts` uses `NEXT_PUBLIC_GRAPHQL_API_URL`; `NEXT_PUBLIC_API_URL` is only a Sentry trace target in `_app.tsx` | research 7 (inventory, table, intro) and 8 (optional legacy endpoint); brief assumption; PRD WEB-FR-1, 30, 31, A-4; architecture W-4, W-9; epics T19.1.3, T19.1.7, T19.8.2; readiness B1 row |
+| 4816058783 | Stale readiness digest | Valid: digest did not match the file | run-summary sha256 table regenerated after all edits |
+| 4816058795 | Traceability table incomplete | Valid: FR-29, 50, 55, 71, 76 and most NFRs were missing | PRD traceability table now complete (every org item of the Org column), labelled as complete; readiness coverage note |
+| 4816058798 | HEAD cannot carry a body | Valid | PRD WEB-FR-12: GET full body shape; HEAD same status and headers, no body |
+| 4816058803 | Parity criterion stricter than S19.4 | Valid: the fail-open catch has no live analogue | brief success measure; PRD WEB-FR-19 (generator test, live test or not-applicable reason, as T19.4.3) |
+| 4816058806 | Wrong target for live headers | Valid: `lint-headers-live` probes the image, `lint-headers` is the CloudFront check | brief success measure |
+| 4816058809 | T19.8.1 sequencing | Valid: S19.8a uses a build-time endpoint, runtime comes in T19.8.6 | epics T19.8.1; PRD WEB-FR-30 |
+| 4816058811 | Dockerfile exception contradicts WEB-FR-37 | Valid: exception removed; `lint-docker-policy` must pass for all six Dockerfiles | epics T19.7.1 (WEB-FR-37 and the readiness M8, M9 row already required all six) |
+| 4816058815 | `/offline` in rewrite source | Valid: `config/routes.json` has `/offline`; the edge ROUTE_MAP excludes it | architecture section 4; PRD WEB-FR-9; epics T19.3.4, T19.3.6 (`/offline` 404, `/offline.html` 200) |
+| 4816058817 | 304 not exercised by live headers | Valid | epics T19.4.2 and S19.4 acceptance; PRD WEB-FR-17; architecture section 5 |
+| 4816058822 | Inline JSON not HTML-safe | Valid | epics T19.1.5 and S19.1 acceptance (test value `</script>`); PRD WEB-FR-2; architecture W-4 |
+| 4816058826 | Execution log column header | Valid: rows name the executor | run-summary execution log header renamed to Executor |
+| 4816058832 | `NEXT_PUBLIC_USER_SERVICE_VERSION` does not exist | Valid: the pin is `USER_SERVICE_VERSION` in `.env`, not a client variable | research 7 table (now documents the real pin as outside runtime config) |
+| 4816058837 | UX-alignment stage skipped | Valid | readiness: step-04-ux-alignment added with a UX alignment section |
+| 4816058842 | Iteration-4 outcome contradicts accepted-minor | Valid: n1 and n2 were accepted, not fixed | readiness iteration table; run-summary execution log; post-verdict row added |
+| 4816058847 | Four proposed stories, not three | Valid: S19.7, S19.8a, S19.8b, S19.9 | brief scope |
+
 ## Open questions, warnings, next step
 
 1. Add S19.7 to S19.9 (about 9 more days) and S19.8a as a dependency of S14.12 in the org epics.
@@ -177,12 +206,12 @@ applied while planning, with the evidence named.
 ## Artifact sha256
 
 ```text
-4a3abaa8279d77e409d9ddc079c92b19d722e46f258fce95c17382bffd598ab1  architecture-546-k8s-static-web-server-2026-12-06.md
-350c8c98b83836d0cfc852b5e001a8b8183b1167f21878d906571e65edd1ede0  brief-546-k8s-static-web-server-2026-12-06.md
-606cbbb25b0fc86025b087a76293c8548414327c4f203de1289551e38bc1f8f5  epics-546-k8s-static-web-server-2026-12-06.md
-0ccec458969a869cc12bddbeaa9a09f5dcf3546aad895bfbeb506ef3c9085d7b  prd-546-k8s-static-web-server-2026-12-06.md
-b04bd7dfec22073f83144783b8e2b09b40ed43de6a8dc4c1d2efd1ca0422089f  readiness-546-k8s-static-web-server-2026-12-06.md
-b19b6179b3b089b43710670cb0f2c1133128b33776e5a379126ce77ee3f1652d  research-546-k8s-static-web-server-2026-12-06.md
+2f5d17b18aa87f16612b640b1af768c05a491f43980f99474673bbd14ee1cc7f  architecture-546-k8s-static-web-server-2026-12-06.md
+a465b560d508527bf898a1f3fd870c56601b25930308cc706cbe7845b2238825  brief-546-k8s-static-web-server-2026-12-06.md
+f79d68b1b590f506f96c1255ef64e7f8918167dc50089515ccab366bf8f22775  epics-546-k8s-static-web-server-2026-12-06.md
+35b64f433f8cfaaaf07ab3abcf20d385f98ca8c01b97304f885b7c78bb142f4d  prd-546-k8s-static-web-server-2026-12-06.md
+1266f991a3ed2a7b871e5922734adbbb95d1b79fbe54e2b41da24457d97197a6  readiness-546-k8s-static-web-server-2026-12-06.md
+192f3bd7916d3c8792b7fb641e6dbb0233b9fa936e798b868a608de766ef529f  research-546-k8s-static-web-server-2026-12-06.md
 ```
 
 The sha256 of this file is not self-recorded; it appears in the commit.

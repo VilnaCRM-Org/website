@@ -5,6 +5,7 @@ stepsCompleted:
   - step-01-document-discovery
   - step-02-prd-analysis
   - step-03-epic-coverage-validation
+  - step-04-ux-alignment
   - step-05-epic-quality-review
   - step-06-final-assessment
 inputDocuments:
@@ -32,13 +33,14 @@ summarises them.
 | 1 | FAIL | 2 blocking, 9 major, 9 minor | All corrected |
 | 2 | FAIL | 0 blocking, 4 major (N1 to N4), 9 minor | All corrected |
 | 3 | FAIL | 0 blocking, 1 major (P1), 5 minor | All corrected |
-| 4 | PASS | 0 blocking, 0 major, 2 minor | n1 and n2 fixed after the verdict |
+| 4 | PASS | 0 blocking, 0 major, 2 minor | n1 and n2 accepted, not fixed (see Accepted minor findings) |
+| Post-verdict | Automated review round 1 | 16 findings, all verified valid | All corrected; see the run summary, Review round 1 |
 
 ## Blocking and major findings and how they were fixed
 
 | Finding | Substance | Fix |
 | --- | --- | --- |
-| B1 | Flag off was modelled as no sign-up, which is wrong under A1-false | Off means route disabled: unavailable state under A1-true, optional legacy api origin under A1-false (A-4, OQ-5) |
+| B1 | Flag off was modelled as no sign-up, which is wrong under A1-false | Off means route disabled: unavailable state under A1-true, optional legacy GraphQL endpoint under A1-false (A-4, OQ-5) |
 | B2 | `deploy.yml` deleted while the rollback re-enables the old deploy action | Kept, unmodified, until the frozen stack is destroyed (W-5, WEB-FR-35, WEB-NFR-14) |
 | M1 | S19.9 dependencies and guardrail additions in the wrong story | Per-task dependencies; B2 and D2 moved to T19.3.8 |
 | M2, N1, N2, P1 | Removal tasks left other gates red (`job-log-secrets-scan.yml`, ruleset exclusions, `rollback-info.sh`, `security_workflows.bats`, `prod_guardrails.bats`) | Each removal task now names every dependent file and the proving Bats suite |
@@ -50,6 +52,19 @@ summarises them.
 | M8, M9 | NFRs without tasks; ECR bases beyond the main Dockerfile | Per-task NFR line; WEB-FR-37 covering all six Dockerfiles |
 | N3 | Blocking smoke checks would break the scheduled uptime workflow before the switch | Blocking for in-cluster hosts first, production origin after T19.9.3 |
 
+## UX alignment (step 04)
+
+No UX specification exists for this work and none is required: the brief puts any UI or copy
+change out of scope. The user-visible and accessibility behaviour that the plan does touch was
+checked against the requirements:
+
+| Behaviour | Where planned | Alignment |
+| --- | --- | --- |
+| Branded 404 page text, noindex meta, contrast 16.8:1 | WEB-FR-12, WEB-NFR-13, T19.3.8 | Same text and styles as today; `make test-a11y` runs on the generated page |
+| Sign-up unavailable state when the flag is off | WEB-FR-31, T19.8.2, T19.8.5 | Existing state reused, announced as today; no new UI |
+| Page weight and first paint with the inline runtime block | WEB-FR-2, WEB-FR-15, S19.1 acceptance | Lighthouse floors unchanged; no extra request |
+| Visual baselines | WEB-FR-22, T19.7.2 | HTML unchanged, baselines unchanged |
+
 ## Coverage check (verified by the reviewer against the org epics)
 
 | Org item | Story | Id kept | Acceptance criteria kept |
@@ -60,7 +75,7 @@ summarises them.
 | S28.3 | S28.3-W (additive; crm owns S28.3) | additive | web half |
 | FR-22, 54, 61, 74, 75, 52, 62 | WEB-FR mapped in the PRD | | |
 
-Every WEB-FR and WEB-NFR has at least one story or task.
+Every WEB-FR and WEB-NFR has at least one story or task. The PRD traceability table to the org now lists every org item named by a requirement.
 
 ## Accepted minor findings
 
