@@ -85,26 +85,47 @@ for a fixed environment pair, which loses the one-digest property and is not pre
 - Retention of prior release assets: a visitor can keep an older page open across a release,
   and that page still requests the hashed chunks of its own build. So the image root also holds
   the hashed `_next/static` files of earlier releases. The build copies them from the
-  previously promoted image into the new one and records each retained set with its release
-  date in a manifest inside the image. Sets older than the retention window are dropped. The
-  window is 14 days and never fewer than the two previous releases, which covers the supported
-  client lifetime (a browser tab left open). Hashed names do not collide across releases, and
+  previously promoted image into the new one and records each retained set in a manifest
+  inside the image, with its release date and with the moment it stopped serving pages (the
+  promotion of its successor); the next build writes the end-of-service moment of each release
+  into the manifest, taking it from the promotion time of the current promoted image. Sets whose release stopped serving pages more than 14 days ago
+  are dropped, unless the release is one of the two most recent previous releases. The window
+  is therefore measured from the end of service of a release, not from its release date, and
+  is never fewer than the two previous releases; it covers the supported client lifetime (a
+  browser tab left open). Hashed names do not collide across releases, and
   the allow-list filter applies to the retained files like any other. A replica of any release
   therefore answers 200 for the chunks of every earlier release in the window, during and
   after a rollout. `maxUnavailable: 0` alone does not give this.
+- Promotion is a compare-and-swap. Two builds can copy from the same promoted predecessor,
+  and the later promotion would then drop the chunks that the earlier one added. So each build
+  records the predecessor digest it copied from, and promotion fails when the current promoted
+  digest differs from that record; the build must then re-run from the new promoted image.
+  Promotion also runs in a single serialised concurrency group (no cancellation of a running
+  promotion), so the comparison and the swap cannot interleave.
 - Limits of retention. (1) It is backward only. The deploy is an Argo Rollouts canary (section
   1), so while it runs a page served by a new replica can request a chunk of the new release
   from a replica of the previous one, which does not hold it. This forward window lasts for
   the canary steps only; it is recorded as an accepted residual risk (R-16) and not removed,
   because the platform rollout uses a canary (section 1) and this plan does not replace it.
-  (2) The first image has no promoted predecessor, so it starts with an empty manifest and is
-  built from the same commit as the last S3 release; the pre-switch asset check (WEB-FR-33)
-  proves that the assets of that release are served. (3) A rollback is a roll-forward: the
+  (2) The first image has no promoted predecessor, so it is seeded: it holds the `_next/static`
+  sets of the S3 releases still inside the window (taken from the S3 bucket or the retained
+  artifacts of earlier builds), one manifest entry each with its end-of-service moment, and it
+  is built from the same commit as the last S3 release. The pre-switch check (WEB-FR-33)
+  proves that the assets of that release (current CloudFront `index.html`) and the seeded
+  assets of the earlier S3 releases answer 200 through the new path. The expected list of S3
+  releases and their `_next/static` sets does not come from the image: it is derived from a
+  source outside it (the S3 deploy history and a listing of the S3 bucket, filtered by the
+  retention window), and the check compares it with both the manifest and the assets served
+  through the new path; an in-window S3 release missing from the image blocks the switch. (3) A rollback is a roll-forward: the
   earlier commit is rebuilt on top of the current promoted image, so the newer chunks stay in
   the retained sets. Redeploying an older digest is not used for a release rollback; if the
   controller reverts a canary to the older digest, that digest lacks the newer chunks, pages of
   the newer release get 404 for them, and this is recorded as part of R-16. The DNS rollback of
-  the switch (frozen S3 stack) is unaffected. (4) `verify-edge-allowlist` completeness over
+  the switch (frozen S3 stack) is covered separately: during the rollback window each promoted
+  release also uploads its `_next/static` set additively to the frozen S3 bucket (immutable
+  hashed paths only, no delete, `index.html` and every other HTML document untouched), so a
+  rollback to S3 still serves the chunks of pages opened on the new releases; a failed upload
+  is the residual risk R-18. (4) `verify-edge-allowlist` completeness over
   `out/` does not cover retained sets, so the listing test of T19.3.5 is their gate. The
   predecessor digest is recorded in the image provenance, the build needs read access to the
   promoted image in the registry, and the image size measurement includes retained-set growth.
@@ -237,7 +258,8 @@ for a fixed environment pair, which loses the one-digest property and is not pre
   pod, call the flags host.
 - Cutover (strategy 5.5): website image reachable on the parallel host; asset check; TTL
   drop; one Pulumi change replaces the CloudFront alias with the edge records and disables
-  the old deploy action; rollback is the reverse; 14-day frozen stack. Human-only.
+  the old deploy action; rollback is the reverse; 14-day frozen stack, which the promote workflow keeps current with the
+  additive `_next/static` upload of each promoted release (W-2, R-18). Human-only.
 
 ## 7. Risks
 
@@ -253,3 +275,4 @@ See research section 10 (R-1 to R-9). Additional design risks:
 | R-15 | Flag provider choice may change in S28.5 | Web code behind one module; tests mock the provider interface |
 | R-16 | An older open page requests hashed chunks that a new image no longer holds, so a new replica answers 404 | Retention of prior release assets (W-2); listing and rollout tests (T19.3.5, T19.5.2). Residual, accepted: during the canary a page of the new release can request a new chunk from a replica of the previous release, and a revert to an older digest lacks the newer chunks; the canary steps are short, a failed chunk fails only that load, and release rollback is a roll-forward |
 | R-17 | S19.1 lands before the switch and the S3 build ships neutral runtime defaults to the live site | Build mode of the init script renders production values into `out/` (W-4, T19.1.5) |
+| R-18 | During the rollback window the additive `_next/static` upload of a promoted release to the frozen S3 bucket fails, so a DNS rollback to S3 answers 404 for the chunks of pages opened on that release | The upload is a step of the promote workflow that fails visibly and is retried; it is idempotent (immutable hashed paths); the rollback runbook checks the upload record of every release since the switch. Residual, accepted: a release whose upload cannot be completed leaves a short 404 window for its open pages after a rollback |

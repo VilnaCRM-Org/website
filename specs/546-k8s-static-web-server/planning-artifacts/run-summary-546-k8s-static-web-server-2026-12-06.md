@@ -48,6 +48,7 @@ this repository's `specs/README.md` naming (`<type>-<spec-name>-<date>.md` under
 | Review round 2 | - | readiness, run-summary | main worker | 2 findings from the automated reviewer, corrected (commit 8b2dc32; see Review round 2 note) |
 | Review round 3 | - | all seven | main worker | 9 findings from the third automated review, all valid and corrected (see Review round 3) |
 | Review round 4 | - | prd, epics, architecture, readiness | main worker | 4 findings from the fourth automated review, all valid and corrected (see Review round 4) |
+| Review round 5 | - | prd, epics, architecture, readiness, run-summary | main worker | 6 findings from the fifth automated review, all valid and corrected (see Review round 5) |
 
 Bounded loop: 4 of `MAX_ITERATIONS=5` used.
 
@@ -85,7 +86,7 @@ applied while planning, with the evidence named.
 | ci-infrastructure-failure-diagnosis | repo | EXECUTE | deploy and sandbox red checks reasoning used in research 4.1 and 10 (infrastructure-wide failures vs code) |
 | ci-workflow | repo | EXECUTE | gates affected listed in architecture 5; ci/publish/promote workflows planned (T19.7.3) |
 | code-organization | repo | EXECUTE | new files placed under config/, scripts/ci/, deploy/, docs/ per existing conventions |
-| code-review | repo | EXECUTE | the review workflow was used: each finding of the automated review rounds was checked against the documents and the repository, then fixed or rejected with a reason (Review rounds 1, 2 and 3) |
+| code-review | repo | EXECUTE | the review workflow was used: each finding of the automated review rounds was checked against the documents and the repository, then fixed or rejected with a reason (Review rounds 1 to 5) |
 | complexity-management | repo | EXECUTE | generator split into importable core plus CLI (T19.3.3) to stay under metrics-policy |
 | contract-testing-workflow | repo | EXECUTE | checked: no change to USER_SERVICE_VERSION or gql documents is planned |
 | documentation-creation | repo | NOT APPLICABLE | documentation suite already exists; sync skill covers updates |
@@ -248,6 +249,22 @@ of the platform rollout (section 1) and not WEB-NFR-1; in T19.5.2 the forward ca
 and recorded, while 200 for every asset of the new release from every pod after completion is
 gated.
 
+## Review round 5 (automated review, 6 findings)
+
+The fifth automated review round left six findings after the round-4 fixes. Each was checked
+against the documents. All six are valid. Counts unchanged: 37 WEB-FR, 14 WEB-NFR, 12 stories,
+59 tasks (the fixes extend WEB-FR-1, WEB-FR-10, WEB-FR-11, WEB-FR-33, WEB-NFR-14 and existing
+tasks, and add one design risk, R-18, to the architecture risk table).
+
+| Comment id | Short name | Disposition | Where fixed |
+| --- | --- | --- | --- |
+| 4816629421 | Two builds from one predecessor can drop chunks | Valid: two builds that copy from the same promoted image each omit the chunks the other added | architecture W-2 (promotion is a compare-and-swap on the recorded predecessor digest, in one serialised concurrency group); PRD WEB-FR-10; epics T19.7.3, S19.7 acceptance (positive and stale-predecessor negative case), T19.3.5 |
+| 4816629424 | Retention counted from the release date | Valid: a release keeps serving pages until its successor is promoted | architecture W-2 (14 days from the end of service recorded in the manifest, two-release minimum kept); PRD WEB-FR-10; epics T19.3.5, T19.5.2 and S19.3 acceptance (negative case: stopped serving more than 14 days ago and beyond the two most recent previous releases) |
+| 4816629425 | First image starts empty | Valid: the first image has no predecessor, so chunks of recent S3 releases would be missing | architecture W-2 limit (2): seeded with the S3 sets inside the window, one manifest entry each; PRD WEB-FR-33; epics T19.3.5, T19.6.1 and S19.6 acceptance (seeded assets answer 200 through the new path, besides the CloudFront `index.html` check; the expected list comes from the S3 deploy history and bucket listing, outside the image, and is compared with the manifest and the served assets; an in-window release missing from the image blocks the switch); also in architecture W-2 limit (2) and PRD WEB-FR-33; follow-ups: PRD WEB-NFR-14 acceptance names the S19.7 upload acceptance, epics S19.7 Verification names the fake-registry test, architecture W-2 states that the next build writes each end-of-service moment from the promotion time of the current promoted image |
+| 4816629427 | DNS rollback lacks new chunks | Valid: after a rollback to S3 a page opened on a new release asks for chunks the frozen bucket does not hold | architecture W-2 limit (3), section 6 cutover and R-18 (additive `_next/static` upload per promoted release during the rollback window); PRD WEB-NFR-14; epics T19.7.3 and S19.7 acceptance, T19.6.3 runbook check, T19.9.6 removal |
+| 4816629429 | S19.1 requires endpoints that move later | Valid: S19.1 asserted the flags and legacy endpoints in every document, but T19.8.6 moves them later | epics T19.1.6, T19.1.7 and S19.1 acceptance (S19.1 schema without those endpoints); T19.8.6 and a new S19.8b acceptance carry the assertion; PRD WEB-FR-1 |
+| 4816629432 | Hostile URI table not run through the edge | Valid: the edge run happened only when the Q3 fallback was chosen | epics T19.3.6 and S19.3 acceptance (edge run in every case); PRD WEB-FR-11. Second half of the same comment: the direct-server table must not require the 404 when the edge fallback is selected, because a server that decodes `/%73w.js` may legitimately return `/sw.js` with 200. Fixed as: fallback not selected, every direct-server row is the 404 shape; fallback selected, direct-server rows are recorded but not required and the edge run must give the 404 shape |
+
 ## Open questions, warnings, next step
 
 1. Add S19.7 to S19.9 (about 9 more days) and S19.8a as a dependency of S14.12 in the org epics.
@@ -260,11 +277,11 @@ gated.
 ## Artifact sha256
 
 ```text
-cec68768e5a42e3dc9656f6644d5967d100122e39e79f2f47e122d534ef4ae59  architecture-546-k8s-static-web-server-2026-12-06.md
+fae7b85474f1a58da30d98edbbaaf8b69f75619cad53d126f1d71227fcf2308f  architecture-546-k8s-static-web-server-2026-12-06.md
 a465b560d508527bf898a1f3fd870c56601b25930308cc706cbe7845b2238825  brief-546-k8s-static-web-server-2026-12-06.md
-162a60bde5a2c3331ae7e1d35450237e022a46b9f95d284b395eacb4eb202d35  epics-546-k8s-static-web-server-2026-12-06.md
-23c4bb05d928de715c8b96b1b667eb1b00b99fad41926d5168f9695275dd0811  prd-546-k8s-static-web-server-2026-12-06.md
-39b09f5ffce3bbf20eabbaee3d5477aa11a900d70d8eb3dbad67d982cab1a0d4  readiness-546-k8s-static-web-server-2026-12-06.md
+14e98fa65bdeb8a41ebd85776d1281a2f6b1fa6fe79272f56a0bc730f02b34f9  epics-546-k8s-static-web-server-2026-12-06.md
+f97e06a28e072f524ce23b4491649a75cd25ff060a036e8c7bd67501e545410b  prd-546-k8s-static-web-server-2026-12-06.md
+d59d9280fa1cb178d62e656441c9e4e064bed3d1028fee9817c8cee63cce9367  readiness-546-k8s-static-web-server-2026-12-06.md
 458e611ca0b0946713532662d57461e0fde5d1f4953add107a42cdeec1120a18  research-546-k8s-static-web-server-2026-12-06.md
 ```
 

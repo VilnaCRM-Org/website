@@ -39,7 +39,7 @@ none edits a gate to turn it green. Production source gets no comments and no in
 | S19.6 | website DNS switch | P4 | 1 | 1 (website side) | yes | S19.4, S19.5, S18.6, S3.11 |
 | S19.9 | Retire the AWS delivery path, re-point guardrails (proposed) | P4 to P5 | - | 3 | partly | per task: T19.9.1 S30.6 (D3); T19.9.3 S19.6; T19.9.6 S11.3 |
 
-Org stories S19.1 to S19.6 total 10 days (S20.2 adds 2); repo estimate about 25 days including the proposed stories. NFR coverage by task: WEB-NFR-1 S19.5 (rollout asset test, T19.5.2) and S19.6 probes; 2 S19.4 parity; 3 S19.7; 4 S19.5; 5 S19.7 (T19.7.5); 6 T19.1.6; 7 S19.7 (T19.7.3); 8 and 9 T19.7.5; 10 S19.9; 11 T19.7.5; 12 every story; 13 T19.3.8; 14 S19.9.
+Org stories S19.1 to S19.6 total 10 days (S20.2 adds 2); repo estimate about 25 days including the proposed stories. NFR coverage by task: WEB-NFR-1 S19.5 (rollout asset test, T19.5.2) and S19.6 probes; 2 S19.4 parity; 3 S19.7; 4 S19.5; 5 S19.7 (T19.7.5); 6 T19.1.6; 7 S19.7 (T19.7.3); 8 and 9 T19.7.5; 10 S19.9; 11 T19.7.5; 12 every story; 13 T19.3.8; 14 S19.9 and T19.7.3 (additive upload).
 
 ## Story S28.3-W: Web provider slice (website side of E28)
 
@@ -92,19 +92,19 @@ Tasks:
   GraphQL endpoint, Sentry and analytics values until the switch; the mode is removed in
   S19.9 with the CloudFront path. Values are serialised HTML-safe (escape `<`, `>`, `&`, U+2028, U+2029) and a Jest test renders a hostile value such as `</script>` and asserts the block stays one intact data block and parses back to the original value. Decide the image variant (shell or separate init image),
   measure copy time and size (including the growth of the retained asset sets, T19.3.5), size the startup probe from it.
-- T19.1.6 `make lint-runtime-config` (the flags endpoint and the optional legacy GraphQL endpoint are exempt until T19.8.6 lands, which may share this PR): scans `out/` before the build mode runs, for values that must be runtime (a seeded
+- T19.1.6 `make lint-runtime-config` (the flags endpoint and the optional legacy GraphQL endpoint are exempt until T19.8.6 lands in S19.8b): scans `out/` before the build mode runs, for values that must be runtime (a seeded
   environment value) and for the CD header variables. It needs a build, so it runs from
   `validate-build-artifact.sh` after `build-out`, not in the hermetic `make lint`; Bats case
   that seeds a value and expects red. The WEB-NFR-6 grep gate (no AWS reference in image or chart) is added in T19.7.5 where the image and chart exist.
 - T19.1.7 Playwright: one build, two runtime configurations, same journey; asserts the GraphQL
   endpoint the form posts to differs. A Jest or Bats case runs the build mode over a fixture
-  `out/` and asserts that every value of the runtime schema (the GraphQL endpoint, Sentry DSN and sample rate, analytics id, trace targets, the flags endpoint and, under A1-false, the legacy GraphQL endpoint) is in
-  every document (the S3 artifact is not left on neutral defaults).
+  `out/` and asserts that every value of the runtime schema of S19.1 (the GraphQL endpoint, Sentry DSN and sample rate, analytics id, trace targets) is in
+  every document (the S3 artifact is not left on neutral defaults). The flags endpoint and, under A1-false, the legacy GraphQL endpoint join the schema, the build mode and this assertion in S19.8b (T19.8.6).
 
 Acceptance:
 
 - Given one image, when started with test and prod configuration, then each serves correctly.
-- Given the S3 build before the switch, when the build mode has run, then every document of `out/` carries every production runtime value of the schema, including the flags endpoint and, under A1-false, the legacy GraphQL endpoint, and none of the neutral defaults.
+- Given the S3 build before the switch, when the build mode has run, then every document of `out/` carries every production runtime value of the S19.1 schema (GraphQL endpoint, Sentry, analytics, trace targets) and none of the neutral defaults; the flags endpoint and the legacy endpoint are asserted in S19.8b.
 - Given a build-time environment variable in the bundle, when the check runs, then it fails.
 - Given a missing required value, when the init step runs, then it exits non-zero naming it.
 - Given a value containing `</script>`, when the block is rendered, then the document still has one data block and the value round-trips unchanged.
@@ -154,11 +154,11 @@ Tasks:
   header name.
 - T19.3.5 Image-root filter step (build-time copy of the allow-listed subset) and the listing
   test (used in S19.4 and S19.7). The step also copies the hashed `_next/static` files of the
-  previous releases from the previously promoted image (ADR W-2: 14 days, never fewer than two
-  releases) and writes the retention manifest. Listing tests: the retained sets are present,
-  a set both older than 14 days and beyond the two most recent previous releases is absent, the second-previous release is still present even when it is older than 14 days (the two-release minimum), and retained files obey the allow-list.
+  previous releases from the previously promoted image (ADR W-2: 14 days counted from the moment the release stopped serving pages, never fewer than two
+  releases), records the predecessor digest it copied from, and writes the retention manifest (release, release date, end-of-service moment). For the first image it copies the `_next/static` sets of the S3 releases still inside the window from the S3 bucket or the retained artifacts, one manifest entry each. Listing tests: the retained sets are present,
+  a set that stopped serving pages more than 14 days ago and is beyond the two most recent previous releases is absent, the second-previous release is still present even when it stopped serving pages more than 14 days ago (the two-release minimum), a release with an old release date that stopped serving pages recently is present, the first image holds the seeded S3 sets and they equal the in-window S3 releases and sets derived from the S3 deploy history and bucket listing (a source outside the image; a missing release fails the test), and retained files obey the allow-list.
 - T19.3.6 Regression specs: `/en` returns the English landing and `/en/docs/api` the docs page
-  (named after #333); `/secret.json`, `/.env`, `/x.map`, `/offline`, `%2E` forms return the 404 shape; `/offline.html` returns 200. The hostile table includes an encoded spelling of an allow-listed file (`/%73w.js` against `/sw.js`) and expects the 404 shape, so decoding is rejected before any file lookup, on the selected server and, if the Q3 fallback is used, through the edge.
+  (named after #333); `/secret.json`, `/.env`, `/x.map`, `/offline`, `%2E` forms return the 404 shape; `/offline.html` returns 200. The hostile table includes an encoded spelling of an allow-listed file (`/%73w.js` against `/sw.js`) and expects the 404 shape. When the Q3 fallback is not selected, the direct-server table must give the 404 shape for every row. When Q3 shows that the server decodes `/%73w.js` and the edge fallback is selected, the direct server may legitimately return `/sw.js` with 200, so the direct-server rows are recorded but not required, and the edge run must give the 404 shape. The edge run in k3d happens in every case, not only when the fallback is chosen.
 - T19.3.8 Add guardrail assertions B2 (generated configuration present, deterministic, generator
   coverage pinned at 100 in `jest.config.ts`) and D2 (generated output drift and size sanity)
   beside B and D, with Bats cases (WEB-FR-18). The generated 404 document keeps the `noindex`
@@ -171,8 +171,10 @@ Acceptance:
 
 - Given the sources, when the generator runs, then output is byte-identical on a second run.
 - Given a hand edit to the generated file, when CI runs, then it fails.
-- Given the hostile URI table, when requested, then every row is the 404 shape.
-- Given an image built after a release, when listed, then it holds the hashed assets of the releases inside the retention window.
+- Given the hostile URI table and no edge fallback selected, when requested from the server and through the edge, then every row is the 404 shape.
+- Given the edge fallback selected because the server decodes `/%73w.js`, when the table is requested from the server, then the rows are recorded and not required; when requested through the edge (run in every case), then every row is the 404 shape.
+- Given an image built after a release, when listed, then it holds the hashed assets of the releases inside the retention window (counted from the end of service of each release).
+- Given a set that stopped serving pages more than 14 days ago and lies beyond the two most recent previous releases, when the image is listed, then it is absent.
 - Given class 1 and class 2 paths, when requested, then the cache directives match.
 
 Verification: generator tests, live-server spec, `make test-a11y` on the generated 404, `make generate-serving-config SERVING_CONFIG_CHECK=1`.
@@ -220,7 +222,7 @@ Tasks:
   `test-memory-leak`, `load-tests`, `lighthouse-desktop`, `lighthouse-mobile`. Record before and
   after numbers; baselines stay unchanged.
 - T19.7.3 Multi-arch build matrix and arm64 smoke in the publish path; `ci.yml`, `publish.yml`
-  (paths-ignore the release file) and `promote.yml` calling the org reusable workflows.
+  (paths-ignore the release file) and `promote.yml` calling the org reusable workflows. Promotion is a compare-and-swap (ADR W-2): the build records the predecessor digest it copied from in the provenance and the manifest; `promote.yml` reads the current promoted digest and refuses the promotion, telling the build to re-run from the new promoted image, when it differs; promotion runs in one serialised concurrency group without cancellation. During the 14-day rollback window `promote.yml` also uploads the `_next/static` set of each promoted release additively to the frozen S3 bucket (hashed paths only, no delete, HTML untouched; R-18), as a step that fails visibly, is idempotent and writes an upload record; the step is removed with the frozen stack (T19.9.6). Workflow test with a fake registry: a promotion from the current predecessor succeeds, a promotion from a stale predecessor is refused, and two concurrent promotions serialise.
 - T19.7.4 Supersede `release-provenance.yml` and amend ADR 0010 once the digest is attested
   by the org workflow; keep `out/version.json`.
 - T19.7.5 Observability (WEB-NFR-8): access logs as JSON on stdout verified in k3d; layout lint of `deploy/` against the strategy 4.2 tree (WEB-NFR-9). Licence record of the server and any added dependency (WEB-NFR-11); memory and CPU
@@ -232,9 +234,12 @@ Acceptance:
 - Given the image, when run with a read-only root and a non-root user, then it serves the site.
 - Given the test suites, when run against it, then all pass with unchanged baselines.
 - Given the publish workflow, when it runs on `main`, then a multi-arch digest is signed.
+- Given a build whose recorded predecessor digest equals the current promoted digest, when it is promoted, then the promotion succeeds and the image holds the chunks of the predecessor.
+- Given two builds copied from the same promoted predecessor, when the second is promoted after the first, then the promotion is refused as a stale predecessor and the build re-runs from the new promoted image; the promoted image never lacks chunks that a promoted release added.
+- Given a promoted release during the rollback window, when the upload step ran, then its `_next/static` files exist in the frozen S3 bucket, `index.html` is unchanged and nothing was deleted; given a failed upload, then the promote job reports it and the upload record shows the gap.
 
-Verification: container test, full suites, render fixture with `cosign verify` in CI.
-Traces: WEB-FR-21 to 23, 28, 37. Depends on S19.3 and org E6, E7.
+Verification: container test, full suites, render fixture with `cosign verify` in CI, the fake-registry workflow test of T19.7.3 (current, stale-predecessor and concurrent promotions).
+Traces: WEB-FR-10 (promotion control), 21 to 23, 28, 37, WEB-NFR-14 (additive upload). Depends on S19.3 and org E6, E7.
 
 ## Story S19.5: Chart, apex and `www` routes, uptime check
 
@@ -243,7 +248,7 @@ Tasks:
 - T19.5.1 `deploy/chart`: Chart.yaml (library dependency), values, `values.schema.json`,
   local, test, prod values, thin template, `release.yaml` placeholder written only by the org
   App (never by a human or agent), helm-unittest tests.
-- T19.5.2 Values: 2 replicas prod, 1 test, rollout `maxUnavailable` 0 (WEB-NFR-1); rollout test in k3d (WEB-NFR-1, ADR W-2): hold a page of release N open, roll out release N+1, then request every hashed asset of that page through the Service, before, during (replicas of both releases answer) and after the rollout, and expect 200 each time, plus one asset of a set both older than 14 days and beyond the two most recent previous releases, expecting the 404 shape (an asset of the second-previous release must still return 200 even when it is older than 14 days). Each earlier-release asset is also requested from every pod directly (per-pod port-forward or pod IP), in addition to the user-path probe through the Service, so that a single failing pod cannot be missed. Forward case: load a page served by an N+1 replica during the canary and request its assets while N replicas still answer; the test records the status per step and does not gate on it, because the residual window is accepted in R-16 (a 404 during the canary steps is expected and recorded, not gated; gated and deterministic: once the rollout has completed, every asset of the new release returns 200 from every pod). Also a roll-forward test: rebuild the earlier commit on the current image and assert that the newer chunks are still present; probe paths; resources; PDB; hostname spread;
+- T19.5.2 Values: 2 replicas prod, 1 test, rollout `maxUnavailable` 0 (WEB-NFR-1); rollout test in k3d (WEB-NFR-1, ADR W-2): hold a page of release N open, roll out release N+1, then request every hashed asset of that page through the Service, before, during (replicas of both releases answer) and after the rollout, and expect 200 each time, plus one asset of a set that stopped serving pages more than 14 days ago and is beyond the two most recent previous releases, expecting the 404 shape (an asset of the second-previous release must still return 200 even when it stopped serving pages more than 14 days ago). Each earlier-release asset is also requested from every pod directly (per-pod port-forward or pod IP), in addition to the user-path probe through the Service, so that a single failing pod cannot be missed. Forward case: load a page served by an N+1 replica during the canary and request its assets while N replicas still answer; the test records the status per step and does not gate on it, because the residual window is accepted in R-16 (a 404 during the canary steps is expected and recorded, not gated; gated and deterministic: once the rollout has completed, every asset of the new release returns 200 from every pod). Also a roll-forward test: rebuild the earlier commit on the current image and assert that the newer chunks are still present; probe paths; resources; PDB; hostname spread;
   default-deny network with edge and observability ingress and DNS egress only; Pod Security
   restricted.
 - T19.5.3 HTTPRoutes: apex, `www`, test twins, parallel host; test `X-Robots-Tag: noindex`
@@ -282,7 +287,12 @@ Acceptance:
 Verification: Jest, Playwright, `make test-a11y`. Traces: WEB-FR-30, 31. Depends on S9.6, S28.5 (S19.8b also S19.1).
 Scheduling decision: the org rehearses the ladder (S14.12, P3) before P4, and S19.1 (runtime config) depends on crm S18.1 in P4. So S19.8a (T19.8.1, T19.8.2, T19.8.3 to T19.8.5) lands in P3 with the flags endpoint and the optional legacy GraphQL endpoint read from build-time variables, and S19.8b (T19.8.6) moves both endpoints into the runtime block once S19.1 lands. The orchestrator is asked to add S19.8a as a dependency of S14.12.
 
-- T19.8.6 Move the flags endpoint and the optional legacy GraphQL endpoint from their build-time variables to the runtime block; Playwright with two configurations.
+- T19.8.6 Move the flags endpoint and the optional legacy GraphQL endpoint from their build-time variables to the runtime block: add both to the schema, the init step and the build mode of S19.1, drop the exemption of T19.1.6, and extend the fixture assertion of T19.1.7 to them; Playwright with two configurations.
+
+Acceptance (S19.8b):
+
+- Given the S3 build before the switch, when the build mode has run, then every document of `out/` carries the flags endpoint and, under A1-false, the legacy GraphQL endpoint, with production values and none of the neutral defaults.
+- Given a flags or legacy endpoint value in the bundle as a build-time variable, when `make lint-runtime-config` runs, then it fails.
 
 ## Story S20.2: Consumer verification of the ui-toolkit tarball
 
@@ -308,19 +318,20 @@ Tasks:
 
 - T19.6.1 Asset check helper (shared with crm if bootstrap provides it, OQ-2): fetch the
   CloudFront `index.html`, list `_next/static` and other hashed references, request each from
-  the parallel host, exit non-zero on any non-200; fixture tests.
+  the parallel host, exit non-zero on any non-200; also derive the expected S3 releases and their `_next/static` sets from a source outside the image (the S3 deploy history and a listing of the S3 bucket, filtered by the retention window), compare that list with both the image manifest and the assets served through the new path (WEB-FR-33), and request those assets through the new path; fixture tests.
 - T19.6.2 k6 scenario: every route in `config/routes.json` minus the recorded exemption read from
   the generator source (`/offline` probes as `/offline.html`), one request per minute (prod),
   stored under `src/test/load`. Test-zone rehearsal record: switch and revert the test apex and
   `www` records with probes at zero failures (org criterion).
 - T19.6.3 Switch runbook section in `docs/deployment-runbook.md`: preconditions, TTL drop 24
-  hours ahead, switch, rollback, soak; test-zone rehearsal first.
+  hours ahead, switch, rollback (including the check that the additive `_next/static` upload record covers every release promoted since the switch, T19.7.3), soak; test-zone rehearsal first.
 - T19.6.4 A human approves and runs the Pulumi change (bootstrap S3.11). Agents do not.
 
 Acceptance:
 
 - Given the approved preview, when applied, then probes show no failures.
 - Given a missing hashed asset, when checked, then the switch is blocked.
+- Given an S3 release inside the window (per the S3 deploy history and bucket listing) missing from the image manifest or from the served assets, when checked, then the switch is blocked; present in both, then its assets answer 200 through the new path.
 - Given the website Rollout in test, when the test-zone apex and `www` records are switched and reverted before the prod switch, then k6 probes show zero failed requests.
 
 Verification: asset check, k6, Pulumi preview, test-zone switch record. Traces: WEB-FR-33, 34. Depends on S19.4, S19.5, S18.6, S3.11.
@@ -338,7 +349,7 @@ Tasks, in this order. Dependencies are per task: T19.9.1 S30.6 (D3); T19.9.2 mov
 - T19.9.4 Rewrite `docs/deployment-runbook.md`, `.github/website_deployment.md`,
   `docs/availability.md`, ADR 0001 (superseded by a new ADR), ADR 0010, README and CONTRIBUTING.
 - T19.9.5 Remove `PRODUCTION_SITE_URL` and AWS variables from docs; keep the canonical default.
-- T19.9.6 After a human confirms the frozen stack is destroyed (S11.3): first re-point every
+- T19.9.6 After a human confirms the frozen stack is destroyed (S11.3): remove the additive S3 upload step of `promote.yml` (T19.7.3); then re-point every
   reader of the function file at the generated configuration or `config/serving-policy.json`
   (`route-manifest.test.ts`, `manifest-contract.test.ts`, `tests/bats/fixtures/edge-404-shape.mjs`,
   `smoke_response_shape.bats`, `validate_build_artifact.bats`, `ci_scripts.bats`,
@@ -368,6 +379,7 @@ Verification: `make lint`, `make test-bats`, grep. Traces: WEB-FR-18, 35. Depend
 | WEB-FR-21 to 23, 28 | S19.7 |
 | WEB-FR-24 to 27, 29, 32 | S19.5 |
 | WEB-FR-30, 31 | S19.8a, S19.8b, S28.3-W |
+| WEB-FR-10 (promotion compare-and-swap) | S19.3 (listing), S19.7 (T19.7.3) |
 | WEB-FR-37 | S19.7 |
 | WEB-FR-33, 34 | S19.6 |
 | WEB-FR-35 | S19.9 |
