@@ -86,11 +86,16 @@ for a fixed environment pair, which loses the one-digest property and is not pre
   and that page still requests the hashed chunks of its own build. So the image root also holds
   the hashed `_next/static` files of earlier releases. The build copies them from the
   previously promoted image into the new one and records each retained set in a manifest
-  inside the image, with its release date and with the moment it stopped serving pages (the
-  promotion of its successor); the next build writes the end-of-service moment of each release
-  into the manifest, taking it from the promotion time of the current promoted image (except the last S3
-  release, which stays open-ended until the DNS switch; see limit (2) below). Sets whose release stopped serving pages more than 14 days ago
-  are dropped, unless the release is one of the two most recent previous releases. The window
+  inside the image, with its release date and with the moment it stopped serving pages. That moment is
+  no earlier than the last response from the replicas of the release, which is the completion
+  of the rollout of its successor (all replicas of the old release gone, Argo Rollouts status
+  Healthy at 100%), not the promotion of the successor: the canary runs after promotion and
+  old replicas keep answering during it. A step that watches the rollout (T19.7.3) records the
+  completion time; the next build writes it into the manifest as the end-of-service moment of
+  the release (except the last S3 release, which stays open-ended until the DNS switch; see
+  limit (2) below). Sets whose release stopped serving pages more than 14 days ago
+  are dropped, but only the paths that no current or retained release references (a
+  content-hashed file shared with a retained release stays), unless the release is one of the two most recent previous releases. The window
   is therefore measured from the end of service of a release, not from its release date, and
   is never fewer than the two previous releases; it covers the supported client lifetime (a
   browser tab left open). Hashed names do not collide across releases, and
@@ -110,7 +115,7 @@ for a fixed environment pair, which loses the one-digest property and is not pre
   because the platform rollout uses a canary (section 1) and this plan does not replace it.
   (2) The first image has no promoted predecessor, so it is seeded: it holds the `_next/static`
   sets of the S3 releases still inside the window (taken from the S3 bucket or the retained
-  artifacts of earlier builds), one manifest entry each with its end-of-service moment (the S3 deployment of its
+  artifacts of earlier builds, as the expected list below defines), one manifest entry each with its end-of-service moment (the S3 deployment of its
   successor), and it is built from the same commit as the last S3 release. The last S3
   release still serves through CloudFront until the DNS switch, so its entry is open-ended in
   the first image; the cutover records the switch moment, and the first build after the switch
@@ -118,10 +123,15 @@ for a fixed environment pair, which loses the one-digest property and is not pre
   switch. The pre-switch check (WEB-FR-33)
   proves that the assets of that release (current CloudFront `index.html`) and the seeded
   assets of the earlier S3 releases answer 200 through the new path. The expected list of S3
-  releases and their `_next/static` sets does not come from the image: it is derived from a
-  source outside it (the S3 deploy history and a listing of the S3 bucket, filtered by the
-  retention window), and the check compares it with both the manifest and the assets served
-  through the new path; an in-window S3 release missing from the image blocks the switch. (3) A rollback is a roll-forward: the
+  releases and their `_next/static` sets does not come from the image and does not depend on
+  the current bucket contents alone. Each S3 deploy records its release's `_next/static` set at
+  deploy time (an S3 release manifest written by the last S3 deploys, kept outside the
+  image); for releases deployed before that recording starts, a one-off reconstruction builds
+  the set from the S3 deploy history and the retained build artifacts, which are an explicit
+  input. The list is filtered by the retention window, and the check compares it with the
+  image manifest, the image listing and the assets served through the new path; the switch is
+  blocked when any chunk of any in-window S3 release is missing from the image, whether or not
+  the bucket still lists it. (3) A rollback is a roll-forward: the
   earlier commit is rebuilt on top of the current promoted image, so the newer chunks stay in
   the retained sets. Redeploying an older digest is not used for a release rollback; if the
   controller reverts a canary to the older digest, that digest lacks the newer chunks, pages of
@@ -163,7 +173,9 @@ for a fixed environment pair, which loses the one-digest property and is not pre
   end the data block; the schema validation runs before the write.
 - Consequences: no extra request, no blocking script, CSP unaffected (data block). Tests of
   `env.ts` split in two. `NEXT_PUBLIC_*` for runtime values disappear from `.env` and from
-  the build of the image; the only exception is the build mode below.
+  the build of the image; the exceptions are the build mode below and, until S19.8b, the flags
+  endpoint and the optional legacy GraphQL endpoint, which stay build-time and exempt from
+  `lint-runtime-config` (W-9, T19.1.6).
 - Until the DNS switch the production site is still the `out/` export published to S3 by
   CodePipeline, and that path never runs the pod init step. So the init script has a build
   mode that renders the production values into `out/` for the S3 artifact (same schema, same

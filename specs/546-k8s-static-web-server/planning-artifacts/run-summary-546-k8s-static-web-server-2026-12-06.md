@@ -272,6 +272,19 @@ tasks, and add one design risk, R-18, to the architecture risk table).
 | Comment | Finding | Disposition |
 | --- | --- | --- |
 | 4816659826 | The seeded first image needs an end-of-service moment for every S3 release, but the last S3 release keeps serving through CloudFront until the DNS switch. | Valid. Architecture W-2 limit (2) and T19.3.5: an earlier S3 release ends at the S3 deployment of its successor; the last S3 release is recorded open-ended in the first image, the switch moment is recorded at cutover (T19.6.3), and the first build after the switch writes it as that release's end of service, so its 14 days start at the switch. Counts unchanged. |
+
+## Review round 7 (automated review, 5 findings in 4 comments)
+
+| Comment | Finding | Disposition |
+| --- | --- | --- |
+| 4816880400 | The cutover gate's expected `_next/static` list depends on the current bucket listing, so a chunk missing from the bucket and unrecorded is absent from the list and the gate passes. | Valid. Architecture W-2 limit (2), PRD WEB-FR-33 and epics T19.6.1, T19.3.5 and the S19.6 acceptance: each S3 release's `_next/static` set is recorded at deploy time (an S3 release manifest written by the last S3 deploys), a one-off reconstruction covers earlier releases from the deploy history, with the retained build artifacts as an explicit input; the switch blocks when any in-window release's chunk is missing, including a chunk the bucket no longer lists. |
+| 4816880406 | Requiring the expired set to be absent conflicts with retaining a content-hashed path that an expired and a retained release share. | Valid. Architecture W-2 and epics T19.3.5 and the S19.3 acceptance: pruning removes only paths no current or retained release references; a test and an acceptance case cover an expired set that shares a path with a retained set. |
+| 4816880408 | WEB-FR-1 calls the S3 render the sole gate exception, but T19.1.6 also exempts the flags endpoint and, when A1 is false, the legacy GraphQL endpoint until S19.8b. | Valid. PRD WEB-FR-1 and WEB-FR-4, and the matching sentence of architecture W-4, record the staged exemption through S19.8b besides the S3-render exception that ends at S19.9. |
+| 4816880410 (a) | WEB-FR-10 does not state that the last S3 release's retention starts at the DNS switch, not at promotion. | Valid. PRD WEB-FR-10 states the exception: open-ended until the switch, matching architecture W-2 limit (2). |
+| 4816880410 (b) | The retention clock starts at promotion of the successor, but the canary rollout runs afterwards and old replicas keep answering. | Valid. PRD WEB-FR-10, architecture W-2 and epics T19.3.5, T19.7.3 and the S19.3 acceptance: end of service of a Kubernetes release is the completion of its successor's rollout (all old replicas gone, Argo Rollouts status Healthy at 100%), recorded by a rollout-watching step in T19.7.3 and copied into the manifest by the next build. |
+
+Counts unchanged: 37 WEB-FR, 14 WEB-NFR, 12 stories, 59 tasks.
+
 ## Open questions, warnings, next step
 
 1. Add S19.7 to S19.9 (about 9 more days) and S19.8a as a dependency of S14.12 in the org epics.
@@ -284,11 +297,11 @@ tasks, and add one design risk, R-18, to the architecture risk table).
 ## Artifact sha256
 
 ```text
-3c4f92277d9d980ebe959845a48a072b91474be7d5ab35dcbe6cda39369dc313  architecture-546-k8s-static-web-server-2026-12-06.md
+486bc0bd09f0fb97874cf81a8d4b935e28a360b9c6d04094cc153999e4547c8e  architecture-546-k8s-static-web-server-2026-12-06.md
 a465b560d508527bf898a1f3fd870c56601b25930308cc706cbe7845b2238825  brief-546-k8s-static-web-server-2026-12-06.md
-5ac4f8c67776acd2b0dbe6f3d70a5700a8b137c382ec6eb4a0ecd9e14fd2336f  epics-546-k8s-static-web-server-2026-12-06.md
-f97e06a28e072f524ce23b4491649a75cd25ff060a036e8c7bd67501e545410b  prd-546-k8s-static-web-server-2026-12-06.md
-dacd9917ce86222955e0b2ff65e8fadb87ae851bb69ff3c2007abc628330abca  readiness-546-k8s-static-web-server-2026-12-06.md
+f4c5bfbe18f8ca1b9dfe63c94aac557f481f2f27f3640e64f7f488293aed1c30  epics-546-k8s-static-web-server-2026-12-06.md
+fc18d9172fccb0f6bce103885a5f61a3473a761bd69e197b74a4aae28735349f  prd-546-k8s-static-web-server-2026-12-06.md
+d922eb8a72c1a523a75833bd5b1ed5ba72b2d2b43a12522182ef939c39b3ae08  readiness-546-k8s-static-web-server-2026-12-06.md
 458e611ca0b0946713532662d57461e0fde5d1f4953add107a42cdeec1120a18  research-546-k8s-static-web-server-2026-12-06.md
 ```
 
