@@ -96,7 +96,7 @@ for a fixed environment pair, which loses the one-digest property and is not pre
   2), so while it runs a page served by a new replica can request a chunk of the new release
   from a replica of the previous one, which does not hold it. This forward window lasts for
   the canary steps only; it is recorded as an accepted residual risk (R-16) and not removed,
-  because a blue-green switch would replace the canary the platform and WEB-NFR-1 assume.
+  because the platform rollout uses a canary (section 2) and this plan does not replace it.
   (2) The first image has no promoted predecessor, so it starts with an empty manifest and is
   built from the same commit as the last S3 release; the pre-switch asset check (WEB-FR-33)
   proves that the assets of that release are served. (3) A rollback is a roll-forward: the

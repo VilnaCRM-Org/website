@@ -47,6 +47,7 @@ this repository's `specs/README.md` naming (`<type>-<spec-name>-<date>.md` under
 | Review round 1 | - | all seven | main worker | 16 findings from the automated reviewer, all valid and corrected (see Review round 1) |
 | Review round 2 | - | readiness, run-summary | main worker | 2 findings from the automated reviewer, corrected (commit 8b2dc32; see Review round 2 note) |
 | Review round 3 | - | all seven | main worker | 9 findings from the third automated review, all valid and corrected (see Review round 3) |
+| Review round 4 | - | prd, epics, architecture, readiness | main worker | 4 findings from the fourth automated review, all valid and corrected (see Review round 4) |
 
 Bounded loop: 4 of `MAX_ITERATIONS=5` used.
 
@@ -196,6 +197,13 @@ bundle. All 16 are valid. The counts are unchanged: 37 WEB-FR, 14 WEB-NFR, 12 st
 | 4816058842 | Iteration-4 outcome contradicts accepted-minor | Valid: n1 and n2 were accepted, not fixed | readiness iteration table; run-summary execution log; post-verdict row added |
 | 4816058847 | Four proposed stories, not three | Valid: S19.7, S19.8a, S19.8b, S19.9 | brief scope |
 
+## Review round 2 (commit 8b2dc32, 2 findings)
+
+Review round 2 (commit 8b2dc32) answered two findings: the visual-baselines row of the readiness
+UX table now claims unchanged rendered appearance, and the round-1 count sentence was made
+precise. That fix missed the same claim in architecture W-6, which round 3 (4816421943)
+corrected.
+
 ## Review round 3 (automated review, 9 findings)
 
 The third automated review round left 9 findings. Each was checked against the current
@@ -215,17 +223,30 @@ two design risks, R-16 and R-17, to the architecture risk table).
 | 4816421959 | Image listing as Q3 fallback | Valid: a listing cannot reject `/%73w.js` while keeping `/sw.js` | research Q3 (reject before decoding, edge fallback); PRD WEB-FR-11; epics T19.3.6 (encoded allow-listed name in the hostile table) |
 | 4816421961 | Code-review triage row | Valid: the row said no review comments exist while review rounds are recorded | run-summary skill-triage row changed to EXECUTE with the evidence |
 
-Review round 2 (commit 8b2dc32) answered two findings: the visual-baselines row of the readiness
-UX table now claims unchanged rendered appearance, and the round-1 count sentence was made
-precise. That fix missed the same claim in architecture W-6, which round 3 (4816421943)
-corrected.
-
 Follow-up to round 3, after an independent check of the fixes: the asset retention now states
 its limits (forward window during the canary accepted as residual risk R-16 with WEB-NFR-1
 narrowed, first image, roll-forward rollback, retained sets gated by the listing test); the
 build mode reads `.env.production`, runs after `lint-runtime-config`, and its test covers every
 value of the runtime schema; S19.8b and its scheduling note name the legacy endpoint; T19.1.5
 names website-infrastructure as the owner of the build that calls the mode. Counts unchanged.
+
+## Review round 4 (automated review, 4 findings)
+
+The fourth automated review round left four findings after the round-3 fixes. Each was checked
+against the documents. All four are valid. Counts unchanged: 37 WEB-FR, 14 WEB-NFR, 12 stories,
+59 tasks.
+
+| Short name | Disposition | Where fixed |
+| --- | --- | --- |
+| Build mode conflicts with the unconditional WEB-FR-4 gate | Valid: WEB-FR-4 forbids runtime values in `out/`, and the build mode writes them | PRD WEB-FR-1 and WEB-FR-4: the gate checks the neutral `out/` before the build mode; the post-gate render for the S3 artifact is the sole transitional exception until S19.9 |
+| WEB-NFR-1 residual omits the revert case | Valid: W-2 and R-16 also accept a revert to an older digest | PRD WEB-NFR-1: revert case added, a release rollback is a roll-forward, the forward and revert cases are recorded, not gated |
+| Negative fixture could contradict the two-release minimum | Valid: a second-previous release older than 14 days must stay | epics T19.3.5 and T19.5.2: the absent set is both older than 14 days and beyond the two most recent previous releases; a positive fixture keeps the second-previous release |
+| Rollout test through the Service can miss a failing pod | Valid: a Service spreads requests | epics T19.5.2 and S19.5 acceptance: earlier-release assets are also requested from every pod directly |
+
+Related earlier follow-ups: round 2 has its own heading above; architecture W-2 cites the canary
+of the platform rollout (section 2) and not WEB-NFR-1; in T19.5.2 the forward case is expected
+and recorded, while 200 for every asset of the new release from every pod after completion is
+gated.
 
 ## Open questions, warnings, next step
 
@@ -239,11 +260,11 @@ names website-infrastructure as the owner of the build that calls the mode. Coun
 ## Artifact sha256
 
 ```text
-2b4932588a79c4d71a2ce6c6049746aaf51cf8217d6385a55ff7e9af79efb49a  architecture-546-k8s-static-web-server-2026-12-06.md
+b09fe8776ded14f0829ef5237a9fde2973bf609747cc459b73b0f9b32de6e40a  architecture-546-k8s-static-web-server-2026-12-06.md
 a465b560d508527bf898a1f3fd870c56601b25930308cc706cbe7845b2238825  brief-546-k8s-static-web-server-2026-12-06.md
-6f71ef643de5e0b5be2a052716cbbf416ef02244e043fdbf96c434c6ed58393e  epics-546-k8s-static-web-server-2026-12-06.md
-b303f46843dab9e8e0b44dbb230cfc542c4558ec5653a8826874a6cbb110e26f  prd-546-k8s-static-web-server-2026-12-06.md
-715b80791f7bcefc9f646513b25a4e2092f492e08648f8aaac08a5afca94ac16  readiness-546-k8s-static-web-server-2026-12-06.md
+162a60bde5a2c3331ae7e1d35450237e022a46b9f95d284b395eacb4eb202d35  epics-546-k8s-static-web-server-2026-12-06.md
+23c4bb05d928de715c8b96b1b667eb1b00b99fad41926d5168f9695275dd0811  prd-546-k8s-static-web-server-2026-12-06.md
+39b09f5ffce3bbf20eabbaee3d5477aa11a900d70d8eb3dbad67d982cab1a0d4  readiness-546-k8s-static-web-server-2026-12-06.md
 458e611ca0b0946713532662d57461e0fde5d1f4953add107a42cdeec1120a18  research-546-k8s-static-web-server-2026-12-06.md
 ```
 

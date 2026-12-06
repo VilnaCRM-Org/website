@@ -38,6 +38,7 @@ summarises them.
 | Post-verdict | Automated review round 1 | 16 findings, all verified valid | All corrected; see the run summary, Review round 1 |
 | Post-verdict | Automated review round 2 | 2 findings, corrected in commit 8b2dc32 | See the run summary, Review round 2 |
 | Post-verdict | Automated review, third round | 9 findings, all verified valid | All corrected; see the run summary, Review round 3 |
+| Post-verdict | Automated review, fourth round | 4 findings, all verified valid | All corrected; see the run summary, Review round 4 |
 
 ## Blocking and major findings and how they were fixed
 

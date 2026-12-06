@@ -156,7 +156,7 @@ Tasks:
   test (used in S19.4 and S19.7). The step also copies the hashed `_next/static` files of the
   previous releases from the previously promoted image (ADR W-2: 14 days, never fewer than two
   releases) and writes the retention manifest. Listing tests: the retained sets are present,
-  a set past the window is absent, and retained files obey the allow-list.
+  a set both older than 14 days and beyond the two most recent previous releases is absent, the second-previous release is still present even when it is older than 14 days (the two-release minimum), and retained files obey the allow-list.
 - T19.3.6 Regression specs: `/en` returns the English landing and `/en/docs/api` the docs page
   (named after #333); `/secret.json`, `/.env`, `/x.map`, `/offline`, `%2E` forms return the 404 shape; `/offline.html` returns 200. The hostile table includes an encoded spelling of an allow-listed file (`/%73w.js` against `/sw.js`) and expects the 404 shape, so decoding is rejected before any file lookup, on the selected server and, if the Q3 fallback is used, through the edge.
 - T19.3.8 Add guardrail assertions B2 (generated configuration present, deterministic, generator
@@ -243,7 +243,7 @@ Tasks:
 - T19.5.1 `deploy/chart`: Chart.yaml (library dependency), values, `values.schema.json`,
   local, test, prod values, thin template, `release.yaml` placeholder written only by the org
   App (never by a human or agent), helm-unittest tests.
-- T19.5.2 Values: 2 replicas prod, 1 test, rollout `maxUnavailable` 0 (WEB-NFR-1); rollout test in k3d (WEB-NFR-1, ADR W-2): hold a page of release N open, roll out release N+1, then request every hashed asset of that page through the Service, before, during (replicas of both releases answer) and after the rollout, and expect 200 each time, plus one asset past the retention window expecting the 404 shape. Forward case: load a page served by an N+1 replica during the canary and request its assets while N replicas still answer; the test records the status per step and does not gate on it, because the residual window is accepted in R-16 (any 404 must be limited to the canary steps and must clear once the rollout completes). Also a roll-forward test: rebuild the earlier commit on the current image and assert that the newer chunks are still present; probe paths; resources; PDB; hostname spread;
+- T19.5.2 Values: 2 replicas prod, 1 test, rollout `maxUnavailable` 0 (WEB-NFR-1); rollout test in k3d (WEB-NFR-1, ADR W-2): hold a page of release N open, roll out release N+1, then request every hashed asset of that page through the Service, before, during (replicas of both releases answer) and after the rollout, and expect 200 each time, plus one asset of a set both older than 14 days and beyond the two most recent previous releases, expecting the 404 shape (an asset of the second-previous release must still return 200 even when it is older than 14 days). Each earlier-release asset is also requested from every pod directly (per-pod port-forward or pod IP), in addition to the user-path probe through the Service, so that a single failing pod cannot be missed. Forward case: load a page served by an N+1 replica during the canary and request its assets while N replicas still answer; the test records the status per step and does not gate on it, because the residual window is accepted in R-16 (a 404 during the canary steps is expected and recorded, not gated; gated and deterministic: once the rollout has completed, every asset of the new release returns 200 from every pod). Also a roll-forward test: rebuild the earlier commit on the current image and assert that the newer chunks are still present; probe paths; resources; PDB; hostname spread;
   default-deny network with edge and observability ingress and DNS egress only; Pod Security
   restricted.
 - T19.5.3 HTTPRoutes: apex, `www`, test twins, parallel host; test `X-Robots-Tag: noindex`
@@ -257,7 +257,7 @@ Acceptance:
 
 - Given the chart, when rendered, then it passes admission fixtures.
 - Given the uptime check failing, when it runs, then an alert issue is raised.
-- Given a page of the previous release and a rollout to a new release, when its hashed assets are requested from any replica, then each returns 200.
+- Given a page of the previous release and a rollout to a new release, when its hashed assets are requested from any replica, then each returns 200 from the Service and from every pod directly.
 
 Verification: helm-unittest, render fixtures, k3d install, Bats. Traces: WEB-FR-24 to 27, 29, 32.
 
