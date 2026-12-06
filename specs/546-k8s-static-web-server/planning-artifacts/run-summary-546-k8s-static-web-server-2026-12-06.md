@@ -173,7 +173,7 @@ readiness reviewer) left 16 findings on the pull request. Each was checked again
 repository (`src/features/landing/api/graphql/apollo.ts`, `pages/_app.tsx`, `src/config/env.ts`,
 `.env`, `scripts/cloudfront_routing.js`, `config/routes.json`, the six Dockerfiles) and the
 bundle. All 16 are valid. The counts are unchanged: 37 WEB-FR, 14 WEB-NFR, 12 stories, 59 tasks
-(every fix edits an existing requirement, task or criterion; none adds one).
+(no fix adds or removes a requirement, story or task; some fixes change review records only).
 
 | Id | Short name | Disposition | Where fixed |
 | --- | --- | --- | --- |
@@ -210,7 +210,7 @@ bundle. All 16 are valid. The counts are unchanged: 37 WEB-FR, 14 WEB-NFR, 12 st
 a465b560d508527bf898a1f3fd870c56601b25930308cc706cbe7845b2238825  brief-546-k8s-static-web-server-2026-12-06.md
 f79d68b1b590f506f96c1255ef64e7f8918167dc50089515ccab366bf8f22775  epics-546-k8s-static-web-server-2026-12-06.md
 35b64f433f8cfaaaf07ab3abcf20d385f98ca8c01b97304f885b7c78bb142f4d  prd-546-k8s-static-web-server-2026-12-06.md
-1266f991a3ed2a7b871e5922734adbbb95d1b79fbe54e2b41da24457d97197a6  readiness-546-k8s-static-web-server-2026-12-06.md
+3d2c9824ba8646c4332e33949bae9a38e18d383e2b859e40e7e02b2e8bd9ed28  readiness-546-k8s-static-web-server-2026-12-06.md
 192f3bd7916d3c8792b7fb641e6dbb0233b9fa936e798b868a608de766ef529f  research-546-k8s-static-web-server-2026-12-06.md
 ```
 

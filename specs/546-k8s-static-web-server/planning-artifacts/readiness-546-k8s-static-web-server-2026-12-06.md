@@ -63,7 +63,7 @@ checked against the requirements:
 | Branded 404 page text, noindex meta, contrast 16.8:1 | WEB-FR-12, WEB-NFR-13, T19.3.8 | Same text and styles as today; `make test-a11y` runs on the generated page |
 | Sign-up unavailable state when the flag is off | WEB-FR-31, T19.8.2, T19.8.5 | Existing state reused, announced as today; no new UI |
 | Page weight and first paint with the inline runtime block | WEB-FR-2, WEB-FR-15, S19.1 acceptance | Lighthouse floors unchanged; no extra request |
-| Visual baselines | WEB-FR-22, T19.7.2 | HTML unchanged, baselines unchanged |
+| Visual baselines | WEB-FR-22, T19.7.2 | Rendered appearance unchanged (the runtime-config block changes the HTML by design), baselines unchanged |
 
 ## Coverage check (verified by the reviewer against the org epics)
 
