@@ -1,0 +1,379 @@
+---
+stepsCompleted:
+  - step-01-validate-prerequisites
+  - step-02-design-epics
+  - step-03-create-stories
+  - step-04-final-validation
+inputDocuments:
+  - ./prd-546-k8s-static-web-server-2026-12-06.md
+  - ./architecture-546-k8s-static-web-server-2026-12-06.md
+  - ./brief-546-k8s-static-web-server-2026-12-06.md
+  - ./research-546-k8s-static-web-server-2026-12-06.md
+  - specs/issue-307-k8s-native-platform/epics.md (VilnaCRM-Org/bootstrap-infrastructure#311)
+workflowType: epics-and-stories
+status: Final
+---
+
+# website - epic breakdown: E19 plus the E28 and E20 slices (website#546)
+
+Org story ids are inherited unchanged (S19.1 to S19.6, S20.2). S28.3 is owned by crm; S28.3-W is an additive website slice and S28.5 depends on org S28.3. S19.7 to S19.9 are **proposed** because the org epics leave the work unowned. Tasks are named
+`T<story>.<n>`. Every task runs through make targets; every task that touches `config/`,
+`scripts/`, `Makefile`, `Dockerfile` or `.github/` needs code-owner review (CODEOWNERS), and
+none edits a gate to turn it green. Production source gets no comments and no inline styles
+(ADR 0005).
+
+## Overview
+
+| Story | Title | Phase | Org days | Repo estimate | Human-only | Depends on |
+| --- | --- | --- | --- | --- | --- | --- |
+| S28.3-W | Web provider slice (website side) | P0 | (in S28.3) | 1 | no | S28.1 |
+| S19.1 | Runtime-config seam | P4 | 2 | 3 | no | S18.1 |
+| S19.2 | Fix `*.localhost` for local | P4 | 1 | 1 | no | S19.1, S10.3 |
+| S19.3 | Generate server config from one source | P4 | 3 | 4 | no | S19.1 |
+| S19.4 | Re-point `verify-edge-allowlist` and `lint-headers` | P4 | 1 | 2 | no | S19.3 |
+| S19.7 | Image on static-web-server, publish and promote (proposed) | P4 | - | 3 | no | S19.3, S6.x publish workflow, S7 chart |
+| S19.5 | Chart, apex and `www` routes, uptime check | P4 | 2 | 2 | no | S19.3, S19.7, S3.10 |
+| S19.8a | Flag client and sign-up gate with a build-time flags endpoint (proposed) | P3, before S14.12 | - | 2 | no | S9.6, S28.5 |
+| S19.8b | Move the flags endpoint to runtime config (proposed) | P4 | - | 1 | no | S19.1, S19.8a |
+| S20.2 | Consumer verification of the ui-toolkit tarball | P4 | 2 | 2 | no | S20.1 |
+| S19.6 | website DNS switch | P4 | 1 | 1 (website side) | yes | S19.4, S19.5, S18.6, S3.11 |
+| S19.9 | Retire the AWS delivery path, re-point guardrails (proposed) | P4 to P5 | - | 3 | partly | per task: T19.9.1 S30.6 (D3); T19.9.3 S19.6; T19.9.6 S11.3 |
+
+Org stories S19.1 to S19.6 total 10 days (S20.2 adds 2); repo estimate about 25 days including the proposed stories. NFR coverage by task: WEB-NFR-1 S19.5 and S19.6 probes; 2 S19.4 parity; 3 S19.7; 4 S19.5; 5 S19.7 (T19.7.5); 6 T19.1.6; 7 S19.7 (T19.7.3); 8 and 9 T19.7.5; 10 S19.9; 11 T19.7.5; 12 every story; 13 T19.3.8; 14 S19.9.
+
+## Story S28.3-W: Web provider slice (website side of E28)
+
+As a service developer I want the web OpenFeature provider evaluated from the website, so
+that S28.5 can record a JS provider.
+
+Tasks:
+
+- T28.3W.1 In a throwaway branch or a Playwright-only spec under `src/test/e2e/`, evaluate
+  one boolean flag through OFREP against the k3d relay of S28.1. No production file changes.
+- T28.3W.2 Record bundle size added by the SDK and provider against the
+  JS payload and the `resource-summary:script:size` assertions of `lighthouserc.shared.js` (750,000 bytes homepage, 1,050,000 swagger).
+- T28.3W.3 Record the CORS behaviour for an origin not on the list.
+
+Acceptance:
+
+- Given the relay and a web slice, when the flag is evaluated, then the value returns.
+- Given an origin outside the list, when the provider calls the route, then the call is rejected.
+- Given the SDK added, when the bundle is measured, then the delta is recorded for S19.8a.
+
+Verification: Playwright slice. Traces: FR-52.
+
+## Story S19.1: Runtime-config seam
+
+As a service developer I want runtime values supplied at start, so that one digest runs in
+test and prod.
+
+Tasks:
+
+- T19.1.1 Inventory every `NEXT_PUBLIC_*` consumer in `src` and `pages` and classify build or
+  runtime (research section 7). Output: a table in `docs/` (new `docs/runtime-config.md`).
+- T19.1.2 Add `src/config/runtime/` (source reader, schema, types) modelled on the crm
+  `app-config-source` and `app-config-schema` split: dependency-free reader on the paint
+  path, schema-validated accessor elsewhere. Place it where dependency-cruiser's allowed
+  folders accept it; adjust only through the `architecture` skill, never the rules.
+- T19.1.3 Add the inline data block to `pages/_document.tsx` with neutral defaults; change
+  `pages/_app.tsx` (Sentry DSN, trace sample rate, `tracePropagationTargets`, analytics id)
+  and the Apollo link (api origin) to the runtime accessor; reduce `src/config/env.ts` to
+  build-time values. Jest unit tests to the 100 percent floor; mutation scope entries if the
+  files sit under the mutable segments.
+- T19.1.4 Remove `NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER_NAME` and `_VALUE` from `.env`,
+  `.env.example`, `lighthouserc.*.js`, `playwright.config.ts`, `docker-compose.memory-leak.yml`,
+  `src/test/memory-leak/utils/ScenarioBuilder.js`, `scripts/ci/batch_lhci_leak.sh` and docs
+  (re-grep first; the list is from a read of `main`).
+- T19.1.5 Init step: `scripts/render-runtime-config.mjs` copies the served root into the
+  emptyDir and rewrites the block in each document; validates with the same schema; exits
+  non-zero naming the variable. Decide the image variant (shell or separate init image),
+  measure copy time and size, size the startup probe from it.
+- T19.1.6 `make lint-runtime-config` (the flags endpoint is exempt until T19.8.6 lands, which may share this PR): scans `out/` for values that must be runtime (a seeded
+  environment value) and for the CD header variables. It needs a build, so it runs from
+  `validate-build-artifact.sh` after `build-out`, not in the hermetic `make lint`; Bats case
+  that seeds a value and expects red. The WEB-NFR-6 grep gate (no AWS reference in image or chart) is added in T19.7.5 where the image and chart exist.
+- T19.1.7 Playwright: one build, two runtime configurations, same journey; asserts the api
+  origin the form posts to differs.
+
+Acceptance:
+
+- Given one image, when started with test and prod configuration, then each serves correctly.
+- Given a build-time environment variable in the bundle, when the check runs, then it fails.
+- Given a missing required value, when the init step runs, then it exits non-zero naming it.
+- Given the Lighthouse mobile gate, when run, then no floor is lowered and no extra request exists.
+
+Verification: Jest, Playwright, `make lint-runtime-config`, `make test-bats`. Traces: WEB-FR-1 to 5.
+
+## Story S19.2: Fix `*.localhost` for local
+
+Tasks:
+
+- T19.2.1 Replace `WEBSITE_DOMAIN=localhost` defaults used for the served site with
+  `website.localhost` in the platform path only; the existing dev and compose stacks keep
+  working (`Makefile`, `.env`, `docker-compose*.yml`).
+- T19.2.2 Add `deploy/Tiltfile` host wiring (completed in S19.7 T19.7.6).
+- T19.2.3 Lint: fail on a hard-coded environment domain in `src`, `deploy/` and values, with
+  an allow-list for `SITE_ORIGIN`, robots, sitemap, security.txt, docs and ADRs; Bats seeded
+  case. The `lint-placeholders` token list is not touched.
+- T19.2.4 Playwright: open `website.localhost`, home and `/en` render.
+
+Acceptance:
+
+- Given local start, when `website.localhost` is opened, then the site loads.
+- Given a hard-coded domain, when the lint runs, then it fails.
+
+Verification: Playwright, lint. Traces: WEB-FR-6, 7. Depends on S19.1, S10.3 (Tilt wiring completes in S19.7; the Playwright criterion runs once S19.7 lands).
+
+## Story S19.3: Generate server configuration from one source
+
+Tasks:
+
+- T19.3.1 **Capability spike** (time-boxed, first): run the pinned static-web-server on
+  arm64 and amd64 against a real `out/` and record answers Q1 to Q10 of the research in
+  `docs/serving.md` (new), choosing each fallback explicitly. Includes the registry check for
+  the image (feeds S19.7).
+- T19.3.2 Create `config/serving-policy.json`: allowed directories (`_next`, `en`, `images`,
+  `layout`), files (the 14 exact paths), extensions (the 11), cache classes, 404 parameters
+  (status, `max-age=60`, marker text). Initial content is copied from the current function so
+  parity is mechanical.
+- T19.3.3 Generator `scripts/ci/generate-serving-config.mjs` with an importable core module
+  (pattern of `sitemap.mjs`) and a thin CLI. Emits the server configuration and the branded
+  404 document; adds `make generate-serving-config` and the check mode
+  `SERVING_CONFIG_CHECK=1`; check included in `lint`.
+- T19.3.4 Generator unit tests (Jest, 100 percent per-file like the `edge` layer): determinism,
+  rewrites equal ROUTE_MAP including trailing slashes, `/offline` unmapped, headers equal the
+  JSON, cache classes, hostile-input table, refuses an empty allow-list, refuses an unknown
+  header name.
+- T19.3.5 Image-root filter step (build-time copy of the allow-listed subset) and the listing
+  test (used in S19.4 and S19.7).
+- T19.3.6 Regression specs: `/en` returns the English landing and `/en/docs/api` the docs page
+  (named after #333); `/secret.json`, `/.env`, `/x.map`, `%2E` forms return the 404 shape.
+- T19.3.8 Add guardrail assertions B2 (generated configuration present, deterministic, generator
+  coverage pinned at 100 in `jest.config.ts`) and D2 (generated output drift and size sanity)
+  beside B and D, with Bats cases (WEB-FR-18). The generated 404 document keeps the `noindex`
+  robots meta and contrast of the current body (WEB-NFR-13, checked by `make test-a11y` on the
+  generated page) and lives outside the served root (Q5).
+- T19.3.7 Update `security-headers.json.appliedBy` and `docs/edge-routing.md`,
+  `docs/security-headers.md`, `docs/cdn-cache-strategy.md` for the new owner.
+
+Acceptance:
+
+- Given the sources, when the generator runs, then output is byte-identical on a second run.
+- Given a hand edit to the generated file, when CI runs, then it fails.
+- Given the hostile URI table, when requested, then every row is the 404 shape.
+- Given class 1 and class 2 paths, when requested, then the cache directives match.
+
+Verification: generator tests, live-server spec, `make test-a11y` on the generated 404, `make generate-serving-config SERVING_CONFIG_CHECK=1`.
+Traces: WEB-FR-8 to 15. Depends on S19.1.
+
+## Story S19.4: Re-point `verify-edge-allowlist` and `lint-headers`
+
+Tasks:
+
+- T19.4.1 `verify-edge-allowlist.mjs`: add a mode reading the generated configuration and the
+  image-root listing (completeness over `out/`, rewrite-target minimality); the CloudFront mode
+  stays until S19.9. `validate-build-artifact.sh` runs both.
+- T19.4.2 `lint-headers.mjs`: add a live mode as its own target `make lint-headers-live` (outside the container-run `lint` aggregate; runs in the image job of S19.7 and on the host with the pinned binary) that requests a running server (the image from
+  S19.7 when Docker is available, otherwise the pinned server binary on the host path used by
+  `EXEC_MODE=host`; the container has no Docker socket) for a page, an asset, an unknown path and HEAD, asserting the
+  policy baseline and the minimum-denied features; keep the baseline table.
+- T19.4.3 Parity table in `docs/serving.md`: every case of `cloudfront-routing.test.ts` and
+  `cloudfront-security-headers.test.ts` mapped to a generator test, a live test or marked
+  "not applicable: reason" (for example the fail-open catch).
+- T19.4.4 `smoke-response-shape.sh`: add a flag that makes the header, cache-control and noindex
+  checks blocking for in-cluster hosts (the parallel host and the test host); against the production
+  origin they stay warnings until T19.9.3, because the scheduled uptime check probes the CloudFront
+  origin every 30 minutes until the switch. Bats cases updated.
+- T19.4.6 Add B2 and D2 verification to the S19.4 gate run (they are written in T19.3.8).
+- T19.4.5 Bats for the two lints, including a seeded missing header.
+
+Acceptance:
+
+- Given a valid configuration, when the lints run, then they pass.
+- Given a missing security header, when linted, then they fail.
+- Given the parity table, when reviewed, then no CloudFront case lacks a counterpart.
+
+Verification: `make lint-headers`, `make lint-headers-live`, `make lint-prod-guardrails`, `make test-bats`, `make test-unit-edge`.
+Traces: WEB-FR-16, 17, 18, 19, 20. Depends on S19.3 (live mode runs in S19.7's image job).
+
+## Story S19.7 (proposed): Image on static-web-server, publish and promote
+
+Tasks:
+
+- T19.7.1 Move every base off ECR and Docker Hub in `Dockerfile`, `Apollo.Dockerfile`, `MemoryLeak.Dockerfile`, `Mockoon.Dockerfile`, `Playwright.Dockerfile` and `src/test/load/Dockerfile`, or record a maintainer exception for test-only images (WEB-FR-37); update or retire `scripts/ci/ecr-mirror.sh` and amend ADR 0014. Dockerfile `production` stage: server base from an accepted registry, digest-pinned
+  (Dependabot docker ecosystem covers it), non-root, read-only root, no `serve`, no `curl` unless
+  the variant has it; update compose `prod` healthcheck. `make lint-docker-policy` green.
+- T19.7.2 Run the test stacks on it: `make test-e2e`, `test-visual`, `test-a11y`,
+  `test-memory-leak`, `load-tests`, `lighthouse-desktop`, `lighthouse-mobile`. Record before and
+  after numbers; baselines stay unchanged.
+- T19.7.3 Multi-arch build matrix and arm64 smoke in the publish path; `ci.yml`, `publish.yml`
+  (paths-ignore the release file) and `promote.yml` calling the org reusable workflows.
+- T19.7.4 Supersede `release-provenance.yml` and amend ADR 0010 once the digest is attested
+  by the org workflow; keep `out/version.json`.
+- T19.7.5 Observability (WEB-NFR-8): access logs as JSON on stdout verified in k3d; layout lint of `deploy/` against the strategy 4.2 tree (WEB-NFR-9). Licence record of the server and any added dependency (WEB-NFR-11); memory and CPU
+  measurement under k6 (WEB-NFR-5).
+- T19.7.6 `deploy/Tiltfile` fragment.
+
+Acceptance:
+
+- Given the image, when run with a read-only root and a non-root user, then it serves the site.
+- Given the test suites, when run against it, then all pass with unchanged baselines.
+- Given the publish workflow, when it runs on `main`, then a multi-arch digest is signed.
+
+Verification: container test, full suites, render fixture with `cosign verify` in CI.
+Traces: WEB-FR-21 to 23, 28, 37. Depends on S19.3 and org E6, E7.
+
+## Story S19.5: Chart, apex and `www` routes, uptime check
+
+Tasks:
+
+- T19.5.1 `deploy/chart`: Chart.yaml (library dependency), values, `values.schema.json`,
+  local, test, prod values, thin template, `release.yaml` placeholder written only by the org
+  App (never by a human or agent), helm-unittest tests.
+- T19.5.2 Values: 2 replicas prod, 1 test, rollout `maxUnavailable` 0 (WEB-NFR-1); probe paths; resources; PDB; hostname spread;
+  default-deny network with edge and observability ingress and DNS egress only; Pod Security
+  restricted.
+- T19.5.3 HTTPRoutes: apex, `www`, test twins, parallel host; test `X-Robots-Tag: noindex`
+  (chart filter or init render, per OQ-1); a route pointing at a missing Service fails render.
+- T19.5.4 Metrics: ServiceMonitor and recording-rule inputs; confirm series in k3d (Q6).
+- T19.5.5 `deploy/flags/test.yaml` and `prod.yaml` (empty definitions) passing `flags-lint`.
+- T19.5.6 Uptime check: keep `uptime-check.yml` out of cluster; add a Bats case where a failing
+  probe files the alert; document it as the FR-54 external check.
+
+Acceptance:
+
+- Given the chart, when rendered, then it passes admission fixtures.
+- Given the uptime check failing, when it runs, then an alert issue is raised.
+
+Verification: helm-unittest, render fixtures, k3d install, Bats. Traces: WEB-FR-24 to 27, 29, 32.
+
+## Stories S19.8a and S19.8b (proposed): OpenFeature web seam and caller-side ladder
+
+Tasks:
+
+- T19.8.1 `src/config/flags/` with provider initialisation after first paint, anonymous
+  session key, defaults off, flags endpoint from runtime config.
+- T19.8.2 Gate the sign-up submit on `user-service.k8s-exposure` (A-4): off is route disabled,
+  the existing unavailable state under A1-true, or the optional legacy api origin of the runtime
+  config under A1-false.
+- T19.8.3 Jest with a mocked provider; Playwright for flag on, off, relay down (site loads).
+- T19.8.4 Bundle budget check against `lighthouserc*.js`; no floor change.
+- T19.8.5 Accessibility: the unavailable state is announced as today; `make test-a11y`.
+
+Acceptance:
+
+- Given the flag on for the QA cohort, when the form submits, then the route is called.
+- Given the relay unreachable, when the site starts, then defaults apply and the page loads.
+- Given the flag off, when the form submits, then the Kubernetes route is not called and the A1 outcome applies (unavailable state, or the legacy origin).
+
+Verification: Jest, Playwright, `make test-a11y`. Traces: WEB-FR-30, 31. Depends on S9.6, S28.5 (S19.8b also S19.1).
+Scheduling decision: the org rehearses the ladder (S14.12, P3) before P4, and S19.1 (runtime config) depends on crm S18.1 in P4. So S19.8a (T19.8.1, T19.8.2, T19.8.3 to T19.8.5) lands in P3 with the flags endpoint read from a build-time variable, and S19.8b (T19.8.6) moves the endpoint into the runtime block once S19.1 lands. The orchestrator is asked to add S19.8a as a dependency of S14.12.
+
+- T19.8.6 Move the flags endpoint from the build-time variable to the runtime block; Playwright with two configurations.
+
+## Story S20.2: Consumer verification of the ui-toolkit tarball
+
+Tasks:
+
+- T20.2.1 Signature and provenance verification of the pinned tarball in CI. Keyless
+  verification needs the network, so it is a separate target outside the hermetic `make lint`
+  (like `lint-contracts`) with its own workflow step; the offline digest check stays in `lint`.
+- T20.2.2 Tampered-tarball Bats and Jest cases.
+- T20.2.3 Write ADR W-8 as `docs/adr/0017-...` and update `docs/ui-toolkit.md`; ask the
+  maintainer for the digest-refresh rule for bump pull requests.
+
+Acceptance:
+
+- Given a signed release, when installed, then verification passes.
+- Given a tampered tarball, when installed, then it fails.
+
+Verification: CI in website. Traces: WEB-FR-36. Depends on S20.1.
+
+## Story S19.6: website DNS switch (human-only, website side)
+
+Tasks:
+
+- T19.6.1 Asset check helper (shared with crm if bootstrap provides it, OQ-2): fetch the
+  CloudFront `index.html`, list `_next/static` and other hashed references, request each from
+  the parallel host, exit non-zero on any non-200; fixture tests.
+- T19.6.2 k6 scenario: every route in `config/routes.json` minus the recorded exemption read from
+  the generator source (`/offline` probes as `/offline.html`), one request per minute (prod),
+  stored under `src/test/load`. Test-zone rehearsal record: switch and revert the test apex and
+  `www` records with probes at zero failures (org criterion).
+- T19.6.3 Switch runbook section in `docs/deployment-runbook.md`: preconditions, TTL drop 24
+  hours ahead, switch, rollback, soak; test-zone rehearsal first.
+- T19.6.4 A human approves and runs the Pulumi change (bootstrap S3.11). Agents do not.
+
+Acceptance:
+
+- Given the approved preview, when applied, then probes show no failures.
+- Given a missing hashed asset, when checked, then the switch is blocked.
+- Given the website Rollout in test, when the test-zone apex and `www` records are switched and reverted before the prod switch, then k6 probes show zero failed requests.
+
+Verification: asset check, k6, Pulumi preview, test-zone switch record. Traces: WEB-FR-33, 34. Depends on S19.4, S19.5, S18.6, S3.11.
+
+## Story S19.9 (proposed): Retire the AWS delivery path, re-point guardrails
+
+Tasks, in this order. Dependencies are per task: T19.9.1 S30.6 (D3); T19.9.2 moves to S19.3 (T19.3.8); T19.9.3 after S19.6; T19.9.6 after S11.3.
+
+- T19.9.1 (P4 start, D3) Remove `sandbox-creating.yml`, `sandbox-deleting.yml`,
+  `.github/sandbox_workflows.md`, `docs/runbooks/sandbox-cleanup.md`, the sandbox variable
+  docs; in the same PR invert assertion G (no workflow may start a sandbox pipeline) with Bats; update `job-log-secrets-scan.yml` (the `sandbox` and `Trigger Sandbox Deletion` entries and the backstop file list), the `excluded_checks` entries in `config/main-ruleset.json`, the sandbox block of `tests/bats/security_workflows.bats` (replace by an absence check), and the assertion E message that points at `.github/sandbox_workflows.md`; proved by `secrets_scanning.bats`, `apply_branch_ruleset.bats` and `security_workflows.bats`; rewrite the assertion G block and move the assertion E push-trigger case of `tests/bats/prod_guardrails.bats` onto a test-only workflow fixture, so E keeps real coverage after no committed workflow assumes a role. Also update the sandbox mentions in `docs/runbooks/monitoring.md`, `CLAUDE.md` and the `ci-infrastructure-failure-diagnosis` skill (the last two are code-owner protected, so they go as a maintainer-requested change).
+- T19.9.2 (moved) B2 and D2 are delivered by T19.3.8; this task only verifies they are green.
+- T19.9.3 After the switch: the old deploy action is disabled in the same Pulumi change as the switch (FR-74, T19.6.4); in this repository keep `deploy.yml` unmodified but record the re-enable step in the rollback runbook; make the smoke header, cache and noindex checks blocking for the production origin; move the post-promotion `make smoke-prod` into the promote caller or the uptime
+  workflow; assertions A and E stay armed.
+- T19.9.4 Rewrite `docs/deployment-runbook.md`, `.github/website_deployment.md`,
+  `docs/availability.md`, ADR 0001 (superseded by a new ADR), ADR 0010, README and CONTRIBUTING.
+- T19.9.5 Remove `PRODUCTION_SITE_URL` and AWS variables from docs; keep the canonical default.
+- T19.9.6 After a human confirms the frozen stack is destroyed (S11.3): first re-point every
+  reader of the function file at the generated configuration or `config/serving-policy.json`
+  (`route-manifest.test.ts`, `manifest-contract.test.ts`, `tests/bats/fixtures/edge-404-shape.mjs`,
+  `smoke_response_shape.bats`, `validate_build_artifact.bats`, `ci_scripts.bats`,
+  `agent_docs_codeowners.bats`, `link_check_workflow.bats`, `generate-route-manifest.mjs`, `src/test/unit/a11y/routes.test.ts`, `link-check.yml`, `smoke-response-shape.sh` (warning text), `public/sw.js`, `public/robots.txt`, `tests/bats/prod_guardrails.bats` (drop the two function-file copies and the B and D cases; move the A and E cases, including the multi-violation case, to `autorelease.yml` or a test-only role-assuming workflow; re-grep first), proved by `prod_guardrails.bats` itself, the `jest.config.ts` edge coverage pin, `link-check-remaps.mjs`), with a parity step; then delete
+  `deploy.yml` (and with it the `website` entries of `job-log-secrets-scan.yml`, `ci-health-alerts.yml`, `rollback-info.sh`, proved by `secrets_scanning.bats`, `ci_health_alerts.bats`, `rollback_info.bats`), `scripts/cloudfront_routing.js`, `scripts/cloudfront_security_headers.js`, their edge tests,
+  assertions B and D, the CloudFront mode of the lints, `link-check-remaps` dependence on
+  ROUTE_MAP (read `config/routes.json`), CODEOWNERS lines, `.qlty` and `codecov.yml` entries.
+
+Acceptance:
+
+- Given the repository after T19.9.6, when searched, then no CloudFront or CodePipeline reference
+  remains outside ADR history.
+- Given each removal PR, when `make lint` runs, then no assertion was deleted without an equal
+  replacement.
+
+Verification: `make lint`, `make test-bats`, grep. Traces: WEB-FR-18, 35. Depends on, per task: S30.6 (T19.9.1), S19.6 (T19.9.3), S11.3 (T19.9.6).
+
+## Requirements coverage
+
+| Requirement | Stories |
+| --- | --- |
+| WEB-FR-1 to 5 | S19.1 |
+| WEB-FR-6, 7 | S19.2 |
+| WEB-FR-8 to 15 | S19.3 |
+| WEB-FR-16, 17, 19, 20 | S19.4 |
+| WEB-FR-18 | S19.3 (T19.3.8), S19.4, S19.9 |
+| WEB-FR-21 to 23, 28 | S19.7 |
+| WEB-FR-24 to 27, 29, 32 | S19.5 |
+| WEB-FR-30, 31 | S19.8a, S19.8b, S28.3-W |
+| WEB-FR-37 | S19.7 |
+| WEB-FR-33, 34 | S19.6 |
+| WEB-FR-35 | S19.9 |
+| WEB-FR-36 | S20.2 |
+| WEB-NFR-1 to 14 | per-task mapping in the line under the overview table |
+
+## Proposed epic issue checklist
+
+```text
+- [ ] S28.3-W Web provider slice (P0)
+- [ ] S19.1 Runtime-config seam
+- [ ] S19.2 Fix *.localhost for local
+- [ ] S19.3 Generate server config from one source
+- [ ] S19.4 Re-point verify-edge-allowlist and lint-headers
+- [ ] S19.5 Chart, apex and www routes, uptime check
+- [ ] S19.6 website DNS switch (human-only)
+- [ ] S19.7 Image on static-web-server, publish and promote (proposed)
+- [ ] S19.8a Flag client and sign-up gate, build-time endpoint (proposed, P3, before S14.12)
+- [ ] S19.8b Flags endpoint in runtime config (proposed, P4)
+- [ ] S19.9 Retire the AWS delivery path, re-point guardrails (proposed)
+- [ ] S20.2 Consumer verification of the ui-toolkit tarball
+```

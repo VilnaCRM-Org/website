@@ -18,6 +18,7 @@ specs/
 | Spec                       | Status      |
 | -------------------------- | ----------- |
 | `458-ui-toolkit-primitives` | In review   |
+| `546-k8s-static-web-server` | Planned     |
 | `dependency-cruiser-ci`     | Implemented |
 | `rust-code-analysis`        | Planned     |
 

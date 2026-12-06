@@ -1,0 +1,140 @@
+---
+stepsCompleted:
+  - step-01-init
+  - step-02-requirements
+  - step-03-traceability
+inputDocuments:
+  - ./research-546-k8s-static-web-server-2026-12-06.md
+  - ./brief-546-k8s-static-web-server-2026-12-06.md
+  - specs/issue-307-k8s-native-platform/prd.md (VilnaCRM-Org/bootstrap-infrastructure#311)
+workflowType: prd
+status: Final
+---
+
+# PRD - website on Kubernetes with static-web-server (E19, website#546)
+
+Prefix: `WEB-FR` and `WEB-NFR`. Each requirement names the org FR or NFR it refines. Org
+numbering is from `specs/issue-307-k8s-native-platform/prd.md` in
+VilnaCRM-Org/bootstrap-infrastructure#311. Stories are in the
+[epics file](./epics-546-k8s-static-web-server-2026-12-06.md).
+
+## Functional requirements
+
+### A. Runtime configuration (S19.1)
+
+| Id | Requirement | Acceptance | Org |
+| --- | --- | --- | --- |
+| WEB-FR-1 | One image digest shall serve test and prod. Environment-specific values (api origin, Sentry DSN and sample rate, analytics id, flags endpoint) shall be supplied at start, never at build. | The same digest passes the same Playwright journey with two runtime configurations | FR-61 |
+| WEB-FR-2 | Runtime values shall reach the browser as an inline JSON data block present in every exported HTML document, read synchronously, validated by a schema, with safe defaults. No fetched config file. | Unit test over the reader; Lighthouse mobile floor unchanged | FR-61 |
+| WEB-FR-3 | An init step shall render the block into an emptyDir copy of the site and fail non-zero, naming the variable, when a required value is missing or invalid. It shall never start the server on partial configuration. | Container test for each failure | FR-61, NFR-14 |
+| WEB-FR-4 | A build gate shall fail when `out/` contains an environment-specific value or a continuous-deployment header variable. The two `NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER_*` variables shall be removed. | Seeded-value test turns the gate red | FR-61 |
+| WEB-FR-5 | Build-time constants (languages, policy URLs, contact address, canonical `SITE_ORIGIN`) shall stay build-time. | Existing SEO and env specs unchanged | FR-61 |
+
+### B. Local development (S19.2)
+
+| Id | Requirement | Acceptance | Org |
+| --- | --- | --- | --- |
+| WEB-FR-6 | Local start through the platform Tiltfile shall serve the site at `website.localhost`. | Playwright against that host | FR-55, FR-61 |
+| WEB-FR-7 | A lint shall fail on a hard-coded environment domain in source, chart and values, with a recorded allow-list for the canonical origin artifacts. | Seeded-domain test | FR-61 |
+
+### C. Generated server configuration (S19.3)
+
+| Id | Requirement | Acceptance | Org |
+| --- | --- | --- | --- |
+| WEB-FR-8 | One generator shall emit the static-web-server configuration from `config/routes.json`, `config/security-headers.json` and a new `config/serving-policy.json` (allowed directories, files and extensions, cache classes, 404 parameters). Output shall be deterministic and committed; a check mode shall fail CI on any hand edit or stale output. | Generator tests; drift check | FR-61 |
+| WEB-FR-9 | Route rewrites shall equal today's ROUTE_MAP: `/`, `/en`, `/en/`, `/en/docs/api`, `/en/docs/api/`, `/swagger`, `/swagger/`. `/offline` stays unmapped. Every rewrite target shall exist in the export. | Live requests; minimality check | FR-61 |
+| WEB-FR-10 | The served root shall contain only allow-listed files (fail-closed by construction): allowed directories with allowed extensions, plus the exact root files. No source map, no unexported JSON, no dotfile except `.well-known/security.txt`. | Image listing test equals the allow-list | FR-61, NFR-14 |
+| WEB-FR-11 | Percent-escaped URIs and dot segments shall return the 404 and never be decoded to a file. | Table of hostile URIs against the server | FR-61 |
+| WEB-FR-12 | Every rejected path shall return the synthetic 404: status exactly 404, `text/html; charset=utf-8`, non-empty branded body containing `Page not found - VilnaCRM` and a robots `noindex` meta, `cache-control: public, max-age=60`, six security headers; for GET and HEAD. Never 500, never the SPA shell with 200. | Shape test; `smoke-response-shape.sh` | FR-61 |
+| WEB-FR-13 | The six security headers shall be present on 200, 304 and 404 responses of every path class. A configuration that cannot be parsed shall stop the server (no pass-through). | `lint-headers` over live responses | FR-61, NFR-14 |
+| WEB-FR-14 | Cache classes shall be set by the server: `/_next/static/**` `public, max-age=31536000, immutable`; every other allowed path `public, max-age=0, must-revalidate`; conditional requests answered with 304. | Live header test per class | FR-61 |
+| WEB-FR-15 | Text responses shall be compressed with no regression of the Lighthouse transfer budgets. | `make lighthouse-desktop`, `lighthouse-mobile` | project Lighthouse floors |
+
+### D. Gates (S19.4, S19.9)
+
+| Id | Requirement | Acceptance | Org |
+| --- | --- | --- | --- |
+| WEB-FR-16 | `verify-edge-allowlist` shall check the generated configuration and the image root: completeness over `out/`, minimality of rewrite targets. | Pass on a real export; fail on a missing file | FR-61 |
+| WEB-FR-17 | `lint-headers` shall assert the same policy baseline over real responses of the running image (page, asset, 404, HEAD), keeping the minimum-denied-feature rule. | Fail on a missing or weakened header | FR-61 |
+| WEB-FR-18 | `lint-prod-guardrails` shall gain assertions over the generated configuration (B2, D2) in S19.3 and S19.4, beside B and D; B and D retire only after the frozen stack is destroyed (S19.9). G shall change in the same reviewed PR that removes the sandbox workflows. | Bats cases for each assertion | FR-61, FR-76 |
+| WEB-FR-19 | Each case of `cloudfront-routing.test.ts` and `cloudfront-security-headers.test.ts` shall have a named counterpart before those files are removed. | Parity table in the story | FR-61 |
+| WEB-FR-20 | The smoke advisories (headers, cache-control, noindex) shall become blocking for in-cluster hosts in S19.4 and for the production origin only after the switch (T19.9.3). | `make smoke-prod` red on a missing directive | FR-54 |
+
+### E. Image, chart and delivery (S19.5, S19.7)
+
+| Id | Requirement | Acceptance | Org |
+| --- | --- | --- | --- |
+| WEB-FR-21 | The `production` image stage shall be static-web-server from a registry the Docker policy accepts, digest-pinned, non-root, read-only root, port above 1024, built for amd64 and arm64. | `lint-docker-policy`; container test | FR-39, FR-40, NFR-14, NFR-25 |
+| WEB-FR-22 | The test stacks (e2e, visual, a11y, memory-leak, load, Lighthouse) shall run against that same image. | Suites green; baselines unchanged | NFR-25 |
+| WEB-FR-23 | Images shall be built, signed and attested by the org `service-publish.yml` (digest, cosign, SBOM, provenance); `ci.yml`, `publish.yml`, `promote.yml` shall call the org reusable workflows. `release-provenance.yml` is superseded. | Verify by digest in a render fixture | FR-35, FR-36, FR-46 |
+| WEB-FR-24 | `deploy/chart` shall consume the `vilna-service` library chart: Chart.yaml, values, schema, local, test and prod values, `release.yaml` (written only by the org App), thin templates, helm-unittest. Two replicas in prod, one in test. | helm-unittest; admission fixtures | FR-41, FR-43, FR-45, NFR-28 |
+| WEB-FR-25 | Probes shall use the server's health path; PodDisruptionBudget, spread, requests and limits inside the platform estimate; default-deny network policy with ingress only from the edge and observability, DNS egress only. | Render tests | FR-29, FR-43, NFR-19 |
+| WEB-FR-26 | HTTPRoutes shall serve the apex and `www` (and test twins) and one parallel host for the cutover. The test environment shall answer `X-Robots-Tag: noindex`. | Route render test; header test | FR-22 |
+| WEB-FR-27 | The pod shall expose Prometheus metrics or the chart shall document the edge-derived series, so the standard error-ratio and p95 recording rules work. | Metric series present in a k3d run | FR-50, NFR-26 |
+| WEB-FR-28 | A Tilt fragment shall build the `production` stage and port-forward to `website.localhost`. | `tilt ci` in the local platform | FR-55 |
+| WEB-FR-29 | The scheduled uptime check shall stay an out-of-cluster workflow with the alert issue; a failing probe shall raise the alert. | `tests/bats/uptime_workflow.bats` plus a failing-probe case | FR-54 |
+
+### F. Flags (S28.3-W, S19.8a, S19.8b)
+
+| Id | Requirement | Acceptance | Org |
+| --- | --- | --- | --- |
+| WEB-FR-30 | The site shall evaluate flags with the OpenFeature web SDK and the GO Feature Flag web provider at the flags endpoint from runtime config. The code default of every flag is off; an unreachable relay shall not block render. | Jest and Playwright with the relay down | FR-52, FR-75 |
+| WEB-FR-31 | The sign-up path shall call the Kubernetes user API only when `user-service.k8s-exposure` is on for the session. Off means route disabled: under A1-true the existing unavailable state; under A1-false the optional legacy api origin of the runtime config. | Playwright for on and off, per A1 outcome | FR-75 |
+| WEB-FR-32 | `deploy/flags/test.yaml` and `prod.yaml` shall exist and pass `flags-lint`. | Lint | FR-52 |
+
+### G. Cutover and retirement (S19.6, S19.9, S20.2)
+
+| Id | Requirement | Acceptance | Org |
+| --- | --- | --- | --- |
+| WEB-FR-33 | Before the switch an asset check shall confirm every hashed asset referenced by the CloudFront `index.html` returns 200 from the in-cluster origin; a missing asset blocks the switch. | Asset check run | FR-74 |
+| WEB-FR-34 | The probe set (every route of `config/routes.json` except the recorded exemption `/offline`, which probes as `/offline.html`; one request per minute in prod) shall exist as a k6 scenario kept in the repository. | k6 run | FR-54, FR-74 |
+| WEB-FR-35 | The sandbox workflows go per D3. `deploy.yml` is disabled at the switch (the rollback re-enables it) and removed, with the CloudFront function files, only after a human confirms the frozen stack is destroyed. Each removal updates every gate and test that names the removed file, in a code-owner-reviewed PR. | Grep evidence; guardrail, `secrets_scanning.bats`, `apply_branch_ruleset.bats` runs | FR-71, FR-74, FR-76 |
+| WEB-FR-37 | Every Dockerfile base (dev, build, production) shall come from a registry other than ECR and Docker Hub, digest-pinned; the ECR mirror script and ADR 0014 shall be updated or retired accordingly. | `lint-docker-policy`; CI image builds | FR-40 |
+| WEB-FR-36 | The ui-toolkit tarball shall be signature- and provenance-verified before install in CI. | Tampered tarball fails | FR-62 |
+
+## Non-functional requirements
+
+| Id | Requirement | Measure | Org |
+| --- | --- | --- | --- |
+| WEB-NFR-1 | No downtime at the switch or on release | Probe record; rollout with `maxUnavailable` 0 | NFR-5 |
+| WEB-NFR-2 | Behavioural parity: no response property listed in research 3.2 may regress | Parity table | NFR-5 |
+| WEB-NFR-3 | Supply chain: 100 percent of image references by digest, signed, admitted | Admission fixtures | NFR-11 |
+| WEB-NFR-4 | Hardening: non-root, read-only root, Pod Security restricted, default-deny network | Render and admission tests | NFR-13, NFR-14 |
+| WEB-NFR-5 | Memory: two replicas fit about 0.12 GB of the platform estimate | Measured under k6 load | NFR-19 |
+| WEB-NFR-6 | Portability: no AWS dependency in the image or chart | Grep gate; kind install | NFR-24 |
+| WEB-NFR-7 | Multi-arch: amd64 and arm64 smoke | Matrix | NFR-25 |
+| WEB-NFR-8 | Observability: metrics, JSON access logs on stdout | k3d run | NFR-26 |
+| WEB-NFR-9 | Maintainability: layout identical to other deployable repos; one source for the server configuration | Layout lint | NFR-28 |
+| WEB-NFR-10 | Governance: protected files changed only through code-owner review; agents never edit a gate to pass | CODEOWNERS | NFR-17 |
+| WEB-NFR-11 | Licences: server and added libraries OSI-licensed | Licence list in S19.7 | NFR-31 |
+| WEB-NFR-12 | Quality floors unchanged: 100 percent coverage, mutation MSI 100 for the curated scope, zero ESLint, tsc and dependency-cruiser findings, Lighthouse floors (A-5 records the helper-language deviation from NFR-29) | `.claude/react-sdlc.yml` untouched | NFR-29 |
+| WEB-NFR-13 | Accessibility: the 404 body keeps its contrast (16.8:1) and the a11y gate stays green | `make test-a11y` | project |
+| WEB-NFR-14 | Rollback: the frozen stack is usable for 14 days after the switch, so its inputs (both function files, `deploy.yml`) stay on `main` | Checklist in S19.9 | FR-74, FR-76 |
+
+## Assumptions and open questions
+
+| Id | Statement |
+| --- | --- |
+| A-1 | A new `config/serving-policy.json` is acceptable as the third generator source. |
+| A-2 | The parallel host is `web-k8s` on the apex domain (bootstrap decides). |
+| A-3 | Test indexing is blocked by a response header; canonical artifacts stay unchanged. |
+| A-4 | Under A1-true, exposure off equals the existing unavailable state; under A1-false it selects the legacy api origin. |
+| A-5 | Helper scripts follow this repository's conventions (mjs and bash), not new Python, because repository rules win over the org default. |
+| OQ-1 | HTTPRoute filters and probe path overrides in `vilna-service` (E7). |
+| OQ-2 | Whether bootstrap provides one shared asset-check helper. |
+| OQ-3 | Whether `www` redirects to the apex today. |
+| OQ-4 | Digest refresh rule for ui-toolkit bump pull requests (ADR W-8). |
+| OQ-5 | A1 outcome per backend decides the meaning of exposure off (A-4). |
+
+## Traceability to the org
+
+| Org item | Repo requirements |
+| --- | --- |
+| FR-22 | WEB-FR-26 |
+| FR-54 | WEB-FR-20, 29, 34 |
+| FR-61 | WEB-FR-1 to 19 |
+| FR-74 | WEB-FR-33, 34, 35, WEB-NFR-14 |
+| FR-75 | WEB-FR-30, 31 |
+| FR-52 | WEB-FR-30, 32 |
+| FR-62 | WEB-FR-36 |
+| FR-35, 36, 39, 40, 41, 43, 45, 46 | WEB-FR-21 to 25, 37 |
