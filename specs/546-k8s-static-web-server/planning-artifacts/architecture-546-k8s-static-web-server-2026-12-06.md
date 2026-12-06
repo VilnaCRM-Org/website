@@ -85,8 +85,9 @@ for a fixed environment pair, which loses the one-digest property and is not pre
 - Retention of prior release assets: a visitor can keep an older page open across a release,
   and that page still requests the hashed chunks of its own build. So the image root also holds
   the hashed `_next/static` files of earlier releases. The build copies them from the
-  previously promoted image into the new one and records each retained set in a manifest
-  inside the image, with its release date and with the moment it stopped serving pages. That moment is
+  previously promoted image into the new one and records one entry per retained release in a
+  manifest inside the image (the release, its release date and the moment it stopped serving
+  pages; the retained chunks themselves are in the image listing). That moment is
   no earlier than the last response from the replicas of the release, which is the completion
   of the rollout of its successor (all replicas of the old release gone, Argo Rollouts status
   Healthy at 100%), not the promotion of the successor: the canary runs after promotion and
@@ -129,9 +130,10 @@ for a fixed environment pair, which loses the one-digest property and is not pre
   image); for releases deployed before that recording starts, a one-off reconstruction builds
   the set from the S3 deploy history and the retained build artifacts, which are an explicit
   input. The list is filtered by the retention window, and the check compares it with the
-  image manifest, the image listing and the assets served through the new path; the switch is
-  blocked when any chunk of any in-window S3 release is missing from the image, whether or not
-  the bucket still lists it. (3) A rollback is a roll-forward: the
+  image retention manifest (which records release entries, not chunk sets), the image listing
+  (chunks) and the assets served through the new path; the switch is blocked when an
+  in-window S3 release has no entry in the image retention manifest or any of its chunks is
+  missing from the image listing or the served assets, whether or not the bucket still lists it. (3) A rollback is a roll-forward: the
   earlier commit is rebuilt on top of the current promoted image, so the newer chunks stay in
   the retained sets. Redeploying an older digest is not used for a release rollback; if the
   controller reverts a canary to the older digest, that digest lacks the newer chunks, pages of

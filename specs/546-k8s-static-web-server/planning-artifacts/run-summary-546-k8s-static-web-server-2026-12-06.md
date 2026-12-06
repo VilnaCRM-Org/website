@@ -50,6 +50,8 @@ this repository's `specs/README.md` naming (`<type>-<spec-name>-<date>.md` under
 | Review round 4 | - | prd, epics, architecture, readiness | main worker | 4 findings from the fourth automated review, all valid and corrected (see Review round 4) |
 | Review round 5 | - | prd, epics, architecture, readiness, run-summary | main worker | 6 findings from the fifth automated review, all valid and corrected (see Review round 5) |
 | Review round 6 | - | epics, architecture, readiness, run-summary | main worker | 1 finding from the sixth automated review, valid and corrected (see Review round 6) |
+| Review round 7 | - | prd, architecture, epics, readiness, run-summary | main worker | 5 findings in 4 comments from the seventh automated review, all valid and corrected, plus the independent reviewer's W-4 correction (see Review round 7) |
+| Review round 8 | - | prd, architecture, epics, run-summary | main worker | 2 findings from the eighth automated review, corrected (see Review round 8) |
 
 Bounded loop: 4 of `MAX_ITERATIONS=5` used.
 
@@ -285,6 +287,15 @@ tasks, and add one design risk, R-18, to the architecture risk table).
 
 Counts unchanged: 37 WEB-FR, 14 WEB-NFR, 12 stories, 59 tasks.
 
+## Review round 8 (automated review, 2 findings)
+
+| Comment | Finding | Disposition |
+| --- | --- | --- |
+| 4816912862 | The S19.6 acceptance (and the matching text) asks for chunks missing from the image manifest, but the image retention manifest records release entries (release, release date, end-of-service moment), not chunk sets. | Valid. Architecture W-2 (the retention paragraph now states one manifest entry per retained release, with the chunks in the image listing, and limit (2)), PRD WEB-FR-33 and epics T19.6.1 and the S19.6 acceptance: the check compares the expected list with the image retention manifest for release entries, and with the image listing and the served assets for chunks; the switch is blocked when an in-window release has no manifest entry or any chunk is missing from the listing or the served assets, even a chunk the bucket no longer lists. |
+| 4816912869 | The Subagent execution log has no row for review round 7. | Valid. Rows for review rounds 7 and 8 added to the log, and a Review round 8 table added after round 7. |
+
+Counts unchanged: 37 WEB-FR, 14 WEB-NFR, 12 stories, 59 tasks.
+
 ## Open questions, warnings, next step
 
 1. Add S19.7 to S19.9 (about 9 more days) and S19.8a as a dependency of S14.12 in the org epics.
@@ -297,10 +308,10 @@ Counts unchanged: 37 WEB-FR, 14 WEB-NFR, 12 stories, 59 tasks.
 ## Artifact sha256
 
 ```text
-486bc0bd09f0fb97874cf81a8d4b935e28a360b9c6d04094cc153999e4547c8e  architecture-546-k8s-static-web-server-2026-12-06.md
+ddcc197c7da2c8343d6c4cc791adb9ec9ed7d713b89b8cb404fe4f4825188830  architecture-546-k8s-static-web-server-2026-12-06.md
 a465b560d508527bf898a1f3fd870c56601b25930308cc706cbe7845b2238825  brief-546-k8s-static-web-server-2026-12-06.md
-f4c5bfbe18f8ca1b9dfe63c94aac557f481f2f27f3640e64f7f488293aed1c30  epics-546-k8s-static-web-server-2026-12-06.md
-fc18d9172fccb0f6bce103885a5f61a3473a761bd69e197b74a4aae28735349f  prd-546-k8s-static-web-server-2026-12-06.md
+5ca9593344f9b2573fe940841c9ad5feb0bf3a8a19da500894cf0ad0deb8da10  epics-546-k8s-static-web-server-2026-12-06.md
+1dce19ceb0e2bcb40c5ee4379a4812779e6de9b46e541e96e00e8d9deed21ac4  prd-546-k8s-static-web-server-2026-12-06.md
 d922eb8a72c1a523a75833bd5b1ed5ba72b2d2b43a12522182ef939c39b3ae08  readiness-546-k8s-static-web-server-2026-12-06.md
 458e611ca0b0946713532662d57461e0fde5d1f4953add107a42cdeec1120a18  research-546-k8s-static-web-server-2026-12-06.md
 ```
