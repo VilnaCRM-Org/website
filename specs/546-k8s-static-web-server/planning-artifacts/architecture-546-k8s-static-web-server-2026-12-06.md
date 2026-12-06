@@ -93,10 +93,10 @@ for a fixed environment pair, which loses the one-digest property and is not pre
   therefore answers 200 for the chunks of every earlier release in the window, during and
   after a rollout. `maxUnavailable: 0` alone does not give this.
 - Limits of retention. (1) It is backward only. The deploy is an Argo Rollouts canary (section
-  2), so while it runs a page served by a new replica can request a chunk of the new release
+  1), so while it runs a page served by a new replica can request a chunk of the new release
   from a replica of the previous one, which does not hold it. This forward window lasts for
   the canary steps only; it is recorded as an accepted residual risk (R-16) and not removed,
-  because the platform rollout uses a canary (section 2) and this plan does not replace it.
+  because the platform rollout uses a canary (section 1) and this plan does not replace it.
   (2) The first image has no promoted predecessor, so it starts with an empty manifest and is
   built from the same commit as the last S3 release; the pre-switch asset check (WEB-FR-33)
   proves that the assets of that release are served. (3) A rollback is a roll-forward: the

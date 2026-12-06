@@ -244,7 +244,7 @@ against the documents. All four are valid. Counts unchanged: 37 WEB-FR, 14 WEB-N
 | Rollout test through the Service can miss a failing pod | Valid: a Service spreads requests | epics T19.5.2 and S19.5 acceptance: earlier-release assets are also requested from every pod directly |
 
 Related earlier follow-ups: round 2 has its own heading above; architecture W-2 cites the canary
-of the platform rollout (section 2) and not WEB-NFR-1; in T19.5.2 the forward case is expected
+of the platform rollout (section 1) and not WEB-NFR-1; in T19.5.2 the forward case is expected
 and recorded, while 200 for every asset of the new release from every pod after completion is
 gated.
 
@@ -260,7 +260,7 @@ gated.
 ## Artifact sha256
 
 ```text
-b09fe8776ded14f0829ef5237a9fde2973bf609747cc459b73b0f9b32de6e40a  architecture-546-k8s-static-web-server-2026-12-06.md
+cec68768e5a42e3dc9656f6644d5967d100122e39e79f2f47e122d534ef4ae59  architecture-546-k8s-static-web-server-2026-12-06.md
 a465b560d508527bf898a1f3fd870c56601b25930308cc706cbe7845b2238825  brief-546-k8s-static-web-server-2026-12-06.md
 162a60bde5a2c3331ae7e1d35450237e022a46b9f95d284b395eacb4eb202d35  epics-546-k8s-static-web-server-2026-12-06.md
 23c4bb05d928de715c8b96b1b667eb1b00b99fad41926d5168f9695275dd0811  prd-546-k8s-static-web-server-2026-12-06.md
