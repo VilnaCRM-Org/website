@@ -49,7 +49,7 @@ this repository's `specs/README.md` naming (`<type>-<spec-name>-<date>.md` under
 | Review round 3 | - | all seven | main worker | 9 findings from the third automated review, all valid and corrected (see Review round 3) |
 | Review round 4 | - | prd, epics, architecture, readiness | main worker | 4 findings from the fourth automated review, all valid and corrected (see Review round 4) |
 | Review round 5 | - | prd, epics, architecture, readiness, run-summary | main worker | 6 findings from the fifth automated review, all valid and corrected (see Review round 5) |
-| Review round 6 | - | epics, architecture, run-summary | main worker | 1 finding from the sixth automated review, valid and corrected (see Review round 6) |
+| Review round 6 | - | epics, architecture, readiness, run-summary | main worker | 1 finding from the sixth automated review, valid and corrected (see Review round 6) |
 
 Bounded loop: 4 of `MAX_ITERATIONS=5` used.
 
