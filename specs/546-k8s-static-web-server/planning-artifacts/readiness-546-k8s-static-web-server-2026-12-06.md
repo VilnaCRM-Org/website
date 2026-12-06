@@ -19,8 +19,8 @@ status: Final
 
 # Implementation readiness - website#546 (E19 plus E28 and E20 slices)
 
-**Assessor:** independent reviewer, Claude Opus run headless (`claude -p --model opus`, read-only
-tools) that did not write the bundle. Its raw reports are kept with the run record; this file
+**Assessor:** independent reviewer, a separate headless process with read-only
+tools, that did not write the bundle. Its raw reports are kept with the run record; this file
 summarises them.
 
 **Final verdict: PASS** (iteration 4: 0 blocking, 0 major, 2 minor accepted).

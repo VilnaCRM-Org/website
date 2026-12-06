@@ -25,8 +25,8 @@ this repository's `specs/README.md` naming (`<type>-<spec-name>-<date>.md` under
 > Assumption: this run had no Agent tool, so the BMAD stage commands (`analyst`, `create-brief`,
 > `create-prd`, `create-architecture`, `create-epics-stories`) were applied by the main worker
 > directly. `_bmad/` is gitignored and absent in this checkout, so no BMAD workflow files were
-> read. The independent readiness review was run as a separate headless Claude process with the
-> Opus model and read-only tools, which did not write the bundle.
+> read. The independent readiness review was run as a separate headless process with
+> read-only tools, which did not write the bundle.
 
 ## Subagent execution log
 
@@ -37,13 +37,13 @@ this repository's `specs/README.md` naming (`<type>-<spec-name>-<date>.md` under
 | PRD | create-prd (applied directly) | prd | main worker | same |
 | Architecture | create-architecture (applied directly) | architecture | main worker | same |
 | Epics and stories | create-epics-stories (applied directly) | epics | main worker | same |
-| Readiness 1 | implementation-readiness | readiness | independent Opus process | FAIL: 2 blocking, 9 major, 9 minor |
+| Readiness 1 | implementation-readiness | readiness | independent review process | FAIL: 2 blocking, 9 major, 9 minor |
 | Correction pass 1 | - | all five | main worker | 40 edits |
-| Readiness 2 | implementation-readiness | readiness | independent Opus process | FAIL: 4 major, 9 minor |
+| Readiness 2 | implementation-readiness | readiness | independent review process | FAIL: 4 major, 9 minor |
 | Correction pass 2 | - | prd, architecture, epics, research | main worker | |
-| Readiness 3 | implementation-readiness | readiness | independent Opus process | FAIL: 1 major, 5 minor |
+| Readiness 3 | implementation-readiness | readiness | independent review process | FAIL: 1 major, 5 minor |
 | Correction pass 3 | - | epics, research, brief | main worker | |
-| Readiness 4 | implementation-readiness | readiness | independent Opus process | **PASS**: 0 blocking, 0 major, 2 minor (fixed) |
+| Readiness 4 | implementation-readiness | readiness | independent review process | **PASS**: 0 blocking, 0 major, 2 minor (fixed) |
 
 Bounded loop: 4 of `MAX_ITERATIONS=5` used.
 
@@ -64,7 +64,7 @@ Bounded loop: 4 of `MAX_ITERATIONS=5` used.
 | --- | --- |
 | `git checkout -b claude/vilnacrm-sdlc-orchestrator-xcu1qj` from `main` (92a5ac5) | created |
 | read-only greps and reads of the repository and the org specs | done |
-| independent readiness review x4 (`claude -p --model opus`, read-only tools) | FAIL, FAIL, FAIL, PASS |
+| independent readiness review x4 (separate headless process, read-only tools) | FAIL, FAIL, FAIL, PASS |
 | `markdownlint-cli@0.45.0` with `.markdownlint.yaml` on the bundle | only MD013 (line length in tables and long lines) remains; MD028 and MD032 fixed. The repository excludes `specs/**` from `make lint-md` and from Prettier, so neither gate scans this folder |
 | `prettier --check` through the repo ignore file | passes by exclusion (`/specs/` is ignored by design) |
 | `make lint-md`, `make lint-placeholders` | not run: Docker is not available here; the placeholder tokens of `scripts/ci/check-placeholders.sh` do not appear in the bundle (grep) and `specs/` is outside its scan roots |
