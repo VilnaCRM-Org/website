@@ -1,6 +1,6 @@
 ---
 verdict: PASS
-iteration: 4
+iteration: 5
 stepsCompleted:
   - step-01-document-discovery
   - step-02-prd-analysis
@@ -17,6 +17,7 @@ inputDocuments:
   - ./epics-546-k8s-static-web-server-2026-12-06.md
 workflowType: implementation-readiness
 status: Final
+amendedOn: 2026-12-07
 ---
 
 # Implementation readiness - website#546 (E19 plus E28 and E20 slices)
@@ -25,39 +26,106 @@ status: Final
 tools, that did not write the bundle. Its raw reports are kept with the run record; this file
 summarises them.
 
-**Final verdict: PASS** (iteration 4: 0 blocking, 0 major, 2 minor accepted).
+**Final verdict: PASS** (iteration 4: 0 blocking, 0 major, 2 minor accepted). The parity amendment
+of 2026-12-07 (iteration 5, below) was checked again by the planning worker with mechanical
+checks and passes; an independent review of iteration 5 is requested from the orchestrator and is
+not recorded here.
 
 ## Iteration log
 
-| Iteration | Verdict | Findings | Outcome |
-| --- | --- | --- | --- |
-| 1 | FAIL | 2 blocking, 9 major, 9 minor | All corrected |
-| 2 | FAIL | 0 blocking, 4 major (N1 to N4), 9 minor | All corrected |
-| 3 | FAIL | 0 blocking, 1 major (P1), 5 minor | All corrected |
-| 4 | PASS | 0 blocking, 0 major, 2 minor | n1 and n2 accepted, not fixed (see Accepted minor findings) |
-| Post-verdict | Automated review round 1 | 16 findings, all verified valid | All corrected; see the run summary, Review round 1 |
-| Post-verdict | Automated review round 2 | 2 findings, corrected in commit 8b2dc32 | See the run summary, Review round 2 |
-| Post-verdict | Automated review, third round | 9 findings, all verified valid | All corrected; see the run summary, Review round 3 |
-| Post-verdict | Automated review, fourth round | 4 findings, all verified valid | All corrected; see the run summary, Review round 4 |
-| Post-verdict | Automated review, fifth round | 6 findings, all verified valid | All corrected; see the run summary, Review round 5 |
-| Post-verdict | Automated review, sixth round | 1 finding, verified valid | Corrected; see the run summary, Review round 6 |
-| Post-verdict | Automated review, seventh round | 5 findings in 4 comments, all verified valid | All corrected; see the run summary, Review round 7 |
+| Iteration      | Verdict                                                   | Findings                                                                                                                | Outcome                                                     |
+| -------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| 1              | FAIL                                                      | 2 blocking, 9 major, 9 minor                                                                                            | All corrected                                               |
+| 2              | FAIL                                                      | 0 blocking, 4 major (N1 to N4), 9 minor                                                                                 | All corrected                                               |
+| 3              | FAIL                                                      | 0 blocking, 1 major (P1), 5 minor                                                                                       | All corrected                                               |
+| 4              | PASS                                                      | 0 blocking, 0 major, 2 minor                                                                                            | n1 and n2 accepted, not fixed (see Accepted minor findings) |
+| Post-verdict   | Automated review round 1                                  | 16 findings, all verified valid                                                                                         | All corrected; see the run summary, Review round 1          |
+| Post-verdict   | Automated review round 2                                  | 2 findings, corrected in commit 8b2dc32                                                                                 | See the run summary, Review round 2                         |
+| Post-verdict   | Automated review, third round                             | 9 findings, all verified valid                                                                                          | All corrected; see the run summary, Review round 3          |
+| Post-verdict   | Automated review, fourth round                            | 4 findings, all verified valid                                                                                          | All corrected; see the run summary, Review round 4          |
+| Post-verdict   | Automated review, fifth round                             | 6 findings, all verified valid                                                                                          | All corrected; see the run summary, Review round 5          |
+| Post-verdict   | Automated review, sixth round                             | 1 finding, verified valid                                                                                               | Corrected; see the run summary, Review round 6              |
+| Post-verdict   | Automated review, seventh round                           | 5 findings in 4 comments, all verified valid                                                                            | All corrected; see the run summary, Review round 7          |
+| 5 (2026-12-07) | Re-run after the parity amendment, by the planning worker | 0 blocking, 0 major, 3 minor, 7 open items for the org plan; re-run after the independent review (BLOCK) with its fixes | Section "Iteration 5" below                                 |
+
+## Iteration 5: re-run after the parity amendment (2026-12-07)
+
+Scope: the amendment for same-or-better capability (org NFR-33, decisions P-D1 to P-D10, ADR-27 to
+ADR-36, org epics E19 S19.1 to S19.13 and E36). Method: the planning worker re-ran steps 01 to 03, 05
+and 06 with scripted checks over the seven files and the org epics. It is not the independent
+reviewer of iterations 1 to 4. Step 04 (UX alignment) is unchanged: no UI or copy changes were added.
+
+| Check                                                                                                          | Result                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Every WEB-FR (54) and WEB-NFR (18) has a story or a task                                                       | Pass: coverage table of the epics file lists WEB-FR-1 to 54 and WEB-NFR-1 to 18; no id is missing         |
+| Every WEB-FR and WEB-NFR names an org requirement and appears in the PRD traceability                          | Pass: FR-24, 81 to 86, 89 to 91 and NFR-33, 34 added to the table                                         |
+| Every story id used in the epics file exists in the org epics                                                  | Pass: all S-ids resolve (checked by script against the org headings)                                      |
+| Every task id referenced exists                                                                                | Pass: 83 tasks; the only external ids are org tasks T36.2.3, T36.5.1 and T36.5.3                          |
+| The 61 audited capabilities (WEB-P-1 to 61) are traced                                                         | Pass: parity trace table at the end of the PRD, grouped, every row has an org story or a repo requirement |
+| Org stories S19.1 to S19.13 are mirrored with their ids, acceptance criteria and dependencies                  | Pass, with the differences listed below                                                                   |
+| S19.6 states the origin switch, the rollback, the gate on the parity stories and the 14-day stack              | Pass                                                                                                      |
+| No statement says a plain DNS switch in prod, sandboxes removed without a replacement, or WAF and CDN not used | Pass: checked by grep; remaining "DNS switch" mentions are the CloudFront-off case                        |
+| Existing ids and file names kept                                                                               | Pass                                                                                                      |
+| Production code, workflows and gates changed                                                                   | None: planning files only                                                                                 |
+
+Legacy test lane check (added after the independent review): every lane of today's pipeline has a
+binding equivalent, and a lane that leaves the verify Job is held by the strict required-checks lane
+of the pull request (`config/main-ruleset.json`, `strict_required_status_checks_policy`).
+
+| Legacy lane (evidence)                               | Binding equivalent                                                                                                                      |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Unit, lint, mutation (`batch_unit_mutation_lint.sh`) | `ci-quality` on the exact commit (WEB-FR-38); the same checks in the pull-request lane                                                  |
+| Playwright e2e (`batch_pw_load.sh`)                  | Verify Job, specs tagged `@deployed`; mock-dependent specs in the pull-request lane (OQ-6)                                              |
+| Playwright visual                                    | Verify Job on the same runner image and baselines                                                                                       |
+| Lighthouse desktop and mobile (`batch_lhci_leak.sh`) | Verify Job                                                                                                                              |
+| memlab (skipped in CodeBuild)                        | Verify Job, now really run (better)                                                                                                     |
+| k6 smoke, average, stress, spike                     | Smoke in the verify Job; all four in the pull-request lane; average through the edge and stress and spike in cluster in the nightly run |
+| Route healthcheck (`route_healthcheck.py`)           | Content check in the verify Job, the prod smoke Job and the probes                                                                      |
+| Certificate check                                    | Expiry alert 14 days ahead and the probes                                                                                               |
+| Post-deploy smoke (`deploy.yml`, off by default)     | Prod smoke Job as a canary analysis step; a red result rolls back                                                                       |
+| Accessibility route scans                            | Pull-request lane and the nightly run                                                                                                   |
+
+Differences from the org plan, none of which blocks the bundle:
+
+| Item                                | Org plan                                                                          | This bundle                                                                       | Why                                                                                                                                                                                                |
+| ----------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S19.5 size                          | 2 days                                                                            | 4 days                                                                            | Previews values, the origin host route, the chart wiring of the verify Job, notices, dashboard and analysis, and the edge protection checks are website work that the org story text does not size |
+| S19.6 size                          | 1 day                                                                             | 2 days                                                                            | Origin outage drill, TTFB record and egress estimate need a human with AWS read access                                                                                                             |
+| E19 total                           | 32 days                                                                           | 35 days                                                                           | Sum of the two lines above (32 + 2 + 1 = 35); plus S28.3-W (1) and S20.2 (2) the bundle totals 38                                                                                                  |
+| S19.9 T19.9.1 dependency            | Story depends on S30.6, S19.6, S19.3                                              | Task T19.9.1 also needs S36.20                                                    | Decision D3 is now (b); removing the sandboxes before a preview works loses the per-pull-request URL                                                                                               |
+| S19.7 acceptance                    | A maintainer exception may be recorded for a test-only image on ECR or Docker Hub | No exception: all six Dockerfiles and the verify images pass `lint-docker-policy` | Stricter than the org text and consistent with WEB-FR-37                                                                                                                                           |
+| S19.8b scope                        | Flags endpoint only                                                               | Flags endpoint and the optional legacy GraphQL endpoint                           | Carried over from earlier review rounds (A1-false)                                                                                                                                                 |
+| S19.10, S19.11, S19.12 dependencies | Story level only                                                                  | Per-task additions (S19.5, S19.7, S19.3, S19.4)                                   | Ordering inside the bundle; no cycle with the org list, and none at task level (T19.5.1, then T19.10.1, then T19.5.9)                                                                              |
+
+Open items that need an org decision (listed in the run summary):
+
+1. How the in-cluster edge learns the visitor address behind CloudFront (rate limit, GeoIP block and WAF logs act on CloudFront addresses otherwise); neither S36.8 nor S36.12 says (R-19, OQ-7).
+2. CloudFront standard access logs for 365 days: S36.12 has no log delivery, and the edge archive sees cache misses only (R-24, OQ-8).
+3. The origin host name the distribution sends, which S36.12 defines (WEB-FR-46a).
+4. Whether `must-revalidate` on the website's class 2 stops stale-if-error at CloudFront (OQ-10, answered by the drill T19.6.5).
+5. The availability target value and the stale-if-error window (OQ-9).
+6. S36.20 mentions a demo-login seam that the website does not need; the website only needs the generator, the cap and the comment.
+7. The size variance of S19.5 and S19.6.
+
+Minor findings of this iteration, accepted: (m1) the epics file lists S19.7 before S19.5 in the
+overview, as before; (m2) the PRD requirement tables keep WEB-FR-37 before WEB-FR-36 as before;
+(m3) the readiness UX table was not re-reviewed by an independent process.
 
 ## Blocking and major findings and how they were fixed
 
-| Finding | Substance | Fix |
-| --- | --- | --- |
-| B1 | Flag off was modelled as no sign-up, which is wrong under A1-false | Off means route disabled: unavailable state under A1-true, optional legacy GraphQL endpoint under A1-false (A-4, OQ-5) |
-| B2 | `deploy.yml` deleted while the rollback re-enables the old deploy action | Kept, unmodified, until the frozen stack is destroyed (W-5, WEB-FR-35, WEB-NFR-14) |
-| M1 | S19.9 dependencies and guardrail additions in the wrong story | Per-task dependencies; B2 and D2 moved to T19.3.8 |
-| M2, N1, N2, P1 | Removal tasks left other gates red (`job-log-secrets-scan.yml`, ruleset exclusions, `rollback-info.sh`, `security_workflows.bats`, `prod_guardrails.bats`) | Each removal task now names every dependent file and the proving Bats suite |
-| M3 | Readers of the function file not listed | Full reader list, re-point before delete |
-| M4 | Probe set included the deliberately unmapped `/offline` | Probe `/offline.html` |
-| M5 | Org rehearsal criterion of S19.6 dropped | Restored word for word |
-| M6 | Build-dependent check inside hermetic `make lint` | Moved to the build-artifact validation |
-| M7, N4 | S19.8 scheduled after the org ladder rehearsal | Split into S19.8a (P3, build-time endpoint) and S19.8b (P4) |
-| M8, M9 | NFRs without tasks; ECR bases beyond the main Dockerfile | Per-task NFR line; WEB-FR-37 covering all six Dockerfiles |
-| N3 | Blocking smoke checks would break the scheduled uptime workflow before the switch | Blocking for in-cluster hosts first, production origin after T19.9.3 |
+| Finding        | Substance                                                                                                                                                  | Fix                                                                                                                    |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| B1             | Flag off was modelled as no sign-up, which is wrong under A1-false                                                                                         | Off means route disabled: unavailable state under A1-true, optional legacy GraphQL endpoint under A1-false (A-4, OQ-5) |
+| B2             | `deploy.yml` deleted while the rollback re-enables the old deploy action                                                                                   | Kept, unmodified, until the frozen stack is destroyed (W-5, WEB-FR-35, WEB-NFR-14)                                     |
+| M1             | S19.9 dependencies and guardrail additions in the wrong story                                                                                              | Per-task dependencies; B2 and D2 moved to T19.3.8                                                                      |
+| M2, N1, N2, P1 | Removal tasks left other gates red (`job-log-secrets-scan.yml`, ruleset exclusions, `rollback-info.sh`, `security_workflows.bats`, `prod_guardrails.bats`) | Each removal task now names every dependent file and the proving Bats suite                                            |
+| M3             | Readers of the function file not listed                                                                                                                    | Full reader list, re-point before delete                                                                               |
+| M4             | Probe set included the deliberately unmapped `/offline`                                                                                                    | Probe `/offline.html`                                                                                                  |
+| M5             | Org rehearsal criterion of S19.6 dropped                                                                                                                   | Restored word for word                                                                                                 |
+| M6             | Build-dependent check inside hermetic `make lint`                                                                                                          | Moved to the build-artifact validation                                                                                 |
+| M7, N4         | S19.8 scheduled after the org ladder rehearsal                                                                                                             | Split into S19.8a (P3, build-time endpoint) and S19.8b (P4)                                                            |
+| M8, M9         | NFRs without tasks; ECR bases beyond the main Dockerfile                                                                                                   | Per-task NFR line; WEB-FR-37 covering all six Dockerfiles                                                              |
+| N3             | Blocking smoke checks would break the scheduled uptime workflow before the switch                                                                          | Blocking for in-cluster hosts first, production origin after T19.9.3                                                   |
 
 ## UX alignment (step 04, added after the verdict)
 
@@ -68,22 +136,25 @@ No UX specification exists for this work and none is required: the brief puts an
 change out of scope. The user-visible and accessibility behaviour that the plan does touch was
 checked against the requirements:
 
-| Behaviour | Where planned | Alignment |
-| --- | --- | --- |
-| Branded 404 page text, noindex meta, contrast 16.8:1 | WEB-FR-12, WEB-NFR-13, T19.3.8 | Same text and styles as today; `make test-a11y` runs on the generated page |
-| Sign-up unavailable state when the flag is off | WEB-FR-31, T19.8.2, T19.8.5 | Existing state reused, announced as today; no new UI |
-| Page weight and first paint with the inline runtime block | WEB-FR-2, WEB-FR-15, S19.1 acceptance | Lighthouse floors unchanged; no extra request |
-| Visual baselines | WEB-FR-22, T19.7.2 | Rendered appearance unchanged (the runtime-config block changes the HTML by design), baselines unchanged |
+| Behaviour                                                 | Where planned                         | Alignment                                                                                                |
+| --------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Branded 404 page text, noindex meta, contrast 16.8:1      | WEB-FR-12, WEB-NFR-13, T19.3.8        | Same text and styles as today; `make test-a11y` runs on the generated page                               |
+| Sign-up unavailable state when the flag is off            | WEB-FR-31, T19.8.2, T19.8.5           | Existing state reused, announced as today; no new UI                                                     |
+| Page weight and first paint with the inline runtime block | WEB-FR-2, WEB-FR-15, S19.1 acceptance | Lighthouse floors unchanged; no extra request                                                            |
+| Visual baselines                                          | WEB-FR-22, T19.7.2                    | Rendered appearance unchanged (the runtime-config block changes the HTML by design), baselines unchanged |
 
 ## Coverage check (verified by the reviewer against the org epics)
 
-| Org item | Story | Id kept | Acceptance criteria kept |
-| --- | --- | --- | --- |
-| S19.1 to S19.5 | same ids | yes | yes, plus repo additions |
-| S19.6 | S19.6 | yes | yes, 3 of 3 including the test-zone rehearsal |
-| S20.2 | S20.2 | yes | yes |
-| S28.3 | S28.3-W (additive; crm owns S28.3) | additive | web half |
-| FR-22, 54, 61, 74, 75, 52, 62 | WEB-FR mapped in the PRD | | |
+| Org item                                | Story                              | Id kept  | Acceptance criteria kept                                                                                                          |
+| --------------------------------------- | ---------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| S19.1 to S19.5                          | same ids                           | yes      | yes, plus repo additions                                                                                                          |
+| S19.6                                   | S19.6                              | yes      | yes, 5 of 5 of the amended org story including the test-zone rehearsal, the rollback functions and the gate on the parity stories |
+| S20.2                                   | S20.2                              | yes      | yes                                                                                                                               |
+| S28.3                                   | S28.3-W (additive; crm owns S28.3) | additive | web half                                                                                                                          |
+| FR-22, 54, 61, 74, 75, 52, 62           | WEB-FR mapped in the PRD           |          |                                                                                                                                   |
+| S19.7 to S19.9 (added from this bundle) | same ids                           | yes      | yes                                                                                                                               |
+| S19.10 to S19.13 (parity)               | same ids                           | yes      | yes, plus task detail                                                                                                             |
+| FR-24, 81 to 86, 89 to 91, NFR-33, 34   | WEB-FR-38 to 54, WEB-NFR-15 to 18  |          |                                                                                                                                   |
 
 Every WEB-FR and WEB-NFR has at least one story or task. The PRD traceability table to the org now lists every org item named by a requirement.
 
@@ -109,4 +180,7 @@ origin; all quoted line counts exact; ADR 0017 is the next free number.
    depend on E7 and E18.
 3. S19.8a must be added as a dependency of org S14.12.
 4. The A1 outcome decides the meaning of exposure off.
-5. Org E19 is sized 10 days; the repo breakdown is about 25.
+5. Org E19 is sized 32 days across 14 stories; the repo breakdown is 35 days for the same stories
+   (S19.5 and S19.6 are larger), 38 with S28.3-W and S20.2.
+6. The parity items of iteration 5 that need an org decision (client address behind CloudFront,
+   CloudFront access logs, origin host name).

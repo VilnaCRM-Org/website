@@ -19,9 +19,12 @@ Predecessor: [research](./research-546-k8s-static-web-server-2026-12-06.md).
 The marketing site is served from S3 and CloudFront and delivered by a CodePipeline that lives
 in another repository. The product owner approved a Kubernetes-native platform (strategy v1.0,
 2026-12-06) in which the website is a container image served in the cluster by
-static-web-server, and the live site moves by a DNS switch (decision D2, ADR-15).
+static-web-server, and the live site moves by an origin switch (decision D2, ADR-15 as amended by
+ADR-27): a DNS switch where CloudFront is off, and in VilnaCRM prod a CloudFront origin switch to
+the cluster edge. On 2026-12-07 the owner added a requirement: the site on Kubernetes shall give
+the same or better capabilities than today's `website-infrastructure` (org NFR-33).
 
-Three things make this more than repackaging a folder:
+Four things make this more than repackaging a folder:
 
 1. The security-relevant request behaviour of the site (fail-closed routing, the 404 shape,
    six security headers, cache classes) exists only as two CloudFront functions and in
@@ -31,50 +34,73 @@ Three things make this more than repackaging a folder:
    be re-pointed without being weakened, and in an order that keeps the rollback path alive.
 3. One image digest has to run in test and prod, so environment-specific values move from
    build time to start time.
+4. Today's AWS delivery does more than serve files: it runs unit, mutation and lint on the released
+   commit, checks the deployed routes, filters traffic with a WAF, a rate limit and a geo block,
+   caches and absorbs load at a CDN, builds a preview per pull request, keeps logs for 365 days,
+   alerts to Slack and has dashboards. The first plan kept none of these for the website. They
+   are now owned or integrated here (requirements WEB-FR-38 to 54).
 
 ## Goal
 
 By the end of P4 the website runs as a signed, multi-arch, digest-pinned image behind the
 platform edge, with the same observable behaviour as today (routes, 404, headers, caching),
-the same or stronger gates, and a rehearsed DNS switch with the frozen Terraform stack as
-rollback.
+the same or stronger gates, every capability of today's pipeline and edge kept or improved (the
+tests of the release path run against the deployed test origin, previews exist, the edge filters
+traffic, logs and alerts have successors), and a rehearsed origin switch with the frozen Terraform
+stack and the old distribution as rollback.
 
 ## Users and what each needs
 
-| User | Need |
-| --- | --- |
-| Visitor | The same pages, the same 404, no downtime at the switch, no regression in Lighthouse budgets |
-| Website developer | One command to run the site locally on `website.localhost`; a generator instead of hand-edited edge tables; gates that still explain what they protect |
-| Release manager and product owner | Evidence before the switch (asset check, parallel host, k6 probes), a rollback that is the same change in reverse |
-| Platform maintainer | A repository shaped like every other deployable repository (chart, values, release file, Tilt fragment, publish and promote workflows) |
-| Security reviewer | No weaker header, routing or supply-chain posture; no gate edited to turn green |
+| User                              | Need                                                                                                                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Visitor                           | The same pages, the same 404, no downtime at the switch, no regression in Lighthouse budgets                                                           |
+| Website developer                 | One command to run the site locally on `website.localhost`; a generator instead of hand-edited edge tables; gates that still explain what they protect |
+| Release manager and product owner | Evidence before the switch (asset check, parallel host, k6 probes), a rollback that is the same change in reverse                                      |
+| Platform maintainer               | A repository shaped like every other deployable repository (chart, values, release file, Tilt fragment, publish and promote workflows)                 |
+| Reviewer of a pull request        | A clickable preview with its URL in a comment, as the S3 sandbox gives today                                                                           |
+| SRE and on-call                   | Alerts for 5xx, latency, flood and traffic drop, Slack notices, dashboards, runbooks, an availability target, and logs that go back 365 days           |
+| Product owner                     | Evidence that nothing was lost (the parity table), the open trade-offs (single origin, no replica bucket) written down and signed                      |
+| Security reviewer                 | No weaker header, routing or supply-chain posture; no gate edited to turn green                                                                        |
 
 ## Scope
 
 In scope (website repository only):
 
-- E19 stories S19.1 to S19.6 as the org defines them, plus four proposed stories the org
-  epics omit: S19.7 image and delivery workflows, S19.8a and S19.8b OpenFeature web seam and ladder,
-  S19.9 retirement of the AWS delivery path and re-pointing of the guardrails.
+- E19 stories S19.1 to S19.6 as the org defines them (S19.6 is now the origin switch), the four
+  stories the org adopted from this bundle (S19.7 image and delivery workflows, S19.8a and S19.8b
+  OpenFeature web seam and ladder, S19.9 retirement of the AWS delivery path and re-pointing of the
+  guardrails) and the four parity stories: S19.10 deployed-origin suite, S19.11 publish quality
+  target, S19.12 live header snapshot and baseline, S19.13 runbooks and availability objective.
+- The website side of E36: the website declares and runs its verify Jobs, probes, previews and
+  alerts, and tests that the edge protections, CloudFront switch, log archive, Slack, dashboards and
+  cost line work for its hosts (S36.1, S36.2, S36.4 to S36.6, S36.7 to S36.12, S36.15, S36.17 to S36.20,
+  S36.40, S36.44).
 - E28 slice: the web-provider proof (S28.3-W) and the production use (S19.8a, S19.8b).
 - E20 slice: the consumer verification step (S20.2).
 
 Out of scope: any change to the infrastructure repositories, Route53 and the Pulumi switch
-itself (bootstrap-infrastructure, S3.11), the library chart and edge routes (E7,
-S3.10), the relay proxy (E9, E28), signed release of ui-toolkit (S20.1, S20.3, S20.4), any UI
-or copy change, any quality threshold change. This pull request contains planning artifacts
-only.
+itself (bootstrap-infrastructure, S3.11), the CloudFront component (S36.12), the Coraza edge,
+rate limit, GeoIP and port 80 redirect (S36.7 to S36.9), the log archive and Vector sinks (S36.13,
+S36.15), the Slack receivers (S36.17), the dashboard add-on (S36.18), the preview
+generator (S36.20), the library chart and edge routes (E7, S3.10), the relay proxy (E9, E28),
+signed release of ui-toolkit (S20.1, S20.3, S20.4), any UI or copy change, any quality threshold
+change. This pull request contains planning artifacts only.
 
 ## Success measures
 
-| Measure | Target | How observed |
-| --- | --- | --- |
-| Behavioural parity | Every case of the CloudFront edge tests has a named counterpart: a generator test, a live-server test, or a documented not-applicable reason (for example the fail-open catch) | Parity table in S19.4 reviewed by a maintainer |
-| One digest | The same digest serves test and prod with different runtime configuration | Image test with two configurations; CI check that `out/` carries no environment value |
-| Headers on every response | Six headers on 200, 304 and 404, GET and HEAD | `make lint-headers-live` against the running image (`make lint-headers` stays the CloudFront check until S19.9) |
-| Switch quality | Zero failed k6 probe requests during the switch; every hashed asset of the CloudFront `index.html` returns 200 from the cluster | Asset check output; probe record |
-| No weaker gate | Quality floors in `.claude/react-sdlc.yml` unchanged; no guardrail assertion removed without an equal replacement | Diff review by the code owner |
-| Size | Resident memory per replica inside the platform estimate for the site (about 0.12 GB for two replicas) | Measured in S19.7 |
+| Measure                   | Target                                                                                                                                                                                                                                            | How observed                                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Behavioural parity        | Every case of the CloudFront edge tests has a named counterpart: a generator test, a live-server test, or a documented not-applicable reason (for example the fail-open catch)                                                                    | Parity table in S19.4 reviewed by a maintainer                                                                  |
+| One digest                | The same digest serves test and prod with different runtime configuration                                                                                                                                                                         | Image test with two configurations; CI check that `out/` carries no environment value                           |
+| Headers on every response | Six headers on 200, 304 and 404, GET and HEAD                                                                                                                                                                                                     | `make lint-headers-live` against the running image (`make lint-headers` stays the CloudFront check until S19.9) |
+| Switch quality            | Zero failed k6 probe requests during the switch; every hashed asset of the CloudFront `index.html` returns 200 from the cluster                                                                                                                   | Asset check output; probe record                                                                                |
+| No weaker gate            | Quality floors in `.claude/react-sdlc.yml` unchanged; no guardrail assertion removed without an equal replacement                                                                                                                                 | Diff review by the code owner                                                                                   |
+| Size                      | Resident memory per replica inside the platform estimate for the site (about 0.12 GB for two replicas)                                                                                                                                            | Measured in S19.7                                                                                               |
+| Release gate              | A release reaches `deploy/prod` only after the quality target, and after Playwright e2e and visual, Lighthouse desktop and mobile, memlab, the k6 smoke and the content check pass against the deployed test origin; each suite blocks on its own | Seeded failure of each suite turns `deploy/verify` red (S19.10)                                                 |
+| Parity                    | All 61 audited capabilities (WEB-P-1 to 61) are better, at parity, covered by a merged story, or an accepted exception signed by the owner                                                                                                        | Parity table in the PRD; org matrix rows PM-5 and others                                                        |
+| Previews                  | A pull request that changes the site gets a URL in a comment (at most 3 at once, 72 hours)                                                                                                                                                        | S19.5 values and S36.20 run                                                                                     |
+| Headers                   | No live header is dropped without a recorded reason, and the sign-up call is allowed by the final CSP                                                                                                                                             | Snapshot diff and Playwright spec (S19.12)                                                                      |
+| Switch gate               | The origin switch cannot run before S36.7 to S36.12, S19.10 to S19.13 and S36.44 are merged or signed                                                                                                                                             | S19.6 acceptance                                                                                                |
 
 ## Constraints
 
@@ -85,8 +111,12 @@ only.
 - Gates run through make targets; none is made green by an ignore, a disable or a lowered
   threshold.
 - Docker Hub bases are forbidden by `lint-docker-policy`; every base is digest-pinned.
-- The old pipeline keeps feeding S3 until the DNS switch, and the CloudFront function files
+- The old pipeline keeps feeding S3 until the origin switch, and the CloudFront function files
   stay on `main` until the frozen stack is destroyed.
+- The origin switch is blocked until the edge protection, CloudFront, header, suite and
+  availability stories of the parity amendment are merged or signed.
+- No AWS WAF resource is used (ADR-27); no capability is dropped without the owner's signed
+  record (P-D7).
 - Backend exposure is a caller-side flag evaluated by this site, defaulting to off.
 
 ## Assumptions made without a human (recorded, each also in the PRD)
@@ -104,12 +134,27 @@ only.
 >
 > Assumption: static-web-server capabilities listed as Q1 to Q10 in the research are proven in
 > the first task of S19.3; a failed check selects the recorded fallback, not a weaker gate.
+>
+> Assumption: the website's quality target for publish is a new `make ci-quality` (lint, unit and
+> mutation tests, as the old first batch ran) and not `make ci`, because the prod-side suites of
+> `make ci` run in the verify Jobs on the deployed origin.
+>
+> Assumption: the preview of a pull request is the website image of that pull request with test
+> runtime configuration, on a host `pr-<n>` under the test domain, behind the same edge protections.
+>
+> Assumption: the availability target the owner is asked to sign for the site is 99.5 percent a
+> month, the figure the org plan gives for the API; the owner may choose another value.
 
 ## Open questions for the orchestrator and product owner
 
-1. Add S19.7 to S19.9 (about 9 more planned days) to org epic E19?
+1. Answered: S19.7 to S19.9 are in org epic E19 (added from this bundle), and S19.10 to S19.13 were
+   added by the parity amendment; E19 is 14 stories and 32 days.
 2. Name of the parallel host for the website (the crm uses `app-k8s`); proposed `web-k8s`.
-3. Does `www` redirect to the apex today? Inventory in P0 decides; the plan keeps both hosts
-   routed and redirects `www` only if the inventory says so.
+3. Answered by the parity audit: `www` is a CNAME to the apex, both are aliases of the CloudFront
+   distribution, and there is no redirect today. The plan serves both and adds no redirect
+   (WEB-FR-50); a redirect would be a separate owner decision.
 4. Does the library chart expose HTTPRoute filters and per-service probe paths?
 5. Who owns the asset-check helper, bootstrap or each frontend?
+6. How does the edge learn the real client address behind CloudFront, so that the rate limit, the
+   GeoIP block and the WAF logs see the visitor? Neither S36.8 nor S36.12 says (PRD OQ-7).
+7. Who keeps the CloudFront access logs for 365 days once the origin sees only cache misses (PRD OQ-8)?
