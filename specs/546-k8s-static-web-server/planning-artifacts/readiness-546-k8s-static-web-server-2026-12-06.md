@@ -26,7 +26,7 @@ amendedOn: 2026-12-07
 tools, that did not write the bundle. Its raw reports are kept with the run record; this file
 summarises them.
 
-**Final verdict: PASS** (iteration 5: 0 blocking, 0 major, 3 minor accepted, 7 open items for the
+**Final verdict: PASS** (iteration 5: 0 blocking, 0 major, 3 minor accepted, 8 open items for the
 org plan). The parity amendment of 2026-12-07 (iteration 5, below) was checked again by its author
 with mechanical checks and passes; an independent reviewer who did not write it blocked the first
 version, the fixes were applied, and the re-review approved iteration 5.
@@ -48,7 +48,8 @@ version, the fixes were applied, and the re-review approved iteration 5.
 | Post-verdict   | Automated review, seventh round                  | 5 findings in 4 comments, all verified valid                                                                                                            | All corrected; see the run summary, Review round 7          |
 | Post-verdict   | Automated review, eighth round                   | 2 findings, both verified valid                                                                                                                         | Corrected; see the run summary, Review round 8              |
 | Post-verdict   | Automated review, ninth round                    | 7 findings, all verified valid                                                                                                                          | All corrected; see the run summary, Review round 9          |
-| 5 (2026-12-07) | Re-run after the parity amendment, by its author | 0 blocking, 0 major, 3 minor, 7 open items for the org plan; re-run after the independent review (BLOCK) with its fixes; independent re-review approved | Section "Iteration 5" below                                 |
+| Post-verdict   | Automated review, tenth round                    | 5 findings, all verified valid                                                                                                                          | All corrected; see the run summary, Review round 10         |
+| 5 (2026-12-07) | Re-run after the parity amendment, by its author | 0 blocking, 0 major, 3 minor, 8 open items for the org plan; re-run after the independent review (BLOCK) with its fixes; independent re-review approved | Section "Iteration 5" below                                 |
 
 ## Iteration 5: re-run after the parity amendment (2026-12-07)
 
@@ -62,7 +63,7 @@ reviewer of iterations 1 to 4. Step 04 (UX alignment) is unchanged: no UI or cop
 | Every WEB-FR (54) and WEB-NFR (18) has a story or a task                                                       | Pass: coverage table of the epics file lists WEB-FR-1 to 54 and WEB-NFR-1 to 18; no id is missing                                                                                   |
 | Every WEB-FR and WEB-NFR names an org requirement and appears in the PRD traceability                          | Pass: FR-24, 81 to 86, 89 to 91 and NFR-33, 34 added to the table                                                                                                                   |
 | Every story id used in the epics file exists in the org epics, except the local additive slice S28.3-W         | Pass: all S-ids resolve against the org headings (checked by script); S28.3-W is the one id with no org story, a website-only slice of org S28.3 that the epics file marks as local |
-| Every task id referenced exists                                                                                | Pass: 84 tasks; the only external ids are org tasks T0.13.2, T0.13.3, T36.2.3, T36.5.1 and T36.5.3                                                                                  |
+| Every task id referenced exists                                                                                | Pass: 86 tasks; the only external ids are org tasks T0.13.2, T0.13.3, T36.2.3, T36.5.1 and T36.5.3                                                                                  |
 | The 61 audited capabilities (WEB-P-1 to 61) are traced                                                         | Pass: parity trace table at the end of the PRD, grouped, every row has an org story or a repo requirement                                                                           |
 | Org stories S19.1 to S19.13 are mirrored with their ids, acceptance criteria and dependencies                  | Pass, with the differences listed below                                                                                                                                             |
 | S19.6 states the origin switch, the rollback, the gate on the parity stories and the 14-day stack              | Pass                                                                                                                                                                                |
@@ -97,6 +98,9 @@ Differences from the org plan, none of which blocks the bundle:
 | S19.9 T19.9.1 dependency            | Story depends on S30.6, S19.6, S19.3                                              | Task T19.9.1 also needs S36.20                                                    | Decision D3 is now (b); removing the sandboxes before a preview works loses the per-pull-request URL                                                                                               |
 | S19.7 acceptance                    | A maintainer exception may be recorded for a test-only image on ECR or Docker Hub | No exception: all six Dockerfiles and the verify images pass `lint-docker-policy` | Stricter than the org text and consistent with WEB-FR-37                                                                                                                                           |
 | S19.8b scope                        | Flags endpoint only                                                               | Flags endpoint and the optional legacy GraphQL endpoint                           | Carried over from earlier review rounds (A1-false)                                                                                                                                                 |
+| S19.3 task list                     | Org tasks only                                                                    | Adds the website-only task T19.3.9 (S3 release inventory, moved from T19.6.1)     | The first-image test needs it before S19.6                                                                                                                                                         |
+| S19.9 task list                     | Org tasks only                                                                    | Adds the website-only task T19.9.7 (close the post-switch parity rows, hand-off)  | Closes the parity trace without a cycle with S19.6                                                                                                                                                 |
+| S0.13 dependency                    | S0.12, S36.44                                                                     | Also S19.9 (T19.9.7): the hand-off happens after every row is closed              | Org-side edge; no website story depends on S0.13                                                                                                                                                   |
 | S19.10, S19.11, S19.12 dependencies | Story level only                                                                  | Per-task additions (S19.5, S19.7, S19.3, S19.4)                                   | Ordering inside the bundle; no cycle with the org list, and none at task level (T19.5.1, then T19.10.1, then T19.5.9)                                                                              |
 
 Open items that need an org decision (listed in the run summary):
@@ -108,6 +112,7 @@ Open items that need an org decision (listed in the run summary):
 5. The availability target value and the stale-if-error window (OQ-9).
 6. S36.20 mentions a demo-login seam that the website does not need; the website only needs the generator, the cap and the comment.
 7. The size variance of S19.5 and S19.6.
+8. Org S0.13 consumes the parity trace only after website T19.9.7 (an org-side edge from S0.13 to S19.9, acyclic), and the org S19.3 and S19.9 task lists gain the website-only tasks T19.3.9 and T19.9.7.
 
 Minor findings of this iteration, accepted: (m1) the epics file lists S19.7 before S19.5 in the
 overview, as before; (m2) the PRD requirement tables keep WEB-FR-37 before WEB-FR-36 as before;
@@ -131,7 +136,7 @@ overview, as before; (m2) the PRD requirement tables keep WEB-FR-37 before WEB-F
 
 ## UX alignment (step 04, added after the verdict)
 
-The independent review skipped this step. The section below was written by the main worker
+The independent review skipped this step. The section below was written by the bundle author
 after the iteration 4 verdict and has not been independently assessed.
 
 No UX specification exists for this work and none is required: the brief puts any UI or copy

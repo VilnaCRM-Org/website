@@ -25,24 +25,24 @@ none edits a gate to turn it green. Production source gets no comments and no in
 
 ## Overview
 
-| Story   | Title                                                            | Phase             | Org days   | Repo estimate    | Human-only | Depends on                                                                                                |
-| ------- | ---------------------------------------------------------------- | ----------------- | ---------- | ---------------- | ---------- | --------------------------------------------------------------------------------------------------------- |
-| S28.3-W | Web provider slice (website side)                                | P0                | (in S28.3) | 1                | no         | S28.1                                                                                                     |
-| S19.1   | Runtime-config seam                                              | P4                | 3          | 3                | no         | S18.1                                                                                                     |
-| S19.2   | Fix `*.localhost` for local                                      | P4                | 1          | 1                | no         | S19.1, S10.3                                                                                              |
-| S19.3   | Generate server config from one source                           | P4                | 4          | 4                | no         | S19.1                                                                                                     |
-| S19.4   | Re-point `verify-edge-allowlist` and `lint-headers`              | P4                | 2          | 2                | no         | S19.3                                                                                                     |
-| S19.7   | Image on static-web-server, publish and promote                  | P4                | 3          | 3                | no         | S19.3, S6.3, S7.11, S24.2                                                                                 |
-| S19.5   | Chart, apex and `www` routes, uptime check, previews, edge tests | P4                | 2          | 4                | no         | S19.3, S19.7, S3.10                                                                                       |
-| S19.8a  | Flag client and sign-up gate with a build-time flags endpoint    | P3, before S14.12 | 2          | 2                | no         | S9.6, S28.5                                                                                               |
-| S19.8b  | Move the flags and legacy endpoints to runtime config            | P4                | 1          | 1                | no         | S19.1, S19.8a                                                                                             |
-| S19.10  | website deployed-origin suite                                    | P4                | 5          | 5                | no         | S19.1, S36.2 (per task: T19.10.1 T19.5.1 and T19.7.7; T19.10.4 S19.3; T19.10.7 S36.4)                     |
-| S19.11  | website publish quality target                                   | P4                | 2          | 2                | no         | S19.1, S36.1 (T19.11.2 also S19.7)                                                                        |
-| S19.12  | website live header snapshot and baseline                        | P4                | 2          | 2                | no         | S19.1 (T19.12.3 also S19.3, S19.4)                                                                        |
-| S19.13  | website runbooks and availability objective                      | P4                | 1          | 1                | no         | S19.1, S36.34, S36.44                                                                                     |
-| S20.2   | Consumer verification of the ui-toolkit tarball                  | P4                | 2          | 2                | no         | S20.1                                                                                                     |
-| S19.6   | website origin switch                                            | P4                | 1          | 2 (website side) | yes        | S19.4, S19.5, S18.6, S3.11, S36.7 to S36.12, S19.10 to S19.13, S36.44                                     |
-| S19.9   | Retire the AWS delivery path, re-point guardrails                | P5                | 3          | 3                | yes        | S30.6, S19.6, S19.3 (per task: T19.9.1 also S36.20; T19.9.3 S19.6; T19.9.6 S11.3, not a story dependency) |
+| Story   | Title                                                            | Phase             | Org days   | Repo estimate    | Human-only | Depends on                                                                                                                                                                                 |
+| ------- | ---------------------------------------------------------------- | ----------------- | ---------- | ---------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| S28.3-W | Web provider slice (website side)                                | P0                | (in S28.3) | 1                | no         | S28.1                                                                                                                                                                                      |
+| S19.1   | Runtime-config seam                                              | P4                | 3          | 3                | no         | S18.1                                                                                                                                                                                      |
+| S19.2   | Fix `*.localhost` for local                                      | P4                | 1          | 1                | no         | S19.1, S10.3                                                                                                                                                                               |
+| S19.3   | Generate server config from one source                           | P4                | 4          | 4                | no         | S19.1                                                                                                                                                                                      |
+| S19.4   | Re-point `verify-edge-allowlist` and `lint-headers`              | P4                | 2          | 2                | no         | S19.3                                                                                                                                                                                      |
+| S19.7   | Image on static-web-server, publish and promote                  | P4                | 3          | 3                | no         | S19.3, S6.3, S7.11, S24.2                                                                                                                                                                  |
+| S19.5   | Chart, apex and `www` routes, uptime check, previews, edge tests | P4                | 2          | 4                | no         | S19.3, S19.7, S3.10                                                                                                                                                                        |
+| S19.8a  | Flag client and sign-up gate with a build-time flags endpoint    | P3, before S14.12 | 2          | 2                | no         | S9.6, S28.5                                                                                                                                                                                |
+| S19.8b  | Move the flags and legacy endpoints to runtime config            | P4                | 1          | 1                | no         | S19.1, S19.8a                                                                                                                                                                              |
+| S19.10  | website deployed-origin suite                                    | P4                | 5          | 5                | no         | S19.1, S36.2 (per task: T19.10.1 T19.5.1 and T19.7.7; T19.10.4 S19.3; T19.10.7 S36.4)                                                                                                      |
+| S19.11  | website publish quality target                                   | P4                | 2          | 2                | no         | S19.1, S36.1 (T19.11.2 also S19.7)                                                                                                                                                         |
+| S19.12  | website live header snapshot and baseline                        | P4                | 2          | 2                | no         | S19.1 (T19.12.3 also S19.3, S19.4)                                                                                                                                                         |
+| S19.13  | website runbooks and availability objective                      | P4                | 1          | 1                | no         | S19.1, S36.34, S36.44                                                                                                                                                                      |
+| S20.2   | Consumer verification of the ui-toolkit tarball                  | P4                | 2          | 2                | no         | S20.1                                                                                                                                                                                      |
+| S19.6   | website origin switch                                            | P4                | 1          | 2 (website side) | yes        | S19.4, S19.5, S18.6, S3.11, S36.7 to S36.12, S19.10 to S19.13, S36.44                                                                                                                      |
+| S19.9   | Retire the AWS delivery path, re-point guardrails                | P5                | 3          | 3                | yes        | S30.6, S19.6, S19.3 (per task: T19.9.1 also S36.20; T19.9.3 S19.6; T19.9.6 S11.3, not a story dependency; T19.9.7 T19.6.2, T19.6.4, T19.6.5, T19.6.6, T19.9.3 and T19.9.6, all inside E19) |
 
 Org story E19 totals 14 stories and 32 planned days (S19.1 3, S19.2 1, S19.3 4, S19.4 2, S19.5 2,
 S19.6 1, S19.7 3, S19.8a 2, S19.8b 1, S19.9 3, S19.10 5, S19.11 2, S19.12 2, S19.13 1); S20.2 adds 2
@@ -50,7 +50,7 @@ in E20. The repo breakdown is 35 days for the 14 stories of E19, plus S28.3-W (1
 38 in this bundle (32 + 2 + 1 for S19.5 and S19.6 = 35; 35 + 1 + 2 = 38). The two differences from the org plan are recorded for the org plan owners:
 S19.5 grows by 2 days (previews values, the origin host route, the chart wiring of the parity
 pieces and the edge-protection checks) and S19.6 by 1 (the origin outage drill, the TTFB record and the egress estimate).
-NFR coverage by task: WEB-NFR-1 S19.5 (rollout asset test, T19.5.2) and S19.6 probes; 2 S19.4 parity; 3 S19.7; 4 S19.5; 5 S19.7 (T19.7.5); 6 T19.1.6; 7 S19.7 (T19.7.3); 8 and 9 T19.7.5; 10 S19.9; 11 T19.7.5; 12 every story; 13 T19.3.8; 14 S19.9 and T19.7.3 (additive upload); 15 T19.6.6; 16 T19.13.2; 17 T19.10.5; 18 T19.13.4 (the PRD parity trace completed against the implementation, the owner signature follows in org S0.13, P5) and T19.13.2.
+NFR coverage by task: WEB-NFR-1 S19.5 (rollout asset test, T19.5.2) and S19.6 probes; 2 S19.4 parity; 3 S19.7; 4 S19.5; 5 S19.7 (T19.7.5); 6 T19.1.6; 7 S19.7 (T19.7.3); 8 and 9 T19.7.5; 10 S19.9; 11 T19.7.5; 12 every story; 13 T19.3.8; 14 S19.9 and T19.7.3 (additive upload); 15 T19.6.6; 16 T19.13.2; 17 T19.10.5; 18 T19.13.4 (the PRD parity trace completed against the implementation before the switch, with the rows that close after it listed with owner and gate), T19.9.7 (those rows closed, then the hand-off to org S0.13, P5, whose owner signature follows) and T19.13.2.
 
 ## Story S28.3-W: Web provider slice (website side of E28)
 
@@ -166,8 +166,8 @@ Tasks:
 - T19.3.5 Image-root filter step (build-time copy of the allow-listed subset) and the listing
   test (used in S19.4 and S19.7). The step also copies the hashed `_next/static` files of the
   previous releases from the previously promoted image (ADR W-2: 14 days counted from the moment the release stopped serving pages, which for a Kubernetes release is the completion of its successor's rollout and not the promotion; never fewer than two
-  releases), removing only paths that no current or retained release references, records the predecessor digest it copied from, and writes the retention manifest (release, release date, end-of-service moment). For the first image it copies the `_next/static` sets of the S3 releases still inside the window from the S3 release manifest of T19.6.1 (the set of each release recorded at deploy time) and, for releases before that recording, from the one-off reconstruction over the deploy history and the retained build artifacts, one manifest entry each; the end-of-service moment of an earlier S3 release is the S3 deployment of its successor, and the last S3 release is recorded open-ended until the first build after the origin switch writes the recorded switch moment as its end of service; the end of service of a Kubernetes release is the rollout completion time recorded by T19.7.3. Listing tests: the retained sets are present,
-  a set that stopped serving pages more than 14 days ago and is beyond the two most recent previous releases is absent, the second-previous release is still present even when it stopped serving pages more than 14 days ago (the two-release minimum), a release with an old release date that stopped serving pages recently is present, an expired set that shares a path with a retained (or the current) set is pruned only for its unshared paths and the shared path stays in the image, the first image holds the seeded S3 sets and they equal the in-window S3 releases and sets taken from the deploy-time S3 release manifest and the reconstruction (a source outside the image; a missing release or chunk fails the test), and retained files obey the allow-list.
+  releases), removing only paths that no current or retained release references, records the predecessor digest it copied from, and writes the retention manifest (release, release date, end-of-service moment and the chunk index of the release, the sorted list of the hashed `_next/static` paths it references; the pruning takes the union of the indexes of the current build and of every retained entry and deletes only expired paths outside that union, because the image listing alone cannot say which release owns a path). For the first image it copies the `_next/static` sets of the S3 releases still inside the window from the S3 release inventory of T19.3.9 (the set of each release recorded at deploy time) and, for releases before that recording, from the one-off reconstruction over the deploy history and the retained build artifacts, one manifest entry each with its chunk index; the end-of-service moment of an earlier S3 release is the S3 deployment of its successor, and the last S3 release is recorded open-ended until the first build after the origin switch writes the recorded switch moment as its end of service; the end of service of a Kubernetes release is the rollout completion time recorded by T19.7.3. Listing tests: the retained sets are present, each entry's chunk index names exactly the hashed paths of its release, the listing equals the allow-listed current files plus the union of the indexes (an unindexed path and an indexed path that is missing both fail),
+  a set that stopped serving pages more than 14 days ago and is beyond the two most recent previous releases is absent, the second-previous release is still present even when it stopped serving pages more than 14 days ago (the two-release minimum), a release with an old release date that stopped serving pages recently is present, an expired set that shares a path with a retained (or the current) set is pruned only for its unshared paths and the shared path stays in the image, the first image holds the seeded S3 sets and they equal the in-window S3 releases and sets taken from the S3 release inventory of T19.3.9 (the deploy-time S3 release manifest and the reconstruction, a source outside the image; a missing release or chunk fails the test), and retained files obey the allow-list.
 - T19.3.6 Regression specs: `/en` returns the English landing and `/en/docs/api` the docs page
   (named after #333); `/secret.json`, `/.env`, `/x.map`, `/offline`, `%2E` forms return the 404 shape; `/offline.html` returns 200. The hostile table includes an encoded spelling of an allow-listed file (`/%73w.js` against `/sw.js`) and expects the 404 shape. When the Q3 fallback is not selected, the direct-server table must give the 404 shape for every row. When Q3 shows that the server decodes `/%73w.js` and the edge fallback is selected, the direct server may legitimately return `/sw.js` with 200, so the direct-server rows are recorded but not required, and the edge run must give the 404 shape. The edge run in k3d happens in every case, not only when the fallback is chosen.
 - T19.3.8 Add guardrail assertions B2 (generated configuration present, deterministic, generator
@@ -175,6 +175,7 @@ Tasks:
   beside B and D, with Bats cases (WEB-FR-18). The generated 404 document keeps the `noindex`
   robots meta and contrast of the current body (WEB-NFR-13, checked by `make test-a11y` on the
   generated page) and lives outside the served root (Q5).
+- T19.3.9 S3 release inventory (merges before the first-image test of T19.3.5 runs, and as early as possible so that the record fills the retention window; it is the work that T19.6.1 held before, moved here because S19.6 comes after S19.3): add the recorder `scripts/ci/record-s3-release.mjs` with the make target `record-s3-release`, which writes one JSON object per release (release id, commit, date, the sorted `_next/static` paths of `out/`) at deploy time to a prefix outside the served bucket and outside the image (the S3 release manifest, written by the last S3 deploys). It is not part of `make build-out` (the build runs first in the buildspec, and a deploy that fails after it would leave an inventory entry for a release that never reached S3): the website-infrastructure change adds `make record-s3-release` as its own step of `aws/buildspecs/website/deploy.yml` after `deploy_content.py` has succeeded, guarded so that it runs only when `S3_RELEASE_MANIFEST_URI` is set (pull-request and local builds never write); that step, the variable, the manifest prefix and its write permission are an explicit website-infrastructure dependency of T19.3.9, as the buildspec hook is for T19.1.5, to merge in the frozen stack before this task is relied on; and a one-off reconstruction for releases before that recording from the S3 deploy history and the retained build artifacts (an explicit input), filtered by the retention window. Together they give the expected list of in-window S3 releases and their sets, which does not rely on the current bucket contents alone and which T19.3.5 (first image) and T19.6.1 (asset check) both read. Fixture tests, including a chunk that the bucket no longer lists but the recorded set contains, a release with no recorded set that the reconstruction supplies, and a deploy that fails after the build, which leaves no release in the inventory.
 - T19.3.7 Update `security-headers.json.appliedBy` and `docs/edge-routing.md`,
   `docs/security-headers.md`, `docs/cdn-cache-strategy.md` for the new owner.
 
@@ -187,10 +188,12 @@ Acceptance:
 - Given an image built after a release, when listed, then it holds the hashed assets of the releases inside the retention window (counted from the end of service of each release; for a Kubernetes release, the completion of its successor's rollout).
 - Given a set that stopped serving pages more than 14 days ago and lies beyond the two most recent previous releases, when the image is listed, then every path of it that no current or retained release references is absent.
 - Given an expired set that shares a content-hashed path (for example a font) with a retained or the current release, when the image is listed, then the shared path is still present.
+- Given a release entry of the retention manifest, when the image is listed, then its chunk index names exactly the hashed paths of that release, and the listing equals the allow-listed current files plus the union of the indexes.
+- Given the S3 release inventory (T19.3.9), when a release is deployed to S3, then its `_next/static` set is recorded outside the image; given a release before the recording, then the reconstruction supplies its set, and a chunk that the bucket no longer lists is still in the expected list.
 - Given class 1 and class 2 paths, when requested, then the cache directives match.
 
 Verification: generator tests, live-server spec, `make test-a11y` on the generated 404, `make generate-serving-config SERVING_CONFIG_CHECK=1`.
-Traces: WEB-FR-8 to 15. Depends on S19.1.
+Traces: WEB-FR-8 to 15, 33 (inventory, T19.3.9). Depends on S19.1; T19.3.9 also depends on the website-infrastructure change named in it (outside the story graph).
 
 ## Story S19.4: Re-point `verify-edge-allowlist` and `lint-headers`
 
@@ -290,7 +293,7 @@ Acceptance:
 - Given the website chart, when rendered, then one dashboard object exists and its queries name existing series (S36.19).
 - Given a canary with no real requests, when the analysis runs (S36.6), then the probe set supplies the signal, failing probes abort, and no data at all aborts.
 
-Verification: helm-unittest, render fixtures, k3d install, Bats, `scripts/ci/check-edge-protection.sh`. Traces: WEB-FR-24 to 27, 29, 32, 43, 44, 46 (a), 47, 48, 50 to 53. Depends on S19.3, S3.10, S19.7 (T19.5.9 also T19.10.1, S36.6, S36.17, S36.19). Task-level order: T19.5.1, then T19.10.1, then T19.5.9; the two stories reference each other only through these tasks, so there is no cycle..
+Verification: helm-unittest, render fixtures, k3d install, Bats, `scripts/ci/check-edge-protection.sh`. Traces: WEB-FR-24 to 27, 29, 32, 43, 44, 46 (a), 47, 48, 50 to 53. Depends on S19.3, S3.10, S19.7 (T19.5.9 also T19.10.1, S36.6, S36.17, S36.19). Task-level order: T19.5.1, then T19.10.1, then T19.5.9; the two stories reference each other only through these tasks, so there is no cycle.
 
 ## Stories S19.8a and S19.8b: OpenFeature web seam and caller-side ladder
 
@@ -350,13 +353,13 @@ Tasks:
 
 - T19.6.1 Asset check helper (shared with crm if bootstrap provides it, OQ-2): fetch the
   CloudFront `index.html`, list `_next/static` and other hashed references, request each from
-  the parallel host (and, in prod, through the test-zone distribution), exit non-zero on any non-200; also derive the expected S3 releases and their `_next/static` sets from a source outside the image that does not rely on the current bucket contents alone: add a step to the S3 deploy path that records each release's `_next/static` set at deploy time (the S3 release manifest, written by the last S3 deploys), and a one-off reconstruction for releases before that recording from the deploy history and the retained build artifacts (an explicit input), filtered by the retention window; compare that list with the image retention manifest (release entries), the image listing (chunks) and the assets served through the new path (WEB-FR-33), request those assets through the new path, and block the switch when any in-window release has no entry in the image retention manifest or any of its chunks is missing from the image listing or the served assets; fixture tests, including a chunk that the bucket no longer lists but the recorded set contains.
+  the parallel host (and, in prod, through the test-zone distribution), exit non-zero on any non-200; also read the expected S3 releases and their `_next/static` sets from the S3 release inventory of T19.3.9 (a source outside the image that does not rely on the current bucket contents alone, built in S19.3 so that the first image can be seeded); compare that list with the image retention manifest (release entries, each with its chunk index), the image listing (the combined chunk set) and the assets served through the new path (WEB-FR-33), request those assets through the new path, and block the switch when any in-window release has no entry in the image retention manifest or any chunk of its recorded set is missing from the chunk index of its entry, the image listing or the served assets; fixture tests, including a chunk that the bucket no longer lists but the recorded set contains.
 - T19.6.2 k6 scenario: every route in `config/routes.json` minus the recorded exemption read from
   the generator source (`/offline` probes as `/offline.html`), one request per minute (prod),
   stored under `src/test/load`; each probe also runs the content marker of T19.10.4 (WEB-FR-34, WEB-FR-41), on apex and `www`. Test-zone rehearsal record: switch and revert the test apex and
   `www` records (or, with `cloudfront.enabled`, the test-zone alias move of S36.12) with probes at zero failures (org criterion).
 - T19.6.3 Switch runbook section in `docs/deployment-runbook.md`: preconditions (the parity stories S36.7 to S36.12, S19.10 to S19.13 and S36.44 merged or signed, and the log-delivery record of R-24 and WEB-FR-52, listed as a checklist that the code owner signs), TTL drop 24
-  hours ahead, switch (in prod the alias move of S36.12, otherwise the DNS change; recording the switch moment, which the next build writes into the
+  hours ahead, freeze of the S3 trigger (the old deploy action still pushes an S3 release on every merge to `main`, so an asset check can go stale before the alias move: a human disables the `website` workflow, `deploy.yml`, in the repository Actions settings, waits until no run of it is queued or in flight and the CodePipeline `ci-cd-website-prod-pipeline` has no running or queued execution, and confirms that the S3 release manifest of T19.3.9 names the last S3 release and that the CloudFront `index.html` belongs to it; only then the final asset check runs, and its record names that last S3 release; no S3 release reaches visitors from the final check to the alias move, and if the workflow ran again or an S3 deploy completed after the check, the check is repeated before the alias move; merges to `main` during the freeze reach the new path only through `promote.yml`), switch (in prod the alias move of S36.12, otherwise the DNS change; recording the switch moment, which the next build writes into the
   manifest as the end of service of the last S3 release, T19.3.5), rollback (in prod the alias goes back to the old distribution, which stays unchanged and serves the last pre-switch build; including the check that the additive `_next/static` upload record covers every release promoted since the switch, T19.7.3, and the re-enable of the old deploy action), soak; test-zone rehearsal first.
 - T19.6.4 A human approves and runs the Pulumi change (bootstrap S3.11 and S36.12). Agents do not.
 - T19.6.5 Origin outage and release drill on the test-zone distribution (WEB-FR-46): stop the origin, request a page inside the stale-if-error window and expect the cached page; request one outside the window or never cached and record the answer; publish a new release and expect the new HTML at the distribution without an invalidation; record whether `must-revalidate` on class 2 stops the stale answer (OQ-10) and the chosen allowance; record TTFB from three regions before and after for the latency budget (WEB-P-23); check that the client address header reaches the edge (R-19) by a rate limit test through the distribution.
@@ -367,6 +370,7 @@ Acceptance:
 - Given the approved preview, when applied, then probes show no failures.
 - Given a missing hashed asset, when checked, then the switch is blocked.
 - Given an S3 release inside the window (per the deploy-time S3 release manifest and the reconstruction) missing its release entry from the image retention manifest, or with any chunk missing from the image listing or the served assets, even a chunk the bucket no longer lists, when checked, then the switch is blocked; present in all three (the manifest entry, the image listing and the served assets), then its assets answer 200 through the new path.
+- Given the final asset check has passed, when an S3 deploy has completed after it or the S3 trigger is not paused, then the alias move is refused until the check is repeated against the last S3 release.
 - Given the website Rollout in test, when the test-zone apex and `www` records are switched and reverted before the prod switch, then k6 probes show zero failed requests.
 - Given the switch has run, when the rollback is needed, then the CloudFront routing and header functions and `deploy.yml` are still on `main` and the reverse change works (they stay until S11.3).
 - Given any of the stories S36.7 to S36.12, S19.10 to S19.13 or S36.44 is not merged or signed, when the switch is attempted, then it is blocked.
@@ -402,6 +406,7 @@ build-out` stays for the same reason), then delete
   `deploy.yml` (and with it the `website` entries of `job-log-secrets-scan.yml`, `ci-health-alerts.yml`, `rollback-info.sh`, proved by `secrets_scanning.bats`, `ci_health_alerts.bats`, `rollback_info.bats`), `scripts/cloudfront_routing.js`, `scripts/cloudfront_security_headers.js`, their edge tests,
   assertions B and D, the CloudFront mode of the lints, `link-check-remaps` dependence on
   ROUTE_MAP (read `config/routes.json`), CODEOWNERS lines, `.qlty` and `codecov.yml` entries.
+- T19.9.7 Close the rows of the parity trace that T19.13.4 recorded as open work after the switch (after T19.6.2, T19.6.4, T19.6.5, T19.6.6, T19.9.3 and T19.9.6 have merged; all are inside E19, so this task adds no dependency on org S0.13): WEB-P-44 and 45 (T19.6.2), WEB-P-21, 23 and 24 (T19.6.4, T19.6.5), WEB-P-16 (T19.6.5), WEB-P-56 (T19.6.6), WEB-P-15 (T19.9.3) and WEB-P-55, 59, 60 (T19.9.6, the frozen stack destroyed by S11.3), plus any row that T19.13.4 added to that list. Re-run the trace check; each of these rows now names its merged task and its evidence, and a row that is still open keeps this task open. Only then hand the complete trace to org S0.13 as input to T0.13.2: every row closed, and the P-D7 exception rows (WEB-P-48 and WEB-P-46) with their verification steps as the only exceptions. The owner signature is collected later by org T0.13.3 (P5), outside this repository.
 
 Acceptance:
 
@@ -410,9 +415,10 @@ Acceptance:
 - Given each removal PR, when `make lint` runs, then no assertion was deleted without an equal
   replacement.
 - Given the sandbox workflows are removed, when the guardrail suite runs, then assertion G is inverted in the same pull request, and a preview of S36.20 has run end to end before the removal.
+- Given the rows that the parity trace recorded as open work after the switch, when T19.9.7 completes, then each of them names its merged task and evidence, and the hand-off to org S0.13 happens after that and not before, with no row closed only by an accepted exception except the P-D7 rows.
 - Given the origin switch of S19.6 has happened, when the old deploy action is disabled, then `cloudfront_routing.js`, `cloudfront_security_headers.js`, `deploy.yml` and the batch scripts stay on `main` until S11.3 destroys the frozen stack, and the rollback runbook records the re-enable step.
 
-Verification: `make lint`, `make test-bats`, grep. Traces: WEB-FR-18, 35. Depends on S30.6, S19.6, S19.3 (org); per task: S36.20 (T19.9.1), S19.6 (T19.9.3), S11.3 (T19.9.6).
+Verification: `make lint`, `make test-bats`, grep, trace check. Traces: WEB-FR-18, 35, WEB-NFR-18. Depends on S30.6, S19.6, S19.3 (org); per task: S36.20 (T19.9.1), S19.6 (T19.9.3), S11.3 (T19.9.6), T19.6.2, T19.6.4, T19.6.5, T19.6.6, T19.9.3 and T19.9.6 (T19.9.7).
 
 ## Story S19.10: website deployed-origin suite
 
@@ -441,10 +447,10 @@ Tasks:
   (`src/test/memory-leak/results`) and the k6 summary (`src/test/load/results`) go to an emptyDir and
   are uploaded and linked by the org status step (T36.2.3).
 - T19.10.4 The content check `scripts/ci/check-deployed-content.mjs` (make target
-  `check-deployed-content`): expected `(path, lang, page)` derived from `config/routes.json` and the
+  `check-deployed-content`): expected `(path, lang, page)` derived from `config/routes.json` minus the recorded exemption `/offline` (read from the generator source, as in T19.6.2; `/offline` returns the 404 shape under WEB-FR-9 and is never required to return 200, so the check requests `/offline.html` in its place) and the
   locale configuration (today `/` is `uk`, `/en` and `/en/` are `en`), requires status 200, `<html lang>`,
   `__NEXT_DATA__.page` and a runtime block that is not the neutral default; parity table with `route_healthcheck.py` in
-  `docs/serving.md`; Jest to the per-file floor and Bats fixtures: a missing marker, a route served as the root fallback, neutral defaults, a 500.
+  `docs/serving.md`; Jest to the per-file floor and Bats fixtures: a missing marker, a route served as the root fallback, neutral defaults, a 500, and the exempt `/offline` (never requested for 200; `/offline.html` is).
 - T19.10.5 Seeded failures and measurement: a fixture that fails each of e2e, visual, Lighthouse
   desktop, Lighthouse mobile, memlab, k6 and the content check on its own and turns `deploy/verify`
   red (k3d run with the org fixture of S36.2); a missed deadline is red; record the duration and peak
@@ -516,51 +522,53 @@ Tasks:
 - T19.13.1 Write the runbooks: new `docs/runbooks/release.md` (promote, hold, rollback including the re-enable of the old deploy action, the quality target list), verify failure triage, preview use, WAF false positive handling and the origin switch with its rollback; rewrite `docs/runbooks/incident-response.md` and `docs/runbooks/monitoring.md` (the alarm table that names each old alarm of `static_alarms.tf` and `anomaly_detection_alarms.tf` next to its rule, the Slack channel, the dashboards, flood and traffic-drop alerts, WEB-FR-53) and the index `docs/runbooks/README.md`.
 - T19.13.2 State the target in `docs/availability.md` (A-8: 99.5 percent a month, owner may change it), report the monthly figure from the probes with a documented query, correct the statement that there is no failover (the Terraform has an origin group with a `eu-west-1` replica), and write the website rows of the S36.44 record: RTO, RPO, the loss of the replica failover, the stale-if-error window, GHCR image retention, each beside today's value (WEB-NFR-16).
 - T19.13.3 Drill on test: follow each runbook from a clean state and record every undocumented step until none remains.
-- T19.13.4 Complete the parity trace of the PRD (WEB-P-1 to WEB-P-61, WEB-NFR-18) against the implementation: for each row name the merged story, task or test that closes it (better or parity), or mark it a residual row (an accepted exception of org P-D7: the replica-bucket failover, WEB-P-48, or the DNS failover of the one-node origin, WEB-P-46) with its verification step. Hand the residual rows, each with its verification step, to org S0.13 as input to T0.13.2. The owner signature is collected later by org T0.13.3 (P5), outside this story and this repository, and S19.13 does not wait for it.
+- T19.13.4 Complete the parity trace of the PRD (WEB-P-1 to WEB-P-61, WEB-NFR-18) against the implementation as it stands before the switch, in three classes. (a) Closed: for each row name the merged story, task or test that closes it (better or parity). (b) Open work after the switch: S19.13 finishes before S19.6 starts, so a row whose closing task is in S19.6 or S19.9 cannot be closed by merged work at that point; it is recorded with a named owner task and a completion gate. All 61 rows were checked against the closing story or task of each, and class (b) holds these 11 rows: WEB-P-15 (post-deploy smoke) by T19.9.3, gate the prod smoke Job blocking and the old deploy action disabled; WEB-P-16 (cache invalidation) by T19.6.5, gate a new release visible at the distribution without an invalidation in the drill record; WEB-P-21, 23 and 24 (edge cache, latency, DDoS) by T19.6.4 (the approved Pulumi change that puts the distribution in front) and T19.6.5 (the stale-if-error drill and the TTFB record from three regions), gate the change applied and both records written; WEB-P-44 and 45 (synthetic probe, uptime check) by T19.6.2 (the k6 probe scenario), gate zero failed probes in the test-zone rehearsal and then on apex and `www` after the switch; WEB-P-55, 59 and 60 (infra scanning, diagrams, decommission) by T19.9.6, gate the frozen stack destroyed (S11.3) and the grep acceptance of S19.9 green; WEB-P-56 (cost visibility) by T19.6.6, gate the website line of the cost ledger of S36.40 holding the egress estimate. Every other row has a closing story outside S19.6 and S19.9. These rows are open work, not accepted exceptions, and the switch does not wait for them; T19.9.7 closes them after the switch, and a row found later whose only closing task is in S19.6 or S19.9 is added to the list with the same fields. (c) Accepted exceptions: only the P-D7 rows of the org parity matrix, the replica-bucket failover (WEB-P-48) and the DNS failover of the one-node origin (WEB-P-46), each with its verification step. Nothing is handed to org S0.13 here. The hand-off of the complete trace to org T0.13.2 is made by T19.9.7 after every row is closed, and the owner signature is collected later by org T0.13.3 (P5), outside this repository; S19.13 waits for neither.
 
 Acceptance:
 
 - Given the target, when the probes run, then the monthly figure is reported against it.
 - Given the runbook, when a drill follows it, then it ends without an undocumented step.
 - Given the monitoring runbook, when its alarm table is compared with the old alarms, then every old alarm has a rule or a recorded reason.
-- Given the parity trace (T19.13.4), when it is checked against the implementation, then none of the 61 rows is open: each is closed by a merged story, task or test, or is a residual row handed to org S0.13 with its verification step.
-- Given a residual row of the trace, when it is handed to org S0.13, then it names its accepted exception (P-D7, ADR-33) and its verification step; the owner signature is not a condition of this story (it is collected by org T0.13.3 in P5).
+- Given the parity trace (T19.13.4), when it is checked against the implementation before the switch, then each of the 61 rows is in exactly one class: closed by a merged story, task or test; open work after the switch with a named owner task and a completion gate (the rows whose closing task is in S19.6 or S19.9: WEB-P-15, 16, 21, 23, 24, 44, 45, 55, 56, 59 and 60); or a P-D7 exception row (WEB-P-48, WEB-P-46) with its verification step.
+- Given a row recorded as open work after the switch, when the trace is checked, then it is not counted as closed and not listed as an accepted exception, and the story and the switch S19.6 do not wait for it; T19.9.7 closes it.
+- Given an exception row of the trace, then it is one of the two P-D7 rows and names its verification step; the owner signature is not a condition of this story (it is collected by org T0.13.3 in P5).
 
-Verification: drill record; trace check. Traces: WEB-FR-53, 54, WEB-NFR-16, 18; org FR-90, FR-91, NFR-33. Depends on S19.1, S36.34, S36.44. Org S0.13 (P5) consumes the residual rows; S19.13 does not depend on it.
+Verification: drill record; trace check. Traces: WEB-FR-53, 54, WEB-NFR-16, 18; org FR-90, FR-91, NFR-33. Depends on S19.1, S36.34, S36.44. Org S0.13 (P5) consumes the complete trace only after T19.9.7 has closed the rows that are open after the switch; neither S19.13 nor any other story of this bundle depends on S0.13.
 
 ## Requirements coverage
 
-| Requirement                            | Stories                                               |
-| -------------------------------------- | ----------------------------------------------------- |
-| WEB-FR-1 to 5                          | S19.1                                                 |
-| WEB-FR-6, 7                            | S19.2                                                 |
-| WEB-FR-8 to 15                         | S19.3                                                 |
-| WEB-FR-16, 17, 19, 20                  | S19.4                                                 |
-| WEB-FR-18                              | S19.3 (T19.3.8), S19.4, S19.9                         |
-| WEB-FR-21 to 23, 28                    | S19.7                                                 |
-| WEB-FR-24 to 27, 29, 32                | S19.5                                                 |
-| WEB-FR-30, 31                          | S19.8a, S19.8b, S28.3-W                               |
-| WEB-FR-10 (promotion compare-and-swap) | S19.3 (listing), S19.7 (T19.7.3)                      |
-| WEB-FR-37                              | S19.7                                                 |
-| WEB-FR-33, 34                          | S19.6                                                 |
-| WEB-FR-35                              | S19.9                                                 |
-| WEB-FR-38                              | S19.11                                                |
-| WEB-FR-39, 40                          | S19.10 (T19.7.7 images)                               |
-| WEB-FR-41                              | S19.10 (T19.10.7), S19.6 (T19.6.2)                    |
-| WEB-FR-42                              | S19.10 (T19.10.6) with S36.5                          |
-| WEB-FR-43                              | S19.5 (T19.5.9) with S36.6                            |
-| WEB-FR-44                              | S19.5 (T19.5.7) with S36.20                           |
-| WEB-FR-45                              | S19.6                                                 |
-| WEB-FR-46                              | S19.5 (T19.5.8), S19.6 (T19.6.5)                      |
-| WEB-FR-47, 48                          | S19.5 (T19.5.10)                                      |
-| WEB-FR-49                              | S19.12                                                |
-| WEB-FR-50                              | S19.5 (T19.5.8)                                       |
-| WEB-FR-51                              | S19.5 (T19.5.9)                                       |
+| Requirement                            | Stories                                                                |
+| -------------------------------------- | ---------------------------------------------------------------------- |
+| WEB-FR-1 to 5                          | S19.1                                                                  |
+| WEB-FR-6, 7                            | S19.2                                                                  |
+| WEB-FR-8 to 15                         | S19.3                                                                  |
+| WEB-FR-16, 17, 19, 20                  | S19.4                                                                  |
+| WEB-FR-18                              | S19.3 (T19.3.8), S19.4, S19.9                                          |
+| WEB-FR-21 to 23, 28                    | S19.7                                                                  |
+| WEB-FR-24 to 27, 29, 32                | S19.5                                                                  |
+| WEB-FR-30, 31                          | S19.8a, S19.8b, S28.3-W                                                |
+| WEB-FR-10 (promotion compare-and-swap) | S19.3 (listing), S19.7 (T19.7.3)                                       |
+| WEB-FR-37                              | S19.7                                                                  |
+| WEB-FR-33                              | S19.3 (T19.3.9), S19.6 (T19.6.1, T19.6.3)                              |
+| WEB-FR-34                              | S19.6                                                                  |
+| WEB-FR-35                              | S19.9                                                                  |
+| WEB-FR-38                              | S19.11                                                                 |
+| WEB-FR-39, 40                          | S19.10 (T19.7.7 images)                                                |
+| WEB-FR-41                              | S19.10 (T19.10.7), S19.6 (T19.6.2)                                     |
+| WEB-FR-42                              | S19.10 (T19.10.6) with S36.5                                           |
+| WEB-FR-43                              | S19.5 (T19.5.9) with S36.6                                             |
+| WEB-FR-44                              | S19.5 (T19.5.7) with S36.20                                            |
+| WEB-FR-45                              | S19.6                                                                  |
+| WEB-FR-46                              | S19.5 (T19.5.8), S19.6 (T19.6.5)                                       |
+| WEB-FR-47, 48                          | S19.5 (T19.5.10)                                                       |
+| WEB-FR-49                              | S19.12                                                                 |
+| WEB-FR-50                              | S19.5 (T19.5.8)                                                        |
+| WEB-FR-51                              | S19.5 (T19.5.9)                                                        |
 | WEB-FR-52                              | S19.5 (T19.5.9), S19.6 (switch precondition, T19.6.3), S19.7 (T19.7.5) |
-| WEB-FR-53                              | S19.5 (T19.5.9), S19.13 (T19.13.1)                    |
-| WEB-FR-54                              | S19.13                                                |
-| WEB-FR-36                              | S20.2                                                 |
-| WEB-NFR-1 to 18                        | per-task mapping in the line under the overview table |
+| WEB-FR-53                              | S19.5 (T19.5.9), S19.13 (T19.13.1)                                     |
+| WEB-FR-54                              | S19.13                                                                 |
+| WEB-FR-36                              | S20.2                                                                  |
+| WEB-NFR-1 to 18                        | per-task mapping in the line under the overview table                  |
 
 ## Epic issue checklist
 

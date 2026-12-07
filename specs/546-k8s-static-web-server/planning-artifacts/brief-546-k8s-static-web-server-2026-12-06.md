@@ -61,7 +61,7 @@ stack and the old distribution as rollback.
 | Platform maintainer               | A repository shaped like every other deployable repository (chart, values, release file, Tilt fragment, publish and promote workflows)                 |
 | Reviewer of a pull request        | A clickable preview with its URL in a comment, as the S3 sandbox gives today                                                                           |
 | SRE and on-call                   | Alerts for 5xx, latency, flood and traffic drop, Slack notices, dashboards, runbooks, an availability target, and logs that go back 365 days           |
-| Product owner                     | Evidence that nothing was lost (the parity table), the open trade-offs (one-node origin, no replica bucket) written down and signed                      |
+| Product owner                     | Evidence that nothing was lost (the parity table), the open trade-offs (one-node origin, no replica bucket) written down and signed                    |
 | Security reviewer                 | No weaker header, routing or supply-chain posture; no gate edited to turn green                                                                        |
 
 ## Scope
@@ -102,7 +102,7 @@ change. This pull request contains planning artifacts only.
 | Parity                    | All 61 audited capabilities (WEB-P-1 to 61) are better, at parity, covered by a merged story, or an accepted exception signed by the owner                                                                                                        | Parity table in the PRD; org matrix rows PM-5 and others                                                        |
 | Previews                  | A pull request that changes the site gets a URL in a comment (at most 3 at once, 72 hours)                                                                                                                                                        | S19.5 values and S36.20 run                                                                                     |
 | Headers                   | No live header is dropped without a recorded reason, and the sign-up call is allowed by the final CSP                                                                                                                                             | Snapshot diff and Playwright spec (S19.12)                                                                      |
-| Switch gate               | The origin switch cannot run before S36.7 to S36.12, S19.10 to S19.13 and S36.44 are merged or signed, and the CloudFront log-delivery decision is recorded (R-24)                                                                                                                                             | S19.6 acceptance                                                                                                |
+| Switch gate               | The origin switch cannot run before S36.7 to S36.12, S19.10 to S19.13 and S36.44 are merged or signed, and the CloudFront log-delivery decision is recorded (R-24)                                                                                | S19.6 acceptance                                                                                                |
 
 ## Constraints
 
