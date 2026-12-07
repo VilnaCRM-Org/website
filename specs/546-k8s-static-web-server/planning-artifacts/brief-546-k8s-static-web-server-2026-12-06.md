@@ -46,7 +46,7 @@ By the end of P4 the website runs as a signed, multi-arch, digest-pinned image b
 platform edge, with the same observable behaviour as today (routes, 404, headers, caching),
 the same or stronger gates, every capability of today's pipeline and edge kept or improved, except
 the accepted exceptions signed by the owner (the replica-bucket failover and the DNS failover of
-the one-node origin, org parity rows PM-167 and PM-114 under P-D7, ADR-33, recorded in S36.44; parity requirement WEB-NFR-18, org NFR-33). The tests of the release
+the one-node origin, org parity rows PM-167 and PM-114 under P-D7, ADR-33, recorded in S36.44; and, only on the log-loss path of WEB-FR-52 and only once the org parity matrix admits it, the logging row WEB-P-28 and 39; parity requirement WEB-NFR-18, org NFR-33). The tests of the release
 path run against the deployed test origin, previews exist, the edge filters traffic, and logs and
 alerts have successors. The goal also includes a rehearsed origin switch with the frozen Terraform
 stack and the old distribution as rollback.

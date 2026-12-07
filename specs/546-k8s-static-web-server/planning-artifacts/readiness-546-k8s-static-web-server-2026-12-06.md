@@ -50,6 +50,7 @@ version, the fixes were applied, and the re-review approved iteration 5.
 | Post-verdict   | Automated review, ninth round                    | 7 findings, all verified valid                                                                                                                          | All corrected; see the run summary, Review round 9          |
 | Post-verdict   | Automated review, tenth round                    | 5 findings, all verified valid                                                                                                                          | All corrected; see the run summary, Review round 10         |
 | Post-verdict   | Automated review, eleventh round                 | 3 findings, all verified valid                                                                                                                          | All corrected; see the run summary, Review round 11         |
+| Post-verdict   | Automated review, twelfth round                  | 1 finding, verified valid                                                                                                                               | Corrected; see the run summary, Review round 12             |
 | 5 (2026-12-07) | Re-run after the parity amendment, by its author | 0 blocking, 0 major, 3 minor, 8 open items for the org plan; re-run after the independent review (BLOCK) with its fixes; independent re-review approved | Section "Iteration 5" below                                 |
 
 ## Iteration 5: re-run after the parity amendment (2026-12-07)
