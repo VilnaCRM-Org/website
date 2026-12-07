@@ -388,4 +388,4 @@ file as written after the final formatting, except this file, which cannot hold 
 | `prd-546-k8s-static-web-server-2026-12-06.md`          | 287   | `a12766d1073175fbe650ac32426aabc9c1612249ca00955f0418912353942140` |
 | `architecture-546-k8s-static-web-server-2026-12-06.md` | 441   | `a7c3888c8621bc1b003af55818b533d198e53beecf5aab2cf42daca7cc73b501` |
 | `epics-546-k8s-static-web-server-2026-12-06.md`        | 584   | `140b60cfe753c1e2d2347d39876fc60261e21dc90eb01c2b50e4edbae2a332b6` |
-| `readiness-546-k8s-static-web-server-2026-12-06.md`    | 188   | `f5dd8114076e29b6e0e50904d10021caf4c4781413254e990e8cc56e5845a58e` |
+| `readiness-546-k8s-static-web-server-2026-12-06.md`    | 188   | `31355a74e3d8c08cf850c51501a15be92b11c570deea94b20129467c7bce8dd3` |
