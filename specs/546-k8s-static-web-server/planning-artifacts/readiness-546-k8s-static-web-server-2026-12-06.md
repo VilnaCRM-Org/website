@@ -27,9 +27,9 @@ tools, that did not write the bundle. Its raw reports are kept with the run reco
 summarises them.
 
 **Final verdict: PASS** (iteration 4: 0 blocking, 0 major, 2 minor accepted). The parity amendment
-of 2026-12-07 (iteration 5, below) was checked again by the planning worker with mechanical
-checks and passes; an independent review of iteration 5 is requested from the orchestrator and is
-not recorded here.
+of 2026-12-07 (iteration 5, below) was checked again by its author with mechanical checks and
+passes; an independent reviewer who did not write it blocked the first version, the fixes were
+applied, and the re-review approved iteration 5.
 
 ## Iteration log
 
@@ -46,12 +46,12 @@ not recorded here.
 | Post-verdict   | Automated review, fifth round                             | 6 findings, all verified valid                                                                                          | All corrected; see the run summary, Review round 5          |
 | Post-verdict   | Automated review, sixth round                             | 1 finding, verified valid                                                                                               | Corrected; see the run summary, Review round 6              |
 | Post-verdict   | Automated review, seventh round                           | 5 findings in 4 comments, all verified valid                                                                            | All corrected; see the run summary, Review round 7          |
-| 5 (2026-12-07) | Re-run after the parity amendment, by the planning worker | 0 blocking, 0 major, 3 minor, 7 open items for the org plan; re-run after the independent review (BLOCK) with its fixes | Section "Iteration 5" below                                 |
+| 5 (2026-12-07) | Re-run after the parity amendment, by its author | 0 blocking, 0 major, 3 minor, 7 open items for the org plan; re-run after the independent review (BLOCK) with its fixes; independent re-review approved | Section "Iteration 5" below                                 |
 
 ## Iteration 5: re-run after the parity amendment (2026-12-07)
 
 Scope: the amendment for same-or-better capability (org NFR-33, decisions P-D1 to P-D10, ADR-27 to
-ADR-36, org epics E19 S19.1 to S19.13 and E36). Method: the planning worker re-ran steps 01 to 03, 05
+ADR-36, org epics E19 S19.1 to S19.13 and E36). Method: the author of the amendment re-ran steps 01 to 03, 05
 and 06 with scripted checks over the seven files and the org epics. It is not the independent
 reviewer of iterations 1 to 4. Step 04 (UX alignment) is unchanged: no UI or copy changes were added.
 
@@ -172,7 +172,7 @@ assertions A to G with G failing closed when no sandbox workflow exists; the `we
 workflow name is `deploy.yml`; the uptime check runs every 30 minutes against the canonical
 origin; all quoted line counts exact; ADR 0017 is the next free number.
 
-## Residual risks and questions for the orchestrator
+## Residual risks and questions for the org plan owners
 
 1. Static-web-server behaviour Q1 to Q10 is assumed, not proven; T19.3.1 proves it first and
    each question has a fallback.

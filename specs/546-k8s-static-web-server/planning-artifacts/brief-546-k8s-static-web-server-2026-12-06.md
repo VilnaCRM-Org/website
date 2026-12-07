@@ -145,7 +145,7 @@ change. This pull request contains planning artifacts only.
 > Assumption: the availability target the owner is asked to sign for the site is 99.5 percent a
 > month, the figure the org plan gives for the API; the owner may choose another value.
 
-## Open questions for the orchestrator and product owner
+## Open questions for the org plan owners and product owner
 
 1. Answered: S19.7 to S19.9 are in org epic E19 (added from this bundle), and S19.10 to S19.13 were
    added by the parity amendment; E19 is 14 stories and 32 days.

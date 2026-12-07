@@ -47,7 +47,7 @@ none edits a gate to turn it green. Production source gets no comments and no in
 Org story E19 totals 14 stories and 32 planned days (S19.1 3, S19.2 1, S19.3 4, S19.4 2, S19.5 2,
 S19.6 1, S19.7 3, S19.8a 2, S19.8b 1, S19.9 3, S19.10 5, S19.11 2, S19.12 2, S19.13 1); S20.2 adds 2
 in E20. The repo breakdown is 35 days for the 14 stories of E19, plus S28.3-W (1) and S20.2 (2),
-38 in this bundle (32 + 2 + 1 for S19.5 and S19.6 = 35; 35 + 1 + 2 = 38). The two differences from the org plan are recorded for the orchestrator:
+38 in this bundle (32 + 2 + 1 for S19.5 and S19.6 = 35; 35 + 1 + 2 = 38). The two differences from the org plan are recorded for the org plan owners:
 S19.5 grows by 2 days (previews values, the origin host route, the chart wiring of the parity
 pieces and the edge-protection checks) and S19.6 by 1 (the origin outage drill, the TTFB record and the egress estimate).
 NFR coverage by task: WEB-NFR-1 S19.5 (rollout asset test, T19.5.2) and S19.6 probes; 2 S19.4 parity; 3 S19.7; 4 S19.5; 5 S19.7 (T19.7.5); 6 T19.1.6; 7 S19.7 (T19.7.3); 8 and 9 T19.7.5; 10 S19.9; 11 T19.7.5; 12 every story; 13 T19.3.8; 14 S19.9 and T19.7.3 (additive upload); 15 T19.6.6; 16 T19.13.2; 17 T19.10.5; 18 the PRD parity trace and T19.13.2.
@@ -311,7 +311,7 @@ Acceptance:
 - Given the flag off, when the form submits, then the Kubernetes route is not called and the A1 outcome applies (unavailable state, or the legacy origin).
 
 Verification: Jest, Playwright, `make test-a11y`. Traces: WEB-FR-30, 31. Depends on S9.6, S28.5 (S19.8b also S19.1).
-Scheduling decision: the org rehearses the ladder (S14.12, P3) before P4, and S19.1 (runtime config) depends on crm S18.1 in P4. So S19.8a (T19.8.1, T19.8.2, T19.8.3 to T19.8.5) lands in P3 with the flags endpoint and the optional legacy GraphQL endpoint read from build-time variables, and S19.8b (T19.8.6) moves both endpoints into the runtime block once S19.1 lands. The orchestrator is asked to add S19.8a as a dependency of S14.12.
+Scheduling decision: the org rehearses the ladder (S14.12, P3) before P4, and S19.1 (runtime config) depends on crm S18.1 in P4. So S19.8a (T19.8.1, T19.8.2, T19.8.3 to T19.8.5) lands in P3 with the flags endpoint and the optional legacy GraphQL endpoint read from build-time variables, and S19.8b (T19.8.6) moves both endpoints into the runtime block once S19.1 lands. The org plan owners are asked to add S19.8a as a dependency of S14.12.
 
 - T19.8.6 Move the flags endpoint and the optional legacy GraphQL endpoint from their build-time variables to the runtime block: add both to the schema, the init step and the build mode of S19.1, drop the exemption of T19.1.6, and extend the fixture assertion of T19.1.7 to them; Playwright with two configurations.
 

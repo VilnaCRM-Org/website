@@ -27,7 +27,7 @@ this repository's `specs/README.md` naming (`<type>-<spec-name>-<date>.md` under
 >
 > Assumption: the repo layout rule of `specs/README.md` is followed instead of the plugin's
 > flat `research.md` names; the readiness file keeps the 458 bundle's name `readiness-`.
-
+>
 > Assumption: this run had no Agent tool, so the BMAD stage commands (`analyst`, `create-brief`,
 > `create-prd`, `create-architecture`, `create-epics-stories`) were applied by the main worker
 > directly. `_bmad/` is gitignored and absent in this checkout, so no BMAD workflow files were
@@ -58,13 +58,12 @@ this repository's `specs/README.md` naming (`<type>-<spec-name>-<date>.md` under
 | Review round 6    | -                                       | epics, architecture, readiness, run-summary      | main worker                | 1 finding from the sixth automated review, valid and corrected (see Review round 6)                                                                      |
 | Review round 7    | -                                       | prd, architecture, epics, readiness, run-summary | main worker                | 5 findings in 4 comments from the seventh automated review, all valid and corrected, plus the independent reviewer's W-4 correction (see Review round 7) |
 | Review round 8    | -                                       | prd, architecture, epics, run-summary            | main worker                | 2 findings from the eighth automated review, corrected (see Review round 8)                                                                              |
+| Parity amendment | BMAD order: analyst, create-brief, create-prd, create-architecture, create-epics-stories (applied directly) | research, brief, PRD, architecture, epics | amendment author (not the reviewer) | Corrected by the readiness re-run below |
+| Review fix | - | all seven | amendment author | Independent review BLOCK: arithmetic (35 and 38), task-level cycle, prod smoke rollback, binding test lane and six smaller fixes; readiness re-run |
+| Readiness 5 | implementation-readiness (applied directly, scripted checks) | readiness | amendment author; independent review BLOCK, then re-review approved | PASS: 0 blocking, 0 major, 3 minor accepted, 7 open items for the org plan |
+| Run summary | - | run-summary | amendment author | counts and digests regenerated after the final formatting |
 
-| Parity amendment | BMAD order: analyst, create-brief, create-prd, create-architecture, create-epics-stories (applied directly) | research, brief, PRD, architecture, epics | planning worker (a separate agent from the orchestrator) | Corrected by the readiness re-run below |
-| Review fix | - | all seven | planning worker | Independent review BLOCK: arithmetic (35 and 38), task-level cycle, prod smoke rollback, binding test lane and six smaller fixes; readiness re-run |
-| Readiness 5 | implementation-readiness (applied directly, scripted checks) | readiness | planning worker; independent review requested from the orchestrator | PASS: 0 blocking, 0 major, 3 minor accepted, 7 open items for the org plan |
-| Run summary | - | run-summary | planning worker | counts and digests regenerated after the final formatting |
-
-Bounded loop: 4 of `MAX_ITERATIONS=5` used by the first plan; the parity amendment is iteration 5 and the loop is closed (the independent review of it is the orchestrator's step).
+Bounded loop: 4 of `MAX_ITERATIONS=5` used by the first plan; the parity amendment is iteration 5 and the loop is closed (its independent review blocked once and the re-review approved it).
 
 ## Counts
 
@@ -87,6 +86,7 @@ Bounded loop: 4 of `MAX_ITERATIONS=5` used by the first plan; the parity amendme
 | creation of the working branch from `main` (92a5ac5)                         | created                                                                                                                                                                                       |
 | read-only greps and reads of the repository and the org specs                | done                                                                                                                                                                                          |
 | independent readiness review x4 (separate headless process, read-only tools) | FAIL, FAIL, FAIL, PASS                                                                                                                                                                        |
+| independent review of the parity amendment (iteration 5, reviewer that did not write it) | BLOCK, then APPROVE on re-review after the fixes |
 | `markdownlint-cli@0.45.0` with `.markdownlint.yaml` on the bundle            | only MD013 (line length in tables and long lines) remains; MD028 and MD032 fixed. The repository excludes `specs/**` from `make lint-md` and from Prettier, so neither gate scans this folder |
 | `prettier --check` through the repo ignore file                              | passes by exclusion (`/specs/` is ignored by design)                                                                                                                                          |
 | `npx prettier@3 --check specs/546-k8s-static-web-server` (amendment)         | see "Amendment run" below                                                                                                                                                                     |
@@ -328,7 +328,7 @@ New requirement ids: WEB-FR-38 to 54, WEB-NFR-15 to 18. New story ids: S19.10, S
 New ADRs: W-10 verify and quality target, W-11 previews, W-12 origin switch behind CloudFront, W-13
 edge protection, logs, notices and dashboards, W-14 header baseline and `www`, W-15 availability record.
 
-Items for the orchestrator that could not be settled inside this bundle:
+Items for the org plan owners that could not be settled inside this bundle:
 
 1. Client address behind CloudFront (R-19): S36.8 and S36.12 do not define how the edge learns the visitor address.
 2. CloudFront access logs for 365 days (R-24): S36.12 lists no log delivery.
@@ -347,7 +347,7 @@ Items for the orchestrator that could not be settled inside this bundle:
    (deployed-origin spec subset, client address behind CloudFront, CloudFront logs, availability
    target and stale window, `must-revalidate`, mutation scope of the quality target).
 4. Every implementation PR touches CODEOWNERS-protected paths and needs the code owner.
-5. Next step: orchestrator pushes this branch; implementation starts at S28.3-W (P0), then S19.1.
+5. Next step: the branch is pushed for review; implementation starts at S28.3-W (P0), then S19.1.
 
 ## Amendment run
 
@@ -367,8 +367,8 @@ file as written after the final formatting, except this file, which cannot hold 
 | File                                                   | Lines | sha256                                                             |
 | ------------------------------------------------------ | ----- | ------------------------------------------------------------------ |
 | `research-546-k8s-static-web-server-2026-12-06.md`     | 412   | `db7cf49ab6c5cd3a921432d11f46f09bb999c36b555540f93f9e3afd358804fb` |
-| `brief-546-k8s-static-web-server-2026-12-06.md`        | 160   | `8ce044ec79054d658f932bf0de21b18b8f5fa31a739fa3bdb13adf09f47abb7a` |
+| `brief-546-k8s-static-web-server-2026-12-06.md`        | 160   | `3866935408a749a1b7be8d3f188f45e99c68d0e55f40baeab6797331aef66d4d` |
 | `prd-546-k8s-static-web-server-2026-12-06.md`          | 286   | `d8a3052ccb65a6b6f821a95b73144e91dc3931829b06af319cad769ec154971a` |
 | `architecture-546-k8s-static-web-server-2026-12-06.md` | 437   | `025673dd3c084bedcdc6d3b064ed2783940f75db3d5709258b9a053ceefbae9d` |
-| `epics-546-k8s-static-web-server-2026-12-06.md`        | 579   | `dd9109a26925174f5f21de778371b6e36911ee6acdc24ecd53436d2c6f47bc21` |
-| `readiness-546-k8s-static-web-server-2026-12-06.md`    | 186   | `ce0637977e021ccb5c4ec4cbc885e2f0e3f1cf841c539ea1af3c025b9f5bf905` |
+| `epics-546-k8s-static-web-server-2026-12-06.md`        | 579   | `43598fb5a092b65ea0e0da122318c670c773f1a2cafac0e29efadaec3ff584d1` |
+| `readiness-546-k8s-static-web-server-2026-12-06.md`    | 186   | `62c36018a5ed8c80ca92e3dbde1705d5e8535b6a2fe0b1e422ec3b99bc188133` |
