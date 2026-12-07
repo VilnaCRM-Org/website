@@ -50,7 +50,7 @@ in E20. The repo breakdown is 35 days for the 14 stories of E19, plus S28.3-W (1
 38 in this bundle (32 + 2 + 1 for S19.5 and S19.6 = 35; 35 + 1 + 2 = 38). The two differences from the org plan are recorded for the org plan owners:
 S19.5 grows by 2 days (previews values, the origin host route, the chart wiring of the parity
 pieces and the edge-protection checks) and S19.6 by 1 (the origin outage drill, the TTFB record and the egress estimate).
-NFR coverage by task: WEB-NFR-1 S19.5 (rollout asset test, T19.5.2) and S19.6 probes; 2 S19.4 parity; 3 S19.7; 4 S19.5; 5 S19.7 (T19.7.5); 6 T19.1.6; 7 S19.7 (T19.7.3); 8 and 9 T19.7.5; 10 S19.9; 11 T19.7.5; 12 every story; 13 T19.3.8; 14 S19.9 and T19.7.3 (additive upload); 15 T19.6.6; 16 T19.13.2; 17 T19.10.5; 18 the PRD parity trace and T19.13.2.
+NFR coverage by task: WEB-NFR-1 S19.5 (rollout asset test, T19.5.2) and S19.6 probes; 2 S19.4 parity; 3 S19.7; 4 S19.5; 5 S19.7 (T19.7.5); 6 T19.1.6; 7 S19.7 (T19.7.3); 8 and 9 T19.7.5; 10 S19.9; 11 T19.7.5; 12 every story; 13 T19.3.8; 14 S19.9 and T19.7.3 (additive upload); 15 T19.6.6; 16 T19.13.2; 17 T19.10.5; 18 T19.13.4 (the PRD parity trace completed against the implementation, the owner signature follows in org S0.13, P5) and T19.13.2.
 
 ## Story S28.3-W: Web provider slice (website side of E28)
 
@@ -355,7 +355,7 @@ Tasks:
   the generator source (`/offline` probes as `/offline.html`), one request per minute (prod),
   stored under `src/test/load`; each probe also runs the content marker of T19.10.4 (WEB-FR-34, WEB-FR-41), on apex and `www`. Test-zone rehearsal record: switch and revert the test apex and
   `www` records (or, with `cloudfront.enabled`, the test-zone alias move of S36.12) with probes at zero failures (org criterion).
-- T19.6.3 Switch runbook section in `docs/deployment-runbook.md`: preconditions (the parity stories S36.7 to S36.12, S19.10 to S19.13 and S36.44 merged or signed, listed as a checklist that the code owner signs), TTL drop 24
+- T19.6.3 Switch runbook section in `docs/deployment-runbook.md`: preconditions (the parity stories S36.7 to S36.12, S19.10 to S19.13 and S36.44 merged or signed, and the log-delivery record of R-24 and WEB-FR-52, listed as a checklist that the code owner signs), TTL drop 24
   hours ahead, switch (in prod the alias move of S36.12, otherwise the DNS change; recording the switch moment, which the next build writes into the
   manifest as the end of service of the last S3 release, T19.3.5), rollback (in prod the alias goes back to the old distribution, which stays unchanged and serves the last pre-switch build; including the check that the additive `_next/static` upload record covers every release promoted since the switch, T19.7.3, and the re-enable of the old deploy action), soak; test-zone rehearsal first.
 - T19.6.4 A human approves and runs the Pulumi change (bootstrap S3.11 and S36.12). Agents do not.
@@ -370,11 +370,12 @@ Acceptance:
 - Given the website Rollout in test, when the test-zone apex and `www` records are switched and reverted before the prod switch, then k6 probes show zero failed requests.
 - Given the switch has run, when the rollback is needed, then the CloudFront routing and header functions and `deploy.yml` are still on `main` and the reverse change works (they stay until S11.3).
 - Given any of the stories S36.7 to S36.12, S19.10 to S19.13 or S36.44 is not merged or signed, when the switch is attempted, then it is blocked.
+- Given the CloudFront access logs (R-24), when the switch is attempted, then it is blocked unless the runbook checklist holds either the log-delivery decision with its retention evidence (a delivery target for the standard logs with 365 days of retention, shown by the bucket configuration or a first delivered object) or the owner's signed acceptance of the loss of the 365-day record of requests served from the CloudFront cache, once the org plan owners add it to the accepted exceptions of the org parity matrix (today limited to P-D7, ADR-33; OQ-8).
 - Given the test-zone distribution, when time to first byte is measured from three regions before and after the switch, then the numbers are recorded against a stated latency budget (T19.6.5).
 - Given the egress inputs, when the estimate is written, then the cost ledger line of S36.40 holds the website figure and names every input that could not be measured (T19.6.6).
 - Given the origin is stopped, when a cached page inside the stale window is requested through the test-zone distribution, then the cached page is served, and a new release is visible without an invalidation.
 
-Verification: asset check, k6, Pulumi preview, test-zone switch record, origin outage drill record. Traces: WEB-FR-33, 34, 41, 45, 46, WEB-NFR-15. Depends on S19.4, S19.5, S18.6, S3.11, S36.7, S36.8, S36.9, S36.10, S36.11, S36.12, S19.10, S19.11, S19.12, S19.13, S36.44.
+Verification: asset check, k6, Pulumi preview, test-zone switch record, origin outage drill record. Traces: WEB-FR-33, 34, 41, 45, 46, 52, WEB-NFR-15. Depends on S19.4, S19.5, S18.6, S3.11, S36.7, S36.8, S36.9, S36.10, S36.11, S36.12, S19.10, S19.11, S19.12, S19.13, S36.44.
 
 ## Story S19.9: Retire the AWS delivery path, re-point guardrails (added to the org plan from this bundle)
 
@@ -491,7 +492,7 @@ call to the API host still works.
 
 Tasks:
 
-- T19.12.1 Take the snapshot: `curl -sI` and `curl -s -D -` of `/`, `/en`, a missing path, one `/_next/static/` asset and `/sw.js` on the apex and on `www`, GET and HEAD; `dig` for A and AAAA of both hosts; and, by a maintainer with read-only AWS access (an agent holds none), `aws cloudfront get-distribution-config` and the response headers policy. Store them in `docs/header-snapshot-2026-12.md` with the date.
+- T19.12.1 Take the snapshot: `curl -sI` and `curl -s -D -` of `/`, `/en`, a missing path, one `/_next/static/` asset and `/sw.js` on the apex and on `www`, GET and HEAD; `dig` for A and AAAA of both hosts; and, by a maintainer with read-only AWS access (an agent holds none), `aws cloudfront get-distribution-config` and the response headers policy; also, by the same maintainer before the origin switch, the WAF web ACL JSON (`aws wafv2 get-web-acl`), the logging block of the distribution config, and the state history of the canary alarm (`aws cloudwatch describe-alarm-history`), which settle the live checks 1 to 3 of the research (section 11). Store them in `docs/header-snapshot-2026-12.md` with the date.
 - T19.12.2 Compare with `config/security-headers.json` and the Terraform policy (`modules/aws/cloudfront/headers.tf`): list every difference, including `Cache-Control` set by the policy on all responses (WEB-P-22), X-XSS-Protection, the HSTS value and the absence or presence of an AAAA record.
 - T19.12.3 Record a decision per difference in `docs/security-headers.md`; add the kept headers to `config/security-headers.json`, the generator of S19.3 and the `lint-headers` baseline (tighten-only, code owner), and the live expectations of `lint-headers-live`; add `src/test/e2e/csp-signup.spec.ts`, which fails on a CSP violation for the API host and the analytics script during the sign-up journey; decide COEP and CORP values against the cross-origin resources the page loads.
 
@@ -501,6 +502,7 @@ Acceptance:
 - Given a CSP that blocks the call to the API host, when the Playwright sign-up test runs, then it fails.
 - Given a live header dropped without a recorded reason, when the diff is reviewed, then the review fails.
 - Given the DNS answers, when read, then the presence or absence of AAAA is recorded.
+- Given the origin switch of S19.6, when it is attempted, then `docs/header-snapshot-2026-12.md` holds the dated results of the live checks 1 to 3 (headers and policy, WAF and logging setting, canary alarm state); a missing result blocks the switch.
 
 Verification: snapshot diff; Playwright run; `make lint-headers`. Traces: WEB-FR-49; org FR-91. Depends on S19.1 (org); T19.12.3 also S19.3, S19.4.
 
@@ -514,14 +516,17 @@ Tasks:
 - T19.13.1 Write the runbooks: new `docs/runbooks/release.md` (promote, hold, rollback including the re-enable of the old deploy action, the quality target list), verify failure triage, preview use, WAF false positive handling and the origin switch with its rollback; rewrite `docs/runbooks/incident-response.md` and `docs/runbooks/monitoring.md` (the alarm table that names each old alarm of `static_alarms.tf` and `anomaly_detection_alarms.tf` next to its rule, the Slack channel, the dashboards, flood and traffic-drop alerts, WEB-FR-53) and the index `docs/runbooks/README.md`.
 - T19.13.2 State the target in `docs/availability.md` (A-8: 99.5 percent a month, owner may change it), report the monthly figure from the probes with a documented query, correct the statement that there is no failover (the Terraform has an origin group with a `eu-west-1` replica), and write the website rows of the S36.44 record: RTO, RPO, the loss of the replica failover, the stale-if-error window, GHCR image retention, each beside today's value (WEB-NFR-16).
 - T19.13.3 Drill on test: follow each runbook from a clean state and record every undocumented step until none remains.
+- T19.13.4 Complete the parity trace of the PRD (WEB-P-1 to WEB-P-61, WEB-NFR-18) against the implementation: for each row name the merged story, task or test that closes it (better or parity), or mark it a residual row (an accepted exception of org P-D7: the replica-bucket failover, WEB-P-48, or the DNS failover of the one-node origin, WEB-P-46) with its verification step. Hand the residual rows, each with its verification step, to org S0.13 as input to T0.13.2. The owner signature is collected later by org T0.13.3 (P5), outside this story and this repository, and S19.13 does not wait for it.
 
 Acceptance:
 
 - Given the target, when the probes run, then the monthly figure is reported against it.
 - Given the runbook, when a drill follows it, then it ends without an undocumented step.
 - Given the monitoring runbook, when its alarm table is compared with the old alarms, then every old alarm has a rule or a recorded reason.
+- Given the parity trace (T19.13.4), when it is checked against the implementation, then none of the 61 rows is open: each is closed by a merged story, task or test, or is a residual row handed to org S0.13 with its verification step.
+- Given a residual row of the trace, when it is handed to org S0.13, then it names its accepted exception (P-D7, ADR-33) and its verification step; the owner signature is not a condition of this story (it is collected by org T0.13.3 in P5).
 
-Verification: drill record. Traces: WEB-FR-53, 54, WEB-NFR-16, 18; org FR-90, FR-91. Depends on S19.1, S36.34, S36.44.
+Verification: drill record; trace check. Traces: WEB-FR-53, 54, WEB-NFR-16, 18; org FR-90, FR-91, NFR-33. Depends on S19.1, S36.34, S36.44. Org S0.13 (P5) consumes the residual rows; S19.13 does not depend on it.
 
 ## Requirements coverage
 
@@ -551,7 +556,7 @@ Verification: drill record. Traces: WEB-FR-53, 54, WEB-NFR-16, 18; org FR-90, FR
 | WEB-FR-49                              | S19.12                                                |
 | WEB-FR-50                              | S19.5 (T19.5.8)                                       |
 | WEB-FR-51                              | S19.5 (T19.5.9)                                       |
-| WEB-FR-52                              | S19.5 (T19.5.9), S19.7 (T19.7.5)                      |
+| WEB-FR-52                              | S19.5 (T19.5.9), S19.6 (switch precondition, T19.6.3), S19.7 (T19.7.5) |
 | WEB-FR-53                              | S19.5 (T19.5.9), S19.13 (T19.13.1)                    |
 | WEB-FR-54                              | S19.13                                                |
 | WEB-FR-36                              | S20.2                                                 |

@@ -387,8 +387,11 @@ send no CORP header. S19.12 settles this by a snapshot and a decision per header
 6. Whether an AAAA record exists for apex and `www` (the distribution has IPv6 on; the Terraform
    creates no AAAA record, so IPv6 is probably unreachable today).
 
-The first three are archived in S11.3 (`get-distribution-config` and the WAF JSON) and S19.12 stores
-the snapshot of item 1 and the DNS answers of item 6 in `docs/`.
+Before the origin switch, task T19.12.1 of S19.12 captures the evidence of checks 1 to 3 and the DNS
+answers of check 6 in `docs/header-snapshot-2026-12.md`: the header snapshot and the response headers
+policy (1), the WAF web ACL JSON and the logging setting of `get-distribution-config` (2), and the
+state history of the canary alarm (3). S19.6 depends on S19.12, so the switch cannot run without
+them. S11.3 is only the later gate that destroys the frozen stack at day 14; it captures nothing.
 
 ## 12. Gaps added to the plan by the parity audit
 

@@ -26,10 +26,10 @@ amendedOn: 2026-12-07
 tools, that did not write the bundle. Its raw reports are kept with the run record; this file
 summarises them.
 
-**Final verdict: PASS** (iteration 4: 0 blocking, 0 major, 2 minor accepted). The parity amendment
-of 2026-12-07 (iteration 5, below) was checked again by its author with mechanical checks and
-passes; an independent reviewer who did not write it blocked the first version, the fixes were
-applied, and the re-review approved iteration 5.
+**Final verdict: PASS** (iteration 5: 0 blocking, 0 major, 3 minor accepted, 7 open items for the
+org plan). The parity amendment of 2026-12-07 (iteration 5, below) was checked again by its author
+with mechanical checks and passes; an independent reviewer who did not write it blocked the first
+version, the fixes were applied, and the re-review approved iteration 5.
 
 ## Iteration log
 
@@ -46,6 +46,8 @@ applied, and the re-review approved iteration 5.
 | Post-verdict   | Automated review, fifth round                             | 6 findings, all verified valid                                                                                          | All corrected; see the run summary, Review round 5          |
 | Post-verdict   | Automated review, sixth round                             | 1 finding, verified valid                                                                                               | Corrected; see the run summary, Review round 6              |
 | Post-verdict   | Automated review, seventh round                           | 5 findings in 4 comments, all verified valid                                                                            | All corrected; see the run summary, Review round 7          |
+| Post-verdict   | Automated review, eighth round                            | 2 findings, both verified valid                                                                                         | Corrected; see the run summary, Review round 8              |
+| Post-verdict   | Automated review, ninth round                             | 7 findings, all verified valid                                                                                          | All corrected; see the run summary, Review round 9          |
 | 5 (2026-12-07) | Re-run after the parity amendment, by its author | 0 blocking, 0 major, 3 minor, 7 open items for the org plan; re-run after the independent review (BLOCK) with its fixes; independent re-review approved | Section "Iteration 5" below                                 |
 
 ## Iteration 5: re-run after the parity amendment (2026-12-07)
@@ -59,8 +61,8 @@ reviewer of iterations 1 to 4. Step 04 (UX alignment) is unchanged: no UI or cop
 | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | Every WEB-FR (54) and WEB-NFR (18) has a story or a task                                                       | Pass: coverage table of the epics file lists WEB-FR-1 to 54 and WEB-NFR-1 to 18; no id is missing         |
 | Every WEB-FR and WEB-NFR names an org requirement and appears in the PRD traceability                          | Pass: FR-24, 81 to 86, 89 to 91 and NFR-33, 34 added to the table                                         |
-| Every story id used in the epics file exists in the org epics                                                  | Pass: all S-ids resolve (checked by script against the org headings)                                      |
-| Every task id referenced exists                                                                                | Pass: 83 tasks; the only external ids are org tasks T36.2.3, T36.5.1 and T36.5.3                          |
+| Every story id used in the epics file exists in the org epics, except the local additive slice S28.3-W         | Pass: all S-ids resolve against the org headings (checked by script); S28.3-W is the one id with no org story, a website-only slice of org S28.3 that the epics file marks as local |
+| Every task id referenced exists                                                                                | Pass: 84 tasks; the only external ids are org tasks T36.2.3, T36.5.1 and T36.5.3                          |
 | The 61 audited capabilities (WEB-P-1 to 61) are traced                                                         | Pass: parity trace table at the end of the PRD, grouped, every row has an org story or a repo requirement |
 | Org stories S19.1 to S19.13 are mirrored with their ids, acceptance criteria and dependencies                  | Pass, with the differences listed below                                                                   |
 | S19.6 states the origin switch, the rollback, the gate on the parity stories and the 14-day stack              | Pass                                                                                                      |
@@ -100,7 +102,7 @@ Differences from the org plan, none of which blocks the bundle:
 Open items that need an org decision (listed in the run summary):
 
 1. How the in-cluster edge learns the visitor address behind CloudFront (rate limit, GeoIP block and WAF logs act on CloudFront addresses otherwise); neither S36.8 nor S36.12 says (R-19, OQ-7).
-2. CloudFront standard access logs for 365 days: S36.12 has no log delivery, and the edge archive sees cache misses only (R-24, OQ-8).
+2. CloudFront standard access logs for 365 days: S36.12 has no log delivery, and the edge archive sees cache misses only (R-24, OQ-8). The website origin switch is blocked until the decision and its retention evidence, or the owner's signed acceptance of the loss, once the org plan owners add it to the accepted exceptions of the org parity matrix (today limited to P-D7, ADR-33; OQ-8), exist (S19.6).
 3. The origin host name the distribution sends, which S36.12 defines (WEB-FR-46a).
 4. Whether `must-revalidate` on the website's class 2 stops stale-if-error at CloudFront (OQ-10, answered by the drill T19.6.5).
 5. The availability target value and the stale-if-error window (OQ-9).

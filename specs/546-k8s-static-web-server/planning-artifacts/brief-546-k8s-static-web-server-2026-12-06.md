@@ -44,9 +44,11 @@ Four things make this more than repackaging a folder:
 
 By the end of P4 the website runs as a signed, multi-arch, digest-pinned image behind the
 platform edge, with the same observable behaviour as today (routes, 404, headers, caching),
-the same or stronger gates, every capability of today's pipeline and edge kept or improved (the
-tests of the release path run against the deployed test origin, previews exist, the edge filters
-traffic, logs and alerts have successors), and a rehearsed origin switch with the frozen Terraform
+the same or stronger gates, every capability of today's pipeline and edge kept or improved, except
+the accepted exceptions signed by the owner (the replica-bucket failover and the DNS failover of
+the one-node origin, org parity rows PM-167 and PM-114 under P-D7, ADR-33, recorded in S36.44; parity requirement WEB-NFR-18, org NFR-33). The tests of the release
+path run against the deployed test origin, previews exist, the edge filters traffic, and logs and
+alerts have successors. The goal also includes a rehearsed origin switch with the frozen Terraform
 stack and the old distribution as rollback.
 
 ## Users and what each needs
@@ -59,7 +61,7 @@ stack and the old distribution as rollback.
 | Platform maintainer               | A repository shaped like every other deployable repository (chart, values, release file, Tilt fragment, publish and promote workflows)                 |
 | Reviewer of a pull request        | A clickable preview with its URL in a comment, as the S3 sandbox gives today                                                                           |
 | SRE and on-call                   | Alerts for 5xx, latency, flood and traffic drop, Slack notices, dashboards, runbooks, an availability target, and logs that go back 365 days           |
-| Product owner                     | Evidence that nothing was lost (the parity table), the open trade-offs (single origin, no replica bucket) written down and signed                      |
+| Product owner                     | Evidence that nothing was lost (the parity table), the open trade-offs (one-node origin, no replica bucket) written down and signed                      |
 | Security reviewer                 | No weaker header, routing or supply-chain posture; no gate edited to turn green                                                                        |
 
 ## Scope
@@ -100,7 +102,7 @@ change. This pull request contains planning artifacts only.
 | Parity                    | All 61 audited capabilities (WEB-P-1 to 61) are better, at parity, covered by a merged story, or an accepted exception signed by the owner                                                                                                        | Parity table in the PRD; org matrix rows PM-5 and others                                                        |
 | Previews                  | A pull request that changes the site gets a URL in a comment (at most 3 at once, 72 hours)                                                                                                                                                        | S19.5 values and S36.20 run                                                                                     |
 | Headers                   | No live header is dropped without a recorded reason, and the sign-up call is allowed by the final CSP                                                                                                                                             | Snapshot diff and Playwright spec (S19.12)                                                                      |
-| Switch gate               | The origin switch cannot run before S36.7 to S36.12, S19.10 to S19.13 and S36.44 are merged or signed                                                                                                                                             | S19.6 acceptance                                                                                                |
+| Switch gate               | The origin switch cannot run before S36.7 to S36.12, S19.10 to S19.13 and S36.44 are merged or signed, and the CloudFront log-delivery decision is recorded (R-24)                                                                                                                                             | S19.6 acceptance                                                                                                |
 
 ## Constraints
 
@@ -157,4 +159,4 @@ change. This pull request contains planning artifacts only.
 5. Who owns the asset-check helper, bootstrap or each frontend?
 6. How does the edge learn the real client address behind CloudFront, so that the rate limit, the
    GeoIP block and the WAF logs see the visitor? Neither S36.8 nor S36.12 says (PRD OQ-7).
-7. Who keeps the CloudFront access logs for 365 days once the origin sees only cache misses (PRD OQ-8)?
+7. Who keeps the CloudFront access logs for 365 days once the origin sees only cache misses (PRD OQ-8)? The origin switch is blocked until this is decided, or until the owner signs an acceptance of the loss once the org plan owners add it to the accepted exceptions of the org parity matrix (today limited to P-D7, ADR-33; OQ-8).

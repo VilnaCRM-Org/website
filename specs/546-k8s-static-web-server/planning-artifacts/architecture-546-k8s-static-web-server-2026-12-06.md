@@ -345,11 +345,14 @@ for a fixed environment pair, which loses the one-digest property and is not pre
 - Rejected: copying the Terraform policy without a snapshot (it may not be live and its CSP may block
   the sign-up call); adding a `www` redirect silently.
 
-### ADR W-15 Availability record for a single origin (ADR-33)
+### ADR W-15 Availability record for a one-node origin (ADR-33)
 
-- Decision: the single-node origin is the owner's budget decision, pending owner signature (ADR-33). What it gives
-  up (the replica bucket and failover on 500 and 502) is written next to what it gets (stale-if-error
-  at the distribution, DNS failover, two replicas, the rollback path), with the RTO and RPO and the
+- Decision: the origin runs as two website pod replicas (prod values, T19.5.2) on the platform's
+  one k3s node. A pod loss is covered by the second replica; a node loss is not. One node is the
+  owner's budget decision P-D7 (ADR-33, accepted; adding nodes is rejected in this budget), and its
+  signature in S36.44 is the open item; this record is written for that one-node case. What it gives up (the replica
+  bucket and failover on 500 and 502) is written next to what it gets (stale-if-error at the
+  distribution, DNS failover, two replicas on one node, the rollback path), with the RTO and RPO and the
   monthly availability figure, in the record of S36.44, and `docs/availability.md` is corrected. The
   owner signs before any flag above 5 percent.
 - Consequences: no silent acceptance; a page that is not in the CloudFront cache is unavailable during an
@@ -410,7 +413,8 @@ for a fixed environment pair, which loses the one-digest property and is not pre
   rollback is the reverse change, and the old distribution stays unchanged; 14-day frozen stack,
   which the promote workflow keeps current with the additive `_next/static` upload of each
   promoted release (W-2, R-18). The switch waits for S36.7 to S36.12, S19.10 to S19.13 and
-  S36.44. Human-only.
+  S36.44, and for the log-delivery record of R-24: either a decided delivery target for the CloudFront
+  standard logs with its 365-day retention evidence, or the owner's signed acceptance of the loss for requests served from the cache, once the org plan owners add it to the accepted exceptions of the org parity matrix (today limited to P-D7, ADR-33; OQ-8). Human-only.
 
 ## 7. Risks
 
@@ -432,6 +436,6 @@ See research section 10 (R-1 to R-9). Additional design risks:
 | R-21 | Headers of the final policy differ from the live ones in a way that blocks the sign-up call or a third-party script (CSP `connect-src`, COEP `require-corp`)                                                                 | Snapshot first, row-by-row decision, a Playwright CSP spec (W-14)                                                                                                                                                                                                                                                                                                                      |
 | R-22 | Coraza rules block a legitimate website request (a script, a JSON file, a user agent of a verify suite)                                                                                                                      | The false-positive set run in detection mode for 7 days in test before blocking (S36.7), re-run after each rule update                                                                                                                                                                                                                                                                 |
 | R-23 | CloudFront serves a stale HTML page after a release, or `must-revalidate` stops it serving stale during an outage                                                                                                            | Class 2 directives and the distribution cache policy tested after a release; origin outage drill records the stale-if-error behaviour (OQ-10)                                                                                                                                                                                                                                          |
-| R-24 | Forensic gap: requests served from the CloudFront cache never reach the origin logs, so the 365-day edge archive undercounts                                                                                                 | CloudFront standard logs kept 365 days (WEB-FR-52); S36.12 lists no log delivery, raised to the org plan (OQ-8)                                                                                                                                                                                                                                                                        |
+| R-24 | Forensic gap: requests served from the CloudFront cache never reach the origin logs, so the 365-day edge archive undercounts                                                                                                 | CloudFront standard logs kept 365 days (WEB-FR-52); S36.12 lists no log delivery, raised to the org plan (OQ-8). Until it is settled the origin switch is blocked: S19.6 requires the log-delivery decision with its retention evidence, or the owner's signed acceptance of the loss, once the org plan owners add it to the accepted exceptions of the org parity matrix (today limited to P-D7, ADR-33; OQ-8), before the switch (T19.6.3)                                                                                                                                                                                                                                                                        |
 | R-25 | The k6 stress and spike profiles exceed the per-IP edge limit and get 429                                                                                                                                                    | Smoke and average profiles through the edge, stress and spike in cluster (WEB-FR-42, W-10)                                                                                                                                                                                                                                                                                             |
 | R-26 | Sandboxes are removed before the previews work, so reviewers lose the clickable URL                                                                                                                                          | T19.9.1 depends on a preview that ran end to end (S36.20)                                                                                                                                                                                                                                                                                                                              |
