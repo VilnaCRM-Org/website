@@ -43,8 +43,8 @@ Five things make this more than repackaging a folder:
    every release in shadow on the real test and prod pods and roll back by itself when a test fails
    (P2); support A/B tests with rollback (P3); give QA agents the hooks to test the real environments
    in shadow, disable an experiment, open an issue and fix it (P4); and make the website as fast as
-   possible from one routing source (P5). The org plan owns the platform pieces and is being amended
-   in parallel; the website describes its consumer side (requirements WEB-FR-56 to 67, WEB-NFR-19 to 21).
+   possible from one routing source (P5). The org plan owns the platform pieces (epic E37, approved on 2026-12-08); the website
+   describes its consumer side (requirements WEB-FR-56 to 68, WEB-NFR-19 to 21).
 
 ## Goal
 
@@ -65,7 +65,7 @@ stack and the old distribution as rollback.
 | Visitor                           | The same pages, the same 404, no downtime at the switch, no regression in Lighthouse budgets                                                                                                                        |
 | Website developer                 | One command to run the site locally on `website.localhost`; a generator instead of hand-edited edge tables; gates that still explain what they protect                                                              |
 | Release manager and product owner | Evidence before the switch (asset check, parallel host, k6 probes), a rollback that is the same change in reverse                                                                                                   |
-| Platform maintainer               | A repository shaped like every other deployable repository (chart, values, release file, Tilt fragment, publish and promote workflows)                                                                              |
+| Platform maintainer               | A repository shaped like every other deployable repository (chart, values, release file, Tilt fragment, publish workflow and the org promotion)                                                                     |
 | Reviewer of a pull request        | A clickable preview with its URL in a comment, as the S3 sandbox gives today                                                                                                                                        |
 | SRE and on-call                   | Alerts for 5xx, latency, flood and traffic drop, Slack notices, dashboards, runbooks, an availability target, and logs that go back 365 days                                                                        |
 | Product owner                     | Evidence that nothing was lost (the parity table), the open trade-offs (one-node origin, no replica bucket) written down and signed                                                                                 |
@@ -92,7 +92,7 @@ In scope (website repository only):
   shadow canary and mirroring, S19.15 experiments, kill and QA-agent hooks, S19.16 speed (one routing
   source, pre-compression, HTTP/3, TTFB, Web Vitals). These three stories are proposed to the org plan.
 
-Out of scope: the platform pieces of the owner principles (the shadow route plugin and token, `deployed-verify.yml`, `flag-kill.yml`, `qa-finding.yml`, the `qa-agents` environment, GET mirroring, Rollouts Experiments, the experiment exporter and registry: org stories under provisional ids S36.45 to S36.50, S28.6 and S28.7), the agent logic of the team-lead plugin in the plugins repository, any change to the infrastructure repositories, Route53 and the Pulumi switch
+Out of scope: the platform pieces of the owner principles (the shadow route plugin and token, `deployed-verify.yml`, `flag-kill.yml`, `qa-finding.yml`, the `qa-agents` environment, GET mirroring, the version-level A/B route (S37.14), the experiment exporter and registry: org stories S37.1 to S37.22 of the approved org epic E37), the agent logic of the team-lead plugin in the plugins repository, any change to the infrastructure repositories, Route53 and the Pulumi switch
 itself (bootstrap-infrastructure, S3.11), the CloudFront component (S36.12), the Coraza edge,
 rate limit, GeoIP and port 80 redirect (S36.7 to S36.9), the log archive and Vector sinks (S36.13,
 S36.15), the Slack receivers (S36.17), the dashboard add-on (S36.18), the preview
@@ -111,7 +111,7 @@ change. This pull request contains planning artifacts only.
 | No weaker gate            | Quality floors in `.claude/react-sdlc.yml` unchanged; no guardrail assertion removed without an equal replacement                                                                                                                                                                                                                                                               | Diff review by the code owner                                                                                   |
 | Size                      | Resident memory per replica inside the platform estimate for the site (about 0.12 GB for two replicas)                                                                                                                                                                                                                                                                          | Measured in S19.7                                                                                               |
 | Release gate              | A release reaches `deploy/prod` only after the quality target, and after Playwright e2e and visual, Lighthouse desktop and mobile, memlab, the k6 smoke and the content check pass on GitHub-hosted runners against the deployed test origin, dispatched by the Rollout analysis; each suite blocks on its own and an unreachable GitHub pauses the Rollout and never passes it | Seeded failure of each suite turns `deploy/verify` red (S19.10)                                                 |
-| Shadow canary             | In test and prod a canary replica is tested through a token-guarded header route before any user weight, then 5, 25, 50 and 100 percent with analysis; any failure aborts and the stable ReplicaSet serves                                                                                                                                                                      | k3d run with seeded failures at every step (S19.14)                                                             |
+| Shadow canary             | In test and prod a canary replica is tested through a header route on the presence of `x-vilna-shadow`, whose guard answers 403 to an invalid token, before any user weight, then 5, 25, 50 and 100 percent with analysis; any failure aborts and the stable ReplicaSet serves                                                                                                  | k3d run with seeded failures at every step (S19.14)                                                             |
 | Kill latency              | A killed experiment is back on the control at most 2 minutes after the dispatch, plus 30 seconds for an open page                                                                                                                                                                                                                                                               | Kill drill with timestamps (S19.15)                                                                             |
 | Speed                     | Pre-compressed responses, HTTP/3 at CloudFront, edge TTFB p75 at most 100 ms on a hit and 300 ms on an origin hit, real-user LCP and INP targets signed by the owner, Lighthouse budgets only raised                                                                                                                                                                            | Probe record, Web Vitals record, budget record (S19.16)                                                         |
 | Parity                    | All 61 audited capabilities (WEB-P-1 to 61) are better, at parity, covered by a merged story, or an accepted exception signed by the owner                                                                                                                                                                                                                                      | Parity table in the PRD; org matrix rows PM-5 and others                                                        |
@@ -157,12 +157,13 @@ change. This pull request contains planning artifacts only.
 > mutation tests, as the old first batch ran) and not `make ci`, because the prod-side suites of
 > `make ci` run in the `deployed-verify` run on the deployed origin.
 >
-> Assumption: the platform pieces of the owner principles arrive in the org plan under provisional story ids
-> (S36.45 to S36.50, S28.6, S28.7), and the three new website stories are adopted by it; until then they are
-> proposals of this bundle (PRD A-9).
+> Assumption: the platform pieces of the owner principles are delivered by the approved org epic E37 (S37.1 to
+> S37.22, bootstrap-infrastructure commit 708a20c); the three new website stories (S19.14 to S19.16) are not org
+> stories and stay proposals of this bundle, which the org tracks through the adoption issue of S37.22 (PRD A-9).
 >
-> Assumption: the stress and spike k6 profiles stay an in-cluster Job, the one suite that does not run on
-> GitHub, because they exceed the per-IP edge limit (ADR W-17, OQ-18).
+> Assumption: only the k6 smoke runs on GitHub; the average, stress and spike k6 profiles stay an in-cluster k6
+> Job in test only, the one suite that does not run on GitHub, because stress and spike exceed the per-IP edge
+> limit (ADR W-17, OQ-18).
 >
 > Assumption: the preview of a pull request is the website image of that pull request with test
 > runtime configuration, on a host `pr-<n>` under the test domain, behind the same edge protections.
@@ -185,4 +186,4 @@ change. This pull request contains planning artifacts only.
 7. Who keeps the CloudFront access logs for 365 days once the origin sees only cache misses (PRD OQ-8)? The origin switch is blocked until this is decided, or until the owner signs an acceptance of the loss once the org plan owners add it to the accepted exceptions of the org parity matrix (today limited to P-D7, ADR-33; OQ-8).
 8. Which maintained IP-reputation feed replaces today's managed IP reputation list at the edge (PRD OQ-12)? The org story S36.7 picks it.
 9. Does the org `service-rollback.yml` skip the canary steps (for example `promote --full` or the Rollout `rollbackWindow`) and trigger an Argo CD refresh, so that a rollback of prod completes within 10 minutes (PRD OQ-13)? If no fast path holds, WEB-P-18 stays weaker as an accepted exception for the owner.
-10. Which org story ids and workflow names carry the platform pieces of the owner principles (the shadow route plugin and token, `deployed-verify.yml`, `flag-kill.yml`, `qa-finding.yml`, the `qa-agents` environment, GET mirroring, Rollouts Experiments, the experiment exporter), and do the plugin steps and CloudFront cache rules work as assumed (PRD OQ-14 to OQ-19)?
+10. Do the plugin steps, the ext-auth guard on the plugin-created route and the CloudFront cache rules work as the approved org plan assumes (the shadow route plugin and token S37.1 and S37.5, `deployed-verify.yml` S37.3, `flag-kill.yml` S37.13, `qa-finding.yml` S37.19, the `qa-agents` environment S37.2, GET mirroring S37.9, version-level A/B S37.14; PRD OQ-14 to OQ-19)? The org ids are final since round 16.
