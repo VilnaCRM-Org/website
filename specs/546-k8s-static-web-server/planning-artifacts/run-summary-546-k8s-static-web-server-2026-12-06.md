@@ -540,6 +540,15 @@ Commands of this round:
 
 No file outside `specs/546-k8s-static-web-server/` changed.
 
+## Review round 17 (automated review, PR #547, 2 findings)
+
+| Finding                  | Summary                                                                        | Verdict                                                                         | Fix                                                                                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Brief shadow canary row  | The brief put analysis at 100 percent too                                      | Valid: WEB-FR-43 and the architecture run analysis at 5, 25 and 50 percent only | brief, Shadow canary row                                                                                                                                 |
+| Round 15 readiness table | The round-16 review row sat in Round 15, which lacked a row for its own review | Valid                                                                           | readiness: the row moved to Round 16; Round 15 gains its review row (19 findings, all fixed) and the method lines of Rounds 15 and 16 name their reviews |
+
+Counts are unchanged. Prettier 3.8.1 passes on the changed files.
+
 ## Parity amendment (2026-12-07)
 
 What changed, per file:
@@ -601,8 +610,8 @@ file as written after the final formatting, except this file, which cannot hold 
 | File                                                   | Lines | sha256                                                             |
 | ------------------------------------------------------ | ----- | ------------------------------------------------------------------ |
 | `research-546-k8s-static-web-server-2026-12-06.md`     | 468   | `b1980fdba99cc41e7e9dc8a2b4d3a11c46df2b5933a5f2867328a18776b2808f` |
-| `brief-546-k8s-static-web-server-2026-12-06.md`        | 189   | `94a151f132dcd3b40fbdd7e311a586b754b7f4b7377dc5a03b18b4694b068461` |
+| `brief-546-k8s-static-web-server-2026-12-06.md`        | 189   | `8734e0da754c2a72bc1ec67cfd73977865b248daec4b89b37935b8dae26d980b` |
 | `prd-546-k8s-static-web-server-2026-12-06.md`          | 375   | `c33b773a006b4b5307c3acedec7006329ef44cc8feccac9566b7cabcf7a86d96` |
 | `architecture-546-k8s-static-web-server-2026-12-06.md` | 567   | `b30f0e0bdb578fa1e41ab7701e9941b74be3cc2ff835ba7b59c1c88a24d84550` |
 | `epics-546-k8s-static-web-server-2026-12-06.md`        | 718   | `825d8c98a7dba294def1b2714771ae2b8ab258f4bf7bd4b6efe0d5072f1ec525` |
-| `readiness-546-k8s-static-web-server-2026-12-06.md`    | 263   | `88f2ccdfa8a7a9738d37f19c59847b951ce8e59ca8cb77e277259728d89f2fca` |
+| `readiness-546-k8s-static-web-server-2026-12-06.md`    | 264   | `b7b8d1a0bbc44775661e3da4886abf65de4253e1154639e0e04baa802d14e237` |
