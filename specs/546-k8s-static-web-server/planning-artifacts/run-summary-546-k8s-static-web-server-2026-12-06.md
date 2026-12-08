@@ -383,6 +383,10 @@ Counts after this round: unchanged, 54 WEB-FR, 18 WEB-NFR, 16 stories, 86 tasks,
 
 Counts after this round: unchanged, 54 WEB-FR, 18 WEB-NFR, 16 stories, 86 tasks, 38 engineer-days, 61 parity rows; one acceptance case added to S19.3, and no document states a count of them. The round 11 text that names the deploy time as an early fallback is history and is superseded by this round.
 
+Review of bb817bb: the automated review returned no further findings, and the other automated reviewer approved it.
+
+CI state of bb817bb: the 22 workflow runs on this commit did not run. 15 ended with a startup failure between 19:21 and 22:50 UTC on 2026-12-07, while GitHub Actions failed to start runs across the organization. 7 stayed queued, 4 of them after a re-run at about 22:46. The checks for this bundle run again on the next commit.
+
 ## Parity amendment (2026-12-07)
 
 What changed, per file:
