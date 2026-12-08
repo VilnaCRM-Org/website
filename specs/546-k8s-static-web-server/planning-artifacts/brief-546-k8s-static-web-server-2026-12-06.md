@@ -24,7 +24,7 @@ ADR-27): a DNS switch where CloudFront is off, and in VilnaCRM prod a CloudFront
 the cluster edge. On 2026-12-07 the owner added a requirement: the site on Kubernetes shall give
 the same or better capabilities than today's `website-infrastructure` (org NFR-33).
 
-Four things make this more than repackaging a folder:
+Five things make this more than repackaging a folder:
 
 1. The security-relevant request behaviour of the site (fail-closed routing, the 404 shape,
    six security headers, cache classes) exists only as two CloudFront functions and in
@@ -39,6 +39,12 @@ Four things make this more than repackaging a folder:
    caches and absorbs load at a CDN, builds a preview per pull request, keeps logs for 365 days,
    alerts to Slack and has dashboards. The first plan kept none of these for the website. They
    are now owned or integrated here (requirements WEB-FR-38 to 55).
+5. On 2026-12-08 the owner added five principles: run as much as possible on GitHub CI (P1); test
+   every release in shadow on the real test and prod pods and roll back by itself when a test fails
+   (P2); support A/B tests with rollback (P3); give QA agents the hooks to test the real environments
+   in shadow, disable an experiment, open an issue and fix it (P4); and make the website as fast as
+   possible from one routing source (P5). The org plan owns the platform pieces and is being amended
+   in parallel; the website describes its consumer side (requirements WEB-FR-56 to 67, WEB-NFR-19 to 21).
 
 ## Goal
 
@@ -47,22 +53,25 @@ platform edge, with the same observable behaviour as today (routes, 404, headers
 the same or stronger gates, every capability of today's pipeline and edge kept or improved, except
 the accepted exceptions signed by the owner (the replica-bucket failover and the DNS failover of
 the one-node origin, org parity rows PM-167 and PM-114 under P-D7, ADR-33, recorded in S36.44; and, only on the log-loss path of WEB-FR-52 and only once the org parity matrix admits it, the logging row WEB-P-28 and 39; parity requirement WEB-NFR-18, org NFR-33). The tests of the release
-path run against the deployed test origin, previews exist, the edge filters traffic, and logs and
+path run on GitHub-hosted runners against the deployed test origin, behind a shadow canary that
+rolls back by itself, previews exist, the edge filters traffic, and logs and
 alerts have successors. The goal also includes a rehearsed origin switch with the frozen Terraform
 stack and the old distribution as rollback.
 
 ## Users and what each needs
 
-| User                              | Need                                                                                                                                                   |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Visitor                           | The same pages, the same 404, no downtime at the switch, no regression in Lighthouse budgets                                                           |
-| Website developer                 | One command to run the site locally on `website.localhost`; a generator instead of hand-edited edge tables; gates that still explain what they protect |
-| Release manager and product owner | Evidence before the switch (asset check, parallel host, k6 probes), a rollback that is the same change in reverse                                      |
-| Platform maintainer               | A repository shaped like every other deployable repository (chart, values, release file, Tilt fragment, publish and promote workflows)                 |
-| Reviewer of a pull request        | A clickable preview with its URL in a comment, as the S3 sandbox gives today                                                                           |
-| SRE and on-call                   | Alerts for 5xx, latency, flood and traffic drop, Slack notices, dashboards, runbooks, an availability target, and logs that go back 365 days           |
-| Product owner                     | Evidence that nothing was lost (the parity table), the open trade-offs (one-node origin, no replica bucket) written down and signed                    |
-| Security reviewer                 | No weaker header, routing or supply-chain posture; no gate edited to turn green                                                                        |
+| User                              | Need                                                                                                                                                                                                                |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Visitor                           | The same pages, the same 404, no downtime at the switch, no regression in Lighthouse budgets                                                                                                                        |
+| Website developer                 | One command to run the site locally on `website.localhost`; a generator instead of hand-edited edge tables; gates that still explain what they protect                                                              |
+| Release manager and product owner | Evidence before the switch (asset check, parallel host, k6 probes), a rollback that is the same change in reverse                                                                                                   |
+| Platform maintainer               | A repository shaped like every other deployable repository (chart, values, release file, Tilt fragment, publish and promote workflows)                                                                              |
+| Reviewer of a pull request        | A clickable preview with its URL in a comment, as the S3 sandbox gives today                                                                                                                                        |
+| SRE and on-call                   | Alerts for 5xx, latency, flood and traffic drop, Slack notices, dashboards, runbooks, an availability target, and logs that go back 365 days                                                                        |
+| Product owner                     | Evidence that nothing was lost (the parity table), the open trade-offs (one-node origin, no replica bucket) written down and signed                                                                                 |
+| Security reviewer                 | No weaker header, routing or supply-chain posture; no gate edited to turn green                                                                                                                                     |
+| QA agents (the team-lead plugin)  | Hooks, not logic: a shadow route with a token, a synthetic marker, the list of experiments with their variants, a read-only content check, a kill dispatch and an issue workflow; the website is read-only for them |
+| Visitor and product owner (speed) | A site that is as fast as possible: pre-compressed responses, HTTP/3, TTFB and real-user Web Vitals targets, budgets that only rise                                                                                 |
 
 ## Scope
 
@@ -73,14 +82,17 @@ In scope (website repository only):
   OpenFeature web seam and ladder, S19.9 retirement of the AWS delivery path and re-pointing of the
   guardrails) and the four parity stories: S19.10 deployed-origin suite, S19.11 publish quality
   target, S19.12 live header snapshot and baseline, S19.13 runbooks and availability objective.
-- The website side of E36: the website declares and runs its verify Jobs, probes, previews and
+- The website side of E36: the website declares its deployed verification (a GitHub run that the Rollout analysis dispatches), probes, previews and
   alerts, and tests that the edge protections, CloudFront switch, log archive, Slack, dashboards and
   cost line work for its hosts (S36.1, S36.2, S36.4 to S36.6, S36.7 to S36.12, S36.15, S36.17 to S36.20,
   S36.40, S36.44).
 - E28 slice: the web-provider proof (S28.3-W) and the production use (S19.8a, S19.8b).
 - E20 slice: the consumer verification step (S20.2).
+- Round 15, the website's consumer side of the owner principles: the rewrite of S19.10 for GitHub, S19.14
+  shadow canary and mirroring, S19.15 experiments, kill and QA-agent hooks, S19.16 speed (one routing
+  source, pre-compression, HTTP/3, TTFB, Web Vitals). These three stories are proposed to the org plan.
 
-Out of scope: any change to the infrastructure repositories, Route53 and the Pulumi switch
+Out of scope: the platform pieces of the owner principles (the shadow route plugin and token, `deployed-verify.yml`, `flag-kill.yml`, `qa-finding.yml`, the `qa-agents` environment, GET mirroring, Rollouts Experiments, the experiment exporter and registry: org stories under provisional ids S36.45 to S36.50, S28.6 and S28.7), the agent logic of the team-lead plugin in the plugins repository, any change to the infrastructure repositories, Route53 and the Pulumi switch
 itself (bootstrap-infrastructure, S3.11), the CloudFront component (S36.12), the Coraza edge,
 rate limit, GeoIP and port 80 redirect (S36.7 to S36.9), the log archive and Vector sinks (S36.13,
 S36.15), the Slack receivers (S36.17), the dashboard add-on (S36.18), the preview
@@ -90,20 +102,23 @@ change. This pull request contains planning artifacts only.
 
 ## Success measures
 
-| Measure                   | Target                                                                                                                                                                                                                                                               | How observed                                                                                                    |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Behavioural parity        | Every case of the CloudFront edge tests has a named counterpart: a generator test, a live-server test, or a documented not-applicable reason (for example the fail-open catch)                                                                                       | Parity table in S19.4 reviewed by a maintainer                                                                  |
-| One digest                | The same digest serves test and prod with different runtime configuration                                                                                                                                                                                            | Image test with two configurations; CI check that `out/` carries no environment value                           |
-| Headers on every response | Six headers on 200, 304 and 404, GET and HEAD                                                                                                                                                                                                                        | `make lint-headers-live` against the running image (`make lint-headers` stays the CloudFront check until S19.9) |
-| Switch quality            | Zero failed k6 probe requests during the switch; every hashed asset of the CloudFront `index.html` returns 200 from the cluster                                                                                                                                      | Asset check output; probe record                                                                                |
-| No weaker gate            | Quality floors in `.claude/react-sdlc.yml` unchanged; no guardrail assertion removed without an equal replacement                                                                                                                                                    | Diff review by the code owner                                                                                   |
-| Size                      | Resident memory per replica inside the platform estimate for the site (about 0.12 GB for two replicas)                                                                                                                                                               | Measured in S19.7                                                                                               |
-| Release gate              | A release reaches `deploy/prod` only after the quality target, and after Playwright e2e and visual, Lighthouse desktop and mobile, memlab, the k6 smoke and the content check pass against the deployed test origin; each suite blocks on its own                    | Seeded failure of each suite turns `deploy/verify` red (S19.10)                                                 |
-| Parity                    | All 61 audited capabilities (WEB-P-1 to 61) are better, at parity, covered by a merged story, or an accepted exception signed by the owner                                                                                                                           | Parity table in the PRD; org matrix rows PM-5 and others                                                        |
-| Previews                  | A pull request that changes the site gets a URL in a comment (kept 7 days from the last push, as today, with a cap measured from the last 90 days and a queue as the overflow; org ADR-28 says 72 hours and a cap of 3 shared, readiness open item 11)               | S19.5 values and S36.20 run                                                                                     |
-| Emergency rollback        | A maintainer restores the previous digest on 100 percent of the pods within one Argo sync plus the rollout, at most 10 minutes, through the org's `service-rollback.yml` and without the verify suite, as today's origin swap restores the previous build in minutes | Timed drill record on the prod Application before the switch (T19.13.5)                                         |
-| Headers                   | No live header is dropped without a recorded reason, and the sign-up call is allowed by the final CSP                                                                                                                                                                | Snapshot diff and Playwright spec (S19.12)                                                                      |
-| Switch gate               | The origin switch cannot run before S36.7 to S36.12, S19.10 to S19.13 and S36.44 are merged or signed, and the CloudFront log-delivery decision is recorded (R-24)                                                                                                   | S19.6 acceptance                                                                                                |
+| Measure                   | Target                                                                                                                                                                                                                                                                                                                                                                          | How observed                                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Behavioural parity        | Every case of the CloudFront edge tests has a named counterpart: a generator test, a live-server test, or a documented not-applicable reason (for example the fail-open catch)                                                                                                                                                                                                  | Parity table in S19.4 reviewed by a maintainer                                                                  |
+| One digest                | The same digest serves test and prod with different runtime configuration                                                                                                                                                                                                                                                                                                       | Image test with two configurations; CI check that `out/` carries no environment value                           |
+| Headers on every response | Six headers on 200, 304 and 404, GET and HEAD                                                                                                                                                                                                                                                                                                                                   | `make lint-headers-live` against the running image (`make lint-headers` stays the CloudFront check until S19.9) |
+| Switch quality            | Zero failed k6 probe requests during the switch; every hashed asset of the CloudFront `index.html` returns 200 from the cluster                                                                                                                                                                                                                                                 | Asset check output; probe record                                                                                |
+| No weaker gate            | Quality floors in `.claude/react-sdlc.yml` unchanged; no guardrail assertion removed without an equal replacement                                                                                                                                                                                                                                                               | Diff review by the code owner                                                                                   |
+| Size                      | Resident memory per replica inside the platform estimate for the site (about 0.12 GB for two replicas)                                                                                                                                                                                                                                                                          | Measured in S19.7                                                                                               |
+| Release gate              | A release reaches `deploy/prod` only after the quality target, and after Playwright e2e and visual, Lighthouse desktop and mobile, memlab, the k6 smoke and the content check pass on GitHub-hosted runners against the deployed test origin, dispatched by the Rollout analysis; each suite blocks on its own and an unreachable GitHub pauses the Rollout and never passes it | Seeded failure of each suite turns `deploy/verify` red (S19.10)                                                 |
+| Shadow canary             | In test and prod a canary replica is tested through a token-guarded header route before any user weight, then 5, 25, 50 and 100 percent with analysis; any failure aborts and the stable ReplicaSet serves                                                                                                                                                                      | k3d run with seeded failures at every step (S19.14)                                                             |
+| Kill latency              | A killed experiment is back on the control at most 2 minutes after the dispatch, plus 30 seconds for an open page                                                                                                                                                                                                                                                               | Kill drill with timestamps (S19.15)                                                                             |
+| Speed                     | Pre-compressed responses, HTTP/3 at CloudFront, edge TTFB p75 at most 100 ms on a hit and 300 ms on an origin hit, real-user LCP and INP targets signed by the owner, Lighthouse budgets only raised                                                                                                                                                                            | Probe record, Web Vitals record, budget record (S19.16)                                                         |
+| Parity                    | All 61 audited capabilities (WEB-P-1 to 61) are better, at parity, covered by a merged story, or an accepted exception signed by the owner                                                                                                                                                                                                                                      | Parity table in the PRD; org matrix rows PM-5 and others                                                        |
+| Previews                  | A pull request that changes the site gets a URL in a comment (kept 7 days from the last push, as today, with a cap measured from the last 90 days and a queue as the overflow; org ADR-28 says 72 hours and a cap of 3 shared, readiness open item 11)                                                                                                                          | S19.5 values and S36.20 run                                                                                     |
+| Emergency rollback        | A maintainer restores the previous digest on 100 percent of the pods within one Argo sync plus the rollout, at most 10 minutes, through the org's `service-rollback.yml` and without the verify suite, as today's origin swap restores the previous build in minutes                                                                                                            | Timed drill record on the prod Application before the switch (T19.13.5)                                         |
+| Headers                   | No live header is dropped without a recorded reason, and the sign-up call is allowed by the final CSP                                                                                                                                                                                                                                                                           | Snapshot diff and Playwright spec (S19.12)                                                                      |
+| Switch gate               | The origin switch cannot run before S36.7 to S36.12, S19.10 to S19.13 and S36.44 are merged or signed, and the CloudFront log-delivery decision is recorded (R-24)                                                                                                                                                                                                              | S19.6 acceptance                                                                                                |
 
 ## Constraints
 
@@ -140,7 +155,14 @@ change. This pull request contains planning artifacts only.
 >
 > Assumption: the website's quality target for publish is a new `make ci-quality` (lint, unit and
 > mutation tests, as the old first batch ran) and not `make ci`, because the prod-side suites of
-> `make ci` run in the verify Jobs on the deployed origin.
+> `make ci` run in the `deployed-verify` run on the deployed origin.
+>
+> Assumption: the platform pieces of the owner principles arrive in the org plan under provisional story ids
+> (S36.45 to S36.50, S28.6, S28.7), and the three new website stories are adopted by it; until then they are
+> proposals of this bundle (PRD A-9).
+>
+> Assumption: the stress and spike k6 profiles stay an in-cluster Job, the one suite that does not run on
+> GitHub, because they exceed the per-IP edge limit (ADR W-17, OQ-18).
 >
 > Assumption: the preview of a pull request is the website image of that pull request with test
 > runtime configuration, on a host `pr-<n>` under the test domain, behind the same edge protections.
@@ -163,3 +185,4 @@ change. This pull request contains planning artifacts only.
 7. Who keeps the CloudFront access logs for 365 days once the origin sees only cache misses (PRD OQ-8)? The origin switch is blocked until this is decided, or until the owner signs an acceptance of the loss once the org plan owners add it to the accepted exceptions of the org parity matrix (today limited to P-D7, ADR-33; OQ-8).
 8. Which maintained IP-reputation feed replaces today's managed IP reputation list at the edge (PRD OQ-12)? The org story S36.7 picks it.
 9. Does the org `service-rollback.yml` skip the canary steps (for example `promote --full` or the Rollout `rollbackWindow`) and trigger an Argo CD refresh, so that a rollback of prod completes within 10 minutes (PRD OQ-13)? If no fast path holds, WEB-P-18 stays weaker as an accepted exception for the owner.
+10. Which org story ids and workflow names carry the platform pieces of the owner principles (the shadow route plugin and token, `deployed-verify.yml`, `flag-kill.yml`, `qa-finding.yml`, the `qa-agents` environment, GET mirroring, Rollouts Experiments, the experiment exporter), and do the plugin steps and CloudFront cache rules work as assumed (PRD OQ-14 to OQ-19)?
