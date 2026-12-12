@@ -445,6 +445,24 @@ for a fixed environment pair, which loses the one-digest property and is not pre
 - Consequences: a rule alerts when the one-hour TTFB p75 exceeds a target; the real-user series feed the website dashboard; the earlier statement that HTTP/3 stays off is withdrawn.
 - Rejected: leaving HTTP/3 off to match today; measuring TTFB from inside the cluster (it would miss the edge).
 
+### ADR W-23 The website is the first service on the cluster (website first, P2)
+
+- Decision: the product owner decided on 2026-12-12 that the website is the first service on the
+  k3s cluster, on test and on prod (org decision WF-1, ADR-51, milestone M-WEB). S19.1, S19.3,
+  S19.5, S19.6 and S19.7 move from P4 to P2. S19.1 has no dependency on crm S18.1; crm reuses the
+  seam. S19.6 is the first serve: one previewed change promotes the website route over the
+  holding-page route, with no old origin, no alias move, no parallel host and no frozen stack.
+  S19.7 publishes linux/amd64 only (Contabo is x86; the arm64 matrix follows M-WEB).
+- Consequences: the hardening stories keep their ids and follow the first serve: S19.4, S19.8a,
+  S19.8b, S19.10 to S19.13, S20.2 and the org stories S36.7, S36.8, S36.10 to S36.12 and S36.44. The Cloudflare
+  Free protections of S36.9 are part of M-WEB and are the mitigation while the site is public
+  before its hardening (org risk R71). The pilots (org E16 and E17) stay in P2 and reuse the chart
+  and the promotion path that the website has proven (org risk R72). The text of ADR W-2, W-5 and
+  W-12 that names an S3 seed, a frozen stack or a CloudFront alias move records the earlier design
+  and is void in the greenfield build.
+- Rejected: keeping the website in P4 behind the pilots, and serving the website only after all
+  hardening stories.
+
 ## 4. Mapping of CloudFront behaviour to server configuration
 
 | CloudFront today                                                                   | Target                                                                                                                                                                                                                                                                                                                                                                             | Check                                             |
@@ -528,9 +546,9 @@ missing. A "retired" row names its reason.
   action, and where CloudFront is off it replaces the CloudFront alias with the edge records; the
   rollback is the reverse change, and the old distribution stays unchanged; 14-day frozen stack,
   which the website's publish workflow keeps current with the additive `_next/static` upload of each
-  published release (W-2, R-18). The switch waits for S36.7 to S36.12, S19.10 to S19.13 and
-  S36.44, and for the log-delivery record of R-24: either a decided delivery target for the CloudFront
-  standard logs with its 365-day retention evidence, or the owner's signed acceptance of the loss for requests served from the cache, once the org plan owners add it to the accepted exceptions of the org parity matrix (today limited to P-D7, ADR-33; OQ-8). Human-only.
+  published release (W-2, R-18). Since the website-first change (ADR W-23) the first serve does
+  not wait for S36.7, S36.8, S36.10 to S36.12, S19.10 to S19.13 and
+  S36.44; the R-24 log record is a checklist item of T19.6.3 (no CloudFront logs exist). Human-only.
 
 ## 7. Risks
 

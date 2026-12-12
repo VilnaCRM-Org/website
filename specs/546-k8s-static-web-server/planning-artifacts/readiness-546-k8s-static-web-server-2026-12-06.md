@@ -262,3 +262,34 @@ Scope: the renumbering of the provisional org ids to the final ones of epic E37 
 | Stale text                                             | A grep for the provisional ids and the old dispatch token wording finds only the history of earlier rounds in the run summary; "Experiment step" appears only in statements that no such step is used                                                                                                                                                                                                                                                                                                                                                                 |
 | Estimate                                               | Unchanged in days: the three new tasks and the added work sit inside S19.7, S19.10, S19.14 and S19.15 (T19.7.10 and T19.7.11 are about half a day each inside the 3 days of S19.7); E19 44 days, bundle 47                                                                                                                                                                                                                                                                                                                                                            |
 | Independent review of the first round-16 commit        | BLOCK; the findings are fixed in the amended commit and listed in the run summary, Round 16: the compare-and-swap moved to `release-pr.yml` (open item 20), the scoped upload role (T19.7.11), the CloudFront and guard-response rules (open item 21), the shadow and synthetic precedence (open item 22), id corrections, skill-triage rows; non-blocking points applied: separate hostnames for the precedence, `ErrorCachingMinTTL` with the branded 404, the `frozen-upload` environment and `s3:if-none-match`, the synthetic hostname deliverable, the estimate |
+
+## Round 17: website first (2026-12-12)
+
+Scope: the product owner decided that the website is the first service on the new k3s cluster,
+on test and on prod (org decision WF-1, ADR-51, milestone M-WEB). This is a self-check by the
+author of the amendment, not an independent review, and the verdict above is unchanged: PASS.
+
+Checks:
+
+- Phase and dependency lines match the org: S19.1, S19.3, S19.5, S19.6 and S19.7 are P2; S19.1 has
+  no dependency; S19.6 depends on M-WEB.
+- WEB-FR and WEB-NFR traces: no trace removed; WEB-FR-33 and WEB-FR-45 are rewritten for a first
+  serve; ids are unchanged.
+- Hardening stories follow the first serve: S19.4, S19.8a, S19.8b, S19.10 to S19.13 and S20.2
+  keep their ids and are marked as such.
+
+Findings:
+
+1. Risk: the website is public before its hardening (org R71). Mitigation: the Cloudflare Free
+   protections of S36.9 are in M-WEB and are checked by T19.6.3 before the first serve. Severity:
+   major, mitigated; the owner accepts the window.
+2. Risk: the website proves the chart and the promotion path before the pilots (org R72). The
+   pilots stay in P2 and cover the API and stateful paths. Severity: minor, accepted.
+3. S19.14 to S19.16 exist only in this bundle (they are not in the org epics); they follow the
+   first serve and have no org id. Severity: minor, accepted.
+4. T19.3.9 (S3 release inventory), T19.7.11 (frozen-bucket upload job) and the frozen-stack steps
+   of S19.9 have no old origin to serve in the greenfield build and are void. Severity: minor,
+   recorded in the epics file; the text of the earlier rounds stays as history.
+5. The bundle is not yet written for the greenfield build in its CloudFront and S3 text (ADR W-2,
+   W-5, W-12, section 4 and the parity rows). Severity: minor, follow-up for the bundle owners; it
+   does not change the first serve, which S19.6 now describes without an old origin.
