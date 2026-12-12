@@ -101,7 +101,7 @@ test and prod.
 Tasks:
 
 - T19.1.1 Inventory every `NEXT_PUBLIC_*` consumer in `src` and `pages` and classify build or
-  runtime (research section 7). Output: a table in `docs/` (new `docs/runtime-config.md`). Also record which in-repo make target the S3 build (CodeBuild, owned by website-infrastructure) calls.
+  runtime (research section 7). Output: a table in `docs/` (new `docs/runtime-config.md`). The record of the make target that the S3 build calls is void in the greenfield build (ADR W-23).
 - T19.1.2 Add `src/config/runtime/` (source reader, schema, types) modelled on the crm
   `app-config-source` and `app-config-schema` split: dependency-free reader on the paint
   path, schema-validated accessor elsewhere. Place it where dependency-cruiser's allowed
@@ -117,20 +117,22 @@ Tasks:
   (re-grep first; the list is from a read of `main`).
 - T19.1.5 Init step: `scripts/render-runtime-config.mjs` copies the served root into the
   emptyDir and rewrites the block in each document; validates with the same schema; exits
-  non-zero naming the variable. It also has a build mode (void in the greenfield build, ADR W-23: no S3 build exists, so the mode and its CodeBuild hook are optional and not a first-serve requirement) that rewrites the block in `out/`
-  with the production values from `.env.production`, which keeps them (and only for this mode) until S19.9 removes the mode; it runs after `lint-runtime-config` has checked the plain `out/`. The CodeBuild project lives in website-infrastructure, so T19.1.1 names the in-repo make target that CodeBuild calls and the build mode is hooked into that target; if it cannot be, a buildspec change in website-infrastructure is an explicit dependency of S19.1. The CodePipeline build that
-  publishes to S3 runs this mode, so the live site keeps its
-  GraphQL endpoint, Sentry and analytics values until the first serve; the mode is removed in
-  S19.9 with the CloudFront path. Values are serialised HTML-safe (escape `<`, `>`, `&`, U+2028, U+2029) and a Jest test renders a hostile value such as `</script>` and asserts the block stays one intact data block and parses back to the original value. The step also regenerates the `.br` and `.gz` siblings of every document it rewrites (T19.16.2) and its cost is part of the measurement. Decide the image variant (shell or separate init image),
+  non-zero naming the variable. The S3 build mode is void in the greenfield build (ADR W-23: no S3 build, no CodePipeline and
+  no CodeBuild hook exist, so none of it is a first-serve requirement). The earlier design, kept
+  for a later CloudFront origin switch only: a build mode rewrites the block in `out/` with the
+  production values from `.env.production` after `lint-runtime-config` has checked the plain
+  `out/`, is hooked into the in-repo make target that the website-infrastructure CodeBuild calls
+  (or a buildspec change there), and is removed in S19.9 with the CloudFront path. Values are serialised HTML-safe (escape `<`, `>`, `&`, U+2028, U+2029) and a Jest test renders a hostile value such as `</script>` and asserts the block stays one intact data block and parses back to the original value. The step also regenerates the `.br` and `.gz` siblings of every document it rewrites (T19.16.2) and its cost is part of the measurement. Decide the image variant (shell or separate init image),
   measure copy time and size (including the growth of the retained asset sets, T19.3.5), size the startup probe from it.
-- T19.1.6 `make lint-runtime-config` (the flags endpoint and the optional legacy GraphQL endpoint are exempt until T19.8.6 lands in S19.8b): scans `out/` before the build mode runs, for values that must be runtime (a seeded
+- T19.1.6 `make lint-runtime-config` (the flags endpoint and the optional legacy GraphQL endpoint are exempt until T19.8.6 lands in S19.8b): scans the plain `out/`, for values that must be runtime (a seeded
   environment value) and for the CD header variables. It needs a build, so it runs from
   `validate-build-artifact.sh` after `build-out`, not in the hermetic `make lint`; Bats case
   that seeds a value and expects red. The WEB-NFR-6 grep gate (no AWS reference in image or chart) is added in T19.7.5 where the image and chart exist.
 - T19.1.7 Playwright: one build, two runtime configurations, same journey; asserts the GraphQL
-  endpoint the form posts to differs. A Jest or Bats case runs the build mode over a fixture
+  endpoint the form posts to differs. Void in the greenfield build (ADR W-23, no S3 build): a
+  Jest or Bats case that runs the build mode over a fixture
   `out/` and asserts that every value of the runtime schema of S19.1 (the GraphQL endpoint, Sentry DSN and sample rate, analytics id, trace targets) is in
-  every document (the S3 artifact is not left on neutral defaults). The flags endpoint and, under A1-false, the legacy GraphQL endpoint join the schema, the build mode and this assertion in S19.8b (T19.8.6).
+  every document (the S3 artifact is not left on neutral defaults). The flags endpoint and, under A1-false, the legacy GraphQL endpoint join the schema (and, after a later CloudFront switch, the build mode and this assertion) in S19.8b (T19.8.6).
 
 Acceptance:
 
@@ -376,7 +378,7 @@ build-time variables, and S19.8b (T19.8.6) moves both endpoints into the runtime
 lands, which is now before the first serve. The org plan owners are asked to add S19.8a as a
 dependency of S14.12.
 
-- T19.8.6 Move the flags endpoint and the optional legacy GraphQL endpoint from their build-time variables to the runtime block: add both to the schema, the init step and the build mode of S19.1, drop the exemption of T19.1.6, and extend the fixture assertion of T19.1.7 to them; Playwright with two configurations.
+- T19.8.6 Move the flags endpoint and the optional legacy GraphQL endpoint from their build-time variables to the runtime block: add both to the schema, the init step (and the build mode of S19.1 and the fixture assertion of T19.1.7 only for a later CloudFront switch; both are void in the greenfield build), drop the exemption of T19.1.6; Playwright with two configurations.
 
 Acceptance (S19.8b):
 

@@ -567,7 +567,8 @@ The work was done by a planning worker and nothing was pushed by it.
 - A review of the amendment found places where older cutover text still read as a first-serve
   requirement; they are now marked void or moved after M-WEB: T19.3.9, T19.3.5 (S3 seed), T19.7.11
   and the frozen-stack steps of S19.9; T19.6.5 (the outage drill uses the tunnel path, the
-  CloudFront drill is hardening); the delivery contract, W-2, W-5, W-12, R-18 and R-24 of the
+  CloudFront drill is hardening); the S3 build mode in T19.1.1, T19.1.5, T19.1.6, T19.1.7 and T19.8.6;
+  the delivery contract, W-2, W-4, W-5, W-12, R-17, R-18 and R-24 of the
   architecture; WEB-FR-18, 26, 33, 35, 46, 47, 48, 49, 52, WEB-NFR-1, WEB-NFR-14 and A-2 of the PRD;
   and the brief constraints.
 
