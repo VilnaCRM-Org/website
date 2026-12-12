@@ -3,7 +3,7 @@ FROM public.ecr.aws/docker/library/node:24.18.0-alpine3.23@sha256:595398b0081eac
 RUN apk add --no-cache \
     ca-certificates=20261020-r0 \
     chromium=149.0.7827.53-r0 \
-    dbus=1.16.2-r1 \
+    dbus=1.16.6-r0 \
     freetype=2.14.3-r0 \
     harfbuzz=12.2.0-r0 \
     libx11=1.8.12-r1 \
