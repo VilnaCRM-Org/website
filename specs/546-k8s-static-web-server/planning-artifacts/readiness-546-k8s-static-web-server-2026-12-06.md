@@ -121,7 +121,7 @@ Open items that need an org decision (listed in the run summary):
 1. How the in-cluster edge learns the visitor address behind CloudFront (rate limit, GeoIP block and WAF logs act on CloudFront addresses otherwise); neither S36.8 nor S36.12 says (R-19, OQ-7).
 2. CloudFront standard access logs for 365 days: S36.12 has no log delivery, and the edge archive sees cache misses only (R-24, OQ-8). The website origin switch is blocked until the decision and its retention evidence, or the owner's signed acceptance of the loss, once the org plan owners add it to the accepted exceptions of the org parity matrix (today limited to P-D7, ADR-33; OQ-8), exist (S19.6).
 3. The origin host name the distribution sends, which S36.12 defines (WEB-FR-46a).
-4. Whether `must-revalidate` on the website's class 2 stops stale-if-error at CloudFront (OQ-10, answered by the drill T19.6.5).
+4. Whether `must-revalidate` on the website's class 2 stops stale-if-error at CloudFront (OQ-10, answered by the CloudFront drill of T19.16.3 after the first serve).
 5. The availability target value and the stale-if-error window (OQ-9).
 6. S36.20 mentions a demo-login seam that the website does not need; the website only needs the generator, the cap and the comment.
 7. The size variance of S19.5 and S19.6.
@@ -289,7 +289,9 @@ Findings:
    first serve and have no org id. Severity: minor, accepted.
 4. T19.3.9 (S3 release inventory), T19.7.11 (frozen-bucket upload job) and the frozen-stack steps
    of S19.9 have no old origin to serve in the greenfield build and are void. Severity: minor,
-   recorded in the epics file; the text of the earlier rounds stays as history.
-5. The bundle is not yet written for the greenfield build in its CloudFront and S3 text (ADR W-2,
-   W-5, W-12, section 4 and the parity rows). Severity: minor, follow-up for the bundle owners; it
-   does not change the first serve, which S19.6 now describes without an old origin.
+   marked void in each place of the epics file (task text, acceptance, traces and NFR coverage);
+   the text of the earlier rounds stays as history.
+5. The CloudFront and S3 text of ADR W-2, W-5 and W-12, the delivery contract, R-18 and R-24 is
+   marked superseded by ADR W-23 and applies only to a later CloudFront origin switch; the PRD
+   rows WEB-FR-26, 33, 46, 49, 52 and WEB-NFR-14 are scoped the same way. Severity: minor; the
+   parity rows of section 4 stay as history and do not change the first serve.

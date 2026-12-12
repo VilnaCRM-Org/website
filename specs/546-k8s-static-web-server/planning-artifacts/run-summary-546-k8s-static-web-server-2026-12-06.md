@@ -13,7 +13,7 @@ the parity matrix rows WEB-P-1 to 61 and the parity decisions P-D1 to P-D10. Ame
 2026-12-08 for the gaps of a parity audit against website-infrastructure (round 14), and the same day for the
 owner principles on GitHub-first verification, a shadow canary, A/B tests, QA-agent hooks and speed (round 15), and
 once more the same day for the alignment with the approved org plan, epic E37 (round 16). Amended on
-2026-12-12 so that the website is the first service on the new cluster (round 17).
+2026-12-12 so that the website is the first service on the new cluster (the website-first amendment).
 **Mode:** forward planning, no production code changed. Plugin: react-frontend-sdlc, profile
 `.claude/react-sdlc.yml` (validated by reading; no quality value changed).
 
@@ -550,7 +550,7 @@ No file outside `specs/546-k8s-static-web-server/` changed.
 
 Counts are unchanged. Prettier 3.8.1 passes on the changed files.
 
-## Round 17 (website first, 2026-12-12)
+## Website-first amendment (2026-12-12)
 
 The product owner decided that the website is the first service on the k3s cluster, on test and on
 prod (org decision WF-1, ADR-51, milestone M-WEB; org tracking issue bootstrap-infrastructure#777).
@@ -564,6 +564,12 @@ The work was done by a planning worker and nothing was pushed by it.
 - ADR W-23 is new (23 ADRs). Estimates are unchanged in days (E19 44, bundle 47).
 - The CloudFront and S3 text of earlier rounds stays as history where it names an old origin and
   is void in the greenfield build (readiness, round 17, finding 5).
+- A review of the amendment found places where older cutover text still read as a first-serve
+  requirement; they are now marked void or moved after M-WEB: T19.3.9, T19.3.5 (S3 seed), T19.7.11
+  and the frozen-stack steps of S19.9; T19.6.5 (the outage drill uses the tunnel path, the
+  CloudFront drill is hardening); the delivery contract, W-2, W-5, W-12, R-18 and R-24 of the
+  architecture; WEB-FR-18, 26, 33, 35, 46, 47, 48, 49, 52, WEB-NFR-1, WEB-NFR-14 and A-2 of the PRD;
+  and the brief constraints.
 
 ## Parity amendment (2026-12-07)
 
