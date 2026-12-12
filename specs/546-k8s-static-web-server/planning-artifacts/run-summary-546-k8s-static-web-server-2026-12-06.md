@@ -12,7 +12,8 @@ status: Final
 the parity matrix rows WEB-P-1 to 61 and the parity decisions P-D1 to P-D10. Amended again on
 2026-12-08 for the gaps of a parity audit against website-infrastructure (round 14), and the same day for the
 owner principles on GitHub-first verification, a shadow canary, A/B tests, QA-agent hooks and speed (round 15), and
-once more the same day for the alignment with the approved org plan, epic E37 (round 16).
+once more the same day for the alignment with the approved org plan, epic E37 (round 16). Amended on
+2026-12-12 so that the website is the first service on the new cluster (round 17).
 **Mode:** forward planning, no production code changed. Plugin: react-frontend-sdlc, profile
 `.claude/react-sdlc.yml` (validated by reading; no quality value changed).
 
@@ -84,7 +85,7 @@ Bounded loop: 4 of `MAX_ITERATIONS=5` used by the first plan; the parity amendme
 | Repo non-functional requirements | 21 (WEB-NFR-1 to 21; 15 to 21 are new)                                                      |
 | Stories                          | 19 (S19.1 to S19.16 with S19.8a and S19.8b, S20.2, S28.3-W); E19 has 17 of them             |
 | Tasks                            | 114 (59 before the amendment, 55 new)                                                       |
-| ADRs                             | 22 (W-1 to W-22; W-10 to W-22 are new)                                                      |
+| ADRs                             | 23 (W-1 to W-23; W-10 to W-23 are new)                                                      |
 | Design risks                     | R-1 to R-36 (R-19 to R-36 are new)                                                          |
 | Open questions                   | OQ-1 to OQ-19 (OQ-3 answered; OQ-6 to OQ-19 new)                                            |
 | Repo estimate                    | 47 days in this bundle: 44 for E19 (org: 32), S28.3-W 1, S20.2 2                            |
@@ -549,6 +550,21 @@ No file outside `specs/546-k8s-static-web-server/` changed.
 
 Counts are unchanged. Prettier 3.8.1 passes on the changed files.
 
+## Round 17 (website first, 2026-12-12)
+
+The product owner decided that the website is the first service on the k3s cluster, on test and on
+prod (org decision WF-1, ADR-51, milestone M-WEB; org tracking issue bootstrap-infrastructure#777).
+The work was done by a planning worker and nothing was pushed by it.
+
+- Phases: S19.1, S19.3, S19.5, S19.6 and S19.7 move from P4 to P2; the hardening stories keep their
+  ids and follow the first serve (S19.4, S19.8a, S19.8b, S19.10 to S19.13, S20.2).
+- S19.1 loses S18.1; S19.5 gains S7.8; S19.7 depends on S6.1 and S6.3 and not on S24.2.
+- S19.6 is rewritten as the first serve on prod with no old origin, depending on the sinks of
+  M-WEB and kept human-only; WEB-FR-33 and WEB-FR-45 are rewritten for it.
+- ADR W-23 is new (23 ADRs). Estimates are unchanged in days (E19 44, bundle 47).
+- The CloudFront and S3 text of earlier rounds stays as history where it names an old origin and
+  is void in the greenfield build (readiness, round 17, finding 5).
+
 ## Parity amendment (2026-12-07)
 
 What changed, per file:
@@ -610,8 +626,8 @@ file as written after the final formatting, except this file, which cannot hold 
 | File                                                   | Lines | sha256                                                             |
 | ------------------------------------------------------ | ----- | ------------------------------------------------------------------ |
 | `research-546-k8s-static-web-server-2026-12-06.md`     | 468   | `b1980fdba99cc41e7e9dc8a2b4d3a11c46df2b5933a5f2867328a18776b2808f` |
-| `brief-546-k8s-static-web-server-2026-12-06.md`        | 189   | `8734e0da754c2a72bc1ec67cfd73977865b248daec4b89b37935b8dae26d980b` |
-| `prd-546-k8s-static-web-server-2026-12-06.md`          | 375   | `c33b773a006b4b5307c3acedec7006329ef44cc8feccac9566b7cabcf7a86d96` |
-| `architecture-546-k8s-static-web-server-2026-12-06.md` | 567   | `b30f0e0bdb578fa1e41ab7701e9941b74be3cc2ff835ba7b59c1c88a24d84550` |
-| `epics-546-k8s-static-web-server-2026-12-06.md`        | 718   | `825d8c98a7dba294def1b2714771ae2b8ab258f4bf7bd4b6efe0d5072f1ec525` |
-| `readiness-546-k8s-static-web-server-2026-12-06.md`    | 264   | `b7b8d1a0bbc44775661e3da4886abf65de4253e1154639e0e04baa802d14e237` |
+| `brief-546-k8s-static-web-server-2026-12-06.md`        | 195   | `196b824d535ca5656f02b53b9ccd18d631d852433d61e6681641b1506f58edb9` |
+| `prd-546-k8s-static-web-server-2026-12-06.md`          | 385   | `9c57be11f5155f5fee9ef58256339554af16594afa8d8eab2a9f778d1634a338` |
+| `architecture-546-k8s-static-web-server-2026-12-06.md` | 585   | `9760652ce72c60d55edd51cb37cf2a0507a00e3d99b055353fd04609a25cd181` |
+| `epics-546-k8s-static-web-server-2026-12-06.md`        | 798   | `071a24c10d7307e02a8f2d68083c25a5477d497c64f1ac290e9a6766d9f23ffc` |
+| `readiness-546-k8s-static-web-server-2026-12-06.md`    | 295   | `254665268183134f038c404203393b9f4295af0a405de0df3ca151c149a57a0b` |

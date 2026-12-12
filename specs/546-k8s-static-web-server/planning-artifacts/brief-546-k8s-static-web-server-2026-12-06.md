@@ -14,6 +14,12 @@ status: Final
 
 Predecessor: [research](./research-546-k8s-static-web-server-2026-12-06.md).
 
+**Amended on 2026-12-12 (website first).** The product owner decided that the website is the first
+service on the new k3s cluster, on test and on prod (org decision WF-1, ADR-51, milestone M-WEB).
+The live site is served for the first time by the cluster, with no old origin, no alias move and no
+parallel host; S19.1, S19.3, S19.5, S19.6 and S19.7 are in P2, and the hardening stories follow the
+first serve. The origin switch wording below records the earlier design.
+
 ## Problem
 
 The marketing site is served from S3 and CloudFront and delivered by a CodePipeline that lives
@@ -118,7 +124,7 @@ change. This pull request contains planning artifacts only.
 | Previews                  | A pull request that changes the site gets a URL in a comment (kept 7 days from the last push, as today, with a cap measured from the last 90 days and a queue as the overflow; org ADR-28 says 72 hours and a cap of 3 shared, readiness open item 11)                                                                                                                          | S19.5 values and S36.20 run                                                                                     |
 | Emergency rollback        | A maintainer restores the previous digest on 100 percent of the pods within one Argo sync plus the rollout, at most 10 minutes, through the org's `service-rollback.yml` and without the verify suite, as today's origin swap restores the previous build in minutes                                                                                                            | Timed drill record on the prod Application before the switch (T19.13.5)                                         |
 | Headers                   | No live header is dropped without a recorded reason, and the sign-up call is allowed by the final CSP                                                                                                                                                                                                                                                                           | Snapshot diff and Playwright spec (S19.12)                                                                      |
-| Switch gate               | The origin switch cannot run before S36.7 to S36.12, S19.10 to S19.13 and S36.44 are merged or signed, and the CloudFront log-delivery decision is recorded (R-24)                                                                                                                                                                                                              | S19.6 acceptance                                                                                                |
+| Switch gate               | The first serve (S19.6) needs only the stories of M-WEB (website first, 2026-12-12); S36.7, S36.8, S36.10 to S36.12, S19.10 to S19.13 and S36.44 follow it, and the log record is a runbook checklist item (R-24)                                                                                                                                                               | S19.6 acceptance                                                                                                |
 
 ## Constraints
 
@@ -131,8 +137,8 @@ change. This pull request contains planning artifacts only.
 - Docker Hub bases are forbidden by `lint-docker-policy`; every base is digest-pinned.
 - The old pipeline keeps feeding S3 until the origin switch, and the CloudFront function files
   stay on `main` until the frozen stack is destroyed.
-- The origin switch is blocked until the edge protection, CloudFront, header, suite and
-  availability stories of the parity amendment are merged or signed.
+- The first serve is not blocked by the edge protection, header, suite and availability stories
+  of the parity amendment (website first, 2026-12-12); they follow it, and S36.9 is in M-WEB.
 - No AWS WAF resource is used (ADR-27); no capability is dropped without the owner's signed
   record (P-D7).
 - Backend exposure is a caller-side flag evaluated by this site, defaulting to off.
