@@ -14,6 +14,12 @@ status: Final
 
 Predecessor: [research](./research-546-k8s-static-web-server-2026-12-06.md).
 
+**Amended on 2026-12-12 (website first).** The product owner decided that the website is the first
+service on the new k3s cluster, on test and on prod (org decision WF-1, ADR-51, milestone M-WEB).
+The live site is served for the first time by the cluster, with no old origin, no alias move and no
+parallel host; S19.1, S19.3, S19.5, S19.6 and S19.7 are in P2, and the hardening stories follow the
+first serve. The origin switch wording below records the earlier design.
+
 ## Problem
 
 The marketing site is served from S3 and CloudFront and delivered by a CodePipeline that lives
@@ -55,8 +61,8 @@ the accepted exceptions signed by the owner (the replica-bucket failover and the
 the one-node origin, org parity rows PM-167 and PM-114 under P-D7, ADR-33, recorded in S36.44; and, only on the log-loss path of WEB-FR-52 and only once the org parity matrix admits it, the logging row WEB-P-28 and 39; parity requirement WEB-NFR-18, org NFR-33). The tests of the release
 path run on GitHub-hosted runners against the deployed test origin, behind a shadow canary that
 rolls back by itself, previews exist, the edge filters traffic, and logs and
-alerts have successors. The goal also includes a rehearsed origin switch with the frozen Terraform
-stack and the old distribution as rollback.
+alerts have successors. The goal also includes, after the first serve (M-WEB), a rehearsed CloudFront origin
+switch with the frozen Terraform stack and the old distribution as rollback; the first serve has neither.
 
 ## Users and what each needs
 
@@ -64,7 +70,7 @@ stack and the old distribution as rollback.
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Visitor                           | The same pages, the same 404, no downtime at the switch, no regression in Lighthouse budgets                                                                                                                        |
 | Website developer                 | One command to run the site locally on `website.localhost`; a generator instead of hand-edited edge tables; gates that still explain what they protect                                                              |
-| Release manager and product owner | Evidence before the switch (asset check, parallel host, k6 probes), a rollback that is the same change in reverse                                                                                                   |
+| Release manager and product owner | Evidence before the first serve (asset check, k6 probes; a parallel host only for a later origin switch), a rollback that is the same change in reverse                                                                                                   |
 | Platform maintainer               | A repository shaped like every other deployable repository (chart, values, release file, Tilt fragment, publish workflow and the org promotion)                                                                     |
 | Reviewer of a pull request        | A clickable preview with its URL in a comment, as the S3 sandbox gives today                                                                                                                                        |
 | SRE and on-call                   | Alerts for 5xx, latency, flood and traffic drop, Slack notices, dashboards, runbooks, an availability target, and logs that go back 365 days                                                                        |
@@ -118,7 +124,7 @@ change. This pull request contains planning artifacts only.
 | Previews                  | A pull request that changes the site gets a URL in a comment (kept 7 days from the last push, as today, with a cap measured from the last 90 days and a queue as the overflow; org ADR-28 says 72 hours and a cap of 3 shared, readiness open item 11)                                                                                                                          | S19.5 values and S36.20 run                                                                                     |
 | Emergency rollback        | A maintainer restores the previous digest on 100 percent of the pods within one Argo sync plus the rollout, at most 10 minutes, through the org's `service-rollback.yml` and without the verify suite, as today's origin swap restores the previous build in minutes                                                                                                            | Timed drill record on the prod Application before the switch (T19.13.5)                                         |
 | Headers                   | No live header is dropped without a recorded reason, and the sign-up call is allowed by the final CSP                                                                                                                                                                                                                                                                           | Snapshot diff and Playwright spec (S19.12)                                                                      |
-| Switch gate               | The origin switch cannot run before S36.7 to S36.12, S19.10 to S19.13 and S36.44 are merged or signed, and the CloudFront log-delivery decision is recorded (R-24)                                                                                                                                                                                                              | S19.6 acceptance                                                                                                |
+| Switch gate               | The first serve (S19.6) needs only the stories of M-WEB (website first, 2026-12-12); S36.7, S36.8, S36.10 to S36.12, S19.10 to S19.13 and S36.44 follow it, and the log record is a runbook checklist item (R-24)                                                                                                                                                               | S19.6 acceptance                                                                                                |
 
 ## Constraints
 
@@ -129,10 +135,11 @@ change. This pull request contains planning artifacts only.
 - Gates run through make targets; none is made green by an ignore, a disable or a lowered
   threshold.
 - Docker Hub bases are forbidden by `lint-docker-policy`; every base is digest-pinned.
-- The old pipeline keeps feeding S3 until the origin switch, and the CloudFront function files
-  stay on `main` until the frozen stack is destroyed.
-- The origin switch is blocked until the edge protection, CloudFront, header, suite and
-  availability stories of the parity amendment are merged or signed.
+- Only where a later CloudFront origin switch happens (after M-WEB): the old pipeline keeps
+  feeding S3 until that switch, and the CloudFront function files stay on `main` until the
+  frozen stack is destroyed. The greenfield first serve has no old pipeline to keep.
+- The first serve is not blocked by the edge protection, header, suite and availability stories
+  of the parity amendment (website first, 2026-12-12); they follow it, and S36.9 is in M-WEB.
 - No AWS WAF resource is used (ADR-27); no capability is dropped without the owner's signed
   record (P-D7).
 - Backend exposure is a caller-side flag evaluated by this site, defaulting to off.
@@ -175,7 +182,7 @@ change. This pull request contains planning artifacts only.
 
 1. Answered: S19.7 to S19.9 are in org epic E19 (added from this bundle), and S19.10 to S19.13 were
    added by the parity amendment; E19 is 14 stories and 32 days.
-2. Name of the parallel host for the website (the crm uses `app-k8s`); proposed `web-k8s`.
+2. Name of the parallel host for the website (the crm uses `app-k8s`); proposed `web-k8s`; needed only after M-WEB, because the first serve has no parallel host.
 3. Answered by the parity audit: `www` is a CNAME to the apex, both are aliases of the CloudFront
    distribution, and there is no redirect today. The plan serves both and adds no redirect
    (WEB-FR-50); a redirect would be a separate owner decision.
