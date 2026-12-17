@@ -22,13 +22,17 @@ site.
   consumed by the sign-up form's privacy-policy link and the footer.
 - `NEXT_PUBLIC_VILNACRM_USE_POLICY_URL` — Build-time (`src/config/env.ts`); consumed
   by the sign-up form's terms-of-use link and the footer.
-- `NEXT_PUBLIC_PROD_HOST` — Build-time, infra-only; read by `docker-compose*.yml`
-  service naming, never by `src/` or `pages/`.
+- `NEXT_PUBLIC_PROD_HOST` — Build-time, infra-only; used by `docker-compose.test.yml`'s
+  `playwright` service to build `NEXT_PUBLIC_API_BASE_URL`
+  (`http://${NEXT_PUBLIC_PROD_HOST}:${NEXT_PUBLIC_PROD_PORT}`), the test runner's own API
+  base URL — never read by `src/` or `pages/`.
 - `NEXT_PUBLIC_PROD_PORT` — Build-time, infra-only; read by `Makefile` and
   `docker-compose*.yml`, never by `src/` or `pages/`.
 - `NEXT_PUBLIC_MOCKOON_CONTAINER_API_URL` / `NEXT_PUBLIC_MOCKOON_LOCAL_API_URL` —
   Build-time, infra-only; Mockoon wiring in `docker-compose*.yml`, never read by
   `src/` or `pages/`.
+- `NEXT_PUBLIC_MOCKOON_PORT` — Build-time, infra-only; read by
+  `scripts/ci/batch_pw_load.sh`, never by `src/` or `pages/`.
 - `NEXT_PUBLIC_PROD_HOST_API_URL` — Build-time, infra-only; read by
   `lighthouserc.*.js` collect URLs.
 - `NEXT_PUBLIC_API_BASE_URL` — Build-time, infra-only; read by
@@ -106,8 +110,15 @@ reader on the paint path, one schema-validated layer used off that path.
 In a production export, `pages/_document.tsx` always embeds `NEUTRAL_RUNTIME_CONFIG` via
 `serializeRuntimeConfig` in a single `<script type="application/json" id="runtime-config">`
 element — the container-start init step is what rewrites it there, and this repository's
-production image `Dockerfile` does not yet run that init step (that wiring is S19.3/S7.8's
-job, not this story's). In `next dev` (`NODE_ENV==='development'`) there is no init step at
+production image `Dockerfile` does not yet run that init step: its `production` stage's
+`CMD` serves `out/` with `serve` directly, so **every document currently shipped from that
+image still carries the neutral `.invalid` placeholder, not a rendered endpoint**, and
+nothing in `.github/workflows/deploy.yml` or the CodePipeline it triggers runs the init
+step either. Wiring it in is S19.3/S7.8's job, not this story's, and that story also has to
+package `scripts/render-runtime-config.mjs` together with its `zod` dependency (bundle it,
+or ship `node_modules` into the runtime image) — the `production` stage installs no
+`node_modules` at all today, so the unmodified script cannot run there yet. In `next dev`
+(`NODE_ENV==='development'`) there is no init step at
 all and never will be, so without a dev-only path sign-up stays broken on every local
 checkout: `Document` instead calls `resolveDocumentRuntimeConfig(getNodeEnv(), getRuntimeEnv())`
 (`src/config/runtime/document-runtime-config.ts`), which builds a candidate from `RUNTIME_*`
@@ -183,16 +194,19 @@ render-runtime-config` (or the script directly) against the orchestrator-provide
 runs, for two kinds of leak:
 
 - The literal legacy origin `api.vilnacrm.com`, unconditionally.
-- The literal value of any of the six migrated `NEXT_PUBLIC_*` variables
-  (`NEXT_PUBLIC_GRAPHQL_API_URL`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_DEVELOPMENT_API_URL`,
-  `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`,
-  `NEXT_PUBLIC_GA_MEASUREMENT_ID`), if still set in the build environment — the regression
-  this catches is application code reintroducing a `process.env.NEXT_PUBLIC_*` read for one
-  of them, which would make webpack inline it again. A value is only checked when it is
-  shaped like a URL/host (a scheme such as `https://`, or dot-separated host labels) or is
-  at least 8 characters: a short scalar such as a sample rate (`"0.1"`) or a locale code
-  (`"en"`/`"uk"`) is near-guaranteed to appear somewhere in a production bundle by sheer
-  coincidence, so flagging it as a leak would be a false positive, not a finding.
+- The current build environment's **value** of any of the six migrated `NEXT_PUBLIC_*`
+  variables (`NEXT_PUBLIC_GRAPHQL_API_URL`, `NEXT_PUBLIC_API_URL`,
+  `NEXT_PUBLIC_DEVELOPMENT_API_URL`, `NEXT_PUBLIC_SENTRY_DSN`,
+  `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`, `NEXT_PUBLIC_GA_MEASUREMENT_ID`) — skipped
+  entirely when one of the six is unset, which is the normal case now that nothing sets
+  them. It therefore detects a value actually left in the bundle, not, by itself, an
+  application-code regression that reintroduces a `process.env.NEXT_PUBLIC_*` read for one
+  of them: a build that never sets the variable gives the scan nothing to search for, even
+  if that read were reintroduced. A value is only checked when it is shaped like a
+  URL/host (a scheme such as `https://`, or dot-separated host labels) or is at least 8
+  characters: a short scalar such as a sample rate (`"0.1"`) or a locale code (`"en"`/`"uk"`)
+  is near-guaranteed to appear somewhere in a production bundle by sheer coincidence, so
+  flagging it as a leak would be a false positive, not a finding.
 
 The flags endpoint and the optional legacy GraphQL endpoint that story S19.8b
 (T19.8.6) adds to the runtime schema are **exempt from this check for now** — they are not

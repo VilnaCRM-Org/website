@@ -164,6 +164,16 @@ describe('render-runtime-config script', () => {
       expect(fs.existsSync(path.join(targetDir, 'nested', 'page.html'))).toBe(true);
     });
 
+    it('creates the target directory and any missing parents when none of them exist yet (boundary, #550 pass 6 item 2)', () => {
+      const targetParent = makeTargetDir();
+      const targetDir = path.join(targetParent, 'nested', 'deep');
+
+      copyBuildOutput(sourceDir, targetDir);
+
+      expect(fs.existsSync(path.join(targetDir, 'index.html'))).toBe(true);
+      expect(fs.existsSync(path.join(targetDir, 'nested', 'page.html'))).toBe(true);
+    });
+
     it('exits non-zero naming a missing source directory (negative)', () => {
       const mockExit = jest.spyOn(process, 'exit').mockImplementation(() => {
         throw new Error('process.exit was called');
@@ -177,6 +187,7 @@ describe('render-runtime-config script', () => {
       expect(stderr.mock.calls.some(call => String(call[0]).includes('Source directory'))).toBe(
         true
       );
+      expect(mockExit).toHaveBeenCalledWith(1);
 
       mockExit.mockRestore();
       stderr.mockRestore();
@@ -277,6 +288,43 @@ describe('render-runtime-config script', () => {
         /inside/
       );
     });
+
+    it('rejects a literal "..rendered" child of the source dir as inside it, not as a traversal escape (negative, #550 pass 6 item 2)', () => {
+      const dotRenderedChild = path.join(sourceDir, '..rendered');
+      fs.mkdirSync(dotRenderedChild);
+
+      expect(() => assertSafeTargetDir(sourceDir, dotRenderedChild)).toThrow(/inside/);
+    });
+
+    it('rejects a symlink aliasing the target dir to the source dir, before anything is deleted (negative, #550 pass 6 item 2)', () => {
+      const symlinkAlias = path.join(
+        os.tmpdir(),
+        `runtime-config-alias-${process.pid}-${Date.now()}`
+      );
+      fs.symlinkSync(sourceDir, symlinkAlias, 'dir');
+
+      try {
+        expect(() => assertSafeTargetDir(sourceDir, symlinkAlias)).toThrow(/equal/);
+        expect(fs.existsSync(path.join(sourceDir, 'index.html'))).toBe(true);
+      } finally {
+        fs.rmSync(symlinkAlias, { force: true });
+      }
+    });
+
+    it('rejects a symlink aliasing the target dir into the source dir, before anything is deleted (negative, #550 pass 6 item 2)', () => {
+      const symlinkAlias = path.join(
+        os.tmpdir(),
+        `runtime-config-alias-${process.pid}-${Date.now()}`
+      );
+      fs.symlinkSync(path.join(sourceDir, 'nested'), symlinkAlias, 'dir');
+
+      try {
+        expect(() => assertSafeTargetDir(sourceDir, symlinkAlias)).toThrow(/inside/);
+        expect(fs.existsSync(path.join(sourceDir, 'nested', 'page.html'))).toBe(true);
+      } finally {
+        fs.rmSync(symlinkAlias, { force: true });
+      }
+    });
   });
 
   describe('assertNoProductionLoopback (#550 pass 4 item B)', () => {
@@ -307,6 +355,40 @@ describe('render-runtime-config script', () => {
       ).toThrow(/graphqlApiUrl/);
     });
 
+    it.each([
+      ['127.1', 'http://127.1:4000/graphql'],
+      ['2130706433 (decimal IPv4)', 'http://2130706433:4000/graphql'],
+      ['0x7f.1 (hex+decimal IPv4)', 'http://0x7f.1:4000/graphql'],
+    ])(
+      'rejects a loopback graphqlApiUrl spelled as %s, naming the key, in production (negative)',
+      (_label, graphqlApiUrl) => {
+        expect(() =>
+          assertNoProductionLoopback(
+            { ...NEUTRAL_CONFIG, graphqlApiUrl },
+            { RUNTIME_ENVIRONMENT: 'production' }
+          )
+        ).toThrow(/graphqlApiUrl/);
+      }
+    );
+
+    it('rejects a loopback *.localhost graphqlApiUrl, naming the key, in production (negative)', () => {
+      expect(() =>
+        assertNoProductionLoopback(
+          { ...NEUTRAL_CONFIG, graphqlApiUrl: 'http://api.localhost:4000/graphql' },
+          { RUNTIME_ENVIRONMENT: 'production' }
+        )
+      ).toThrow(/graphqlApiUrl/);
+    });
+
+    it('rejects a loopback localhost graphqlApiUrl, naming the key, in production (negative)', () => {
+      expect(() =>
+        assertNoProductionLoopback(
+          { ...NEUTRAL_CONFIG, graphqlApiUrl: 'http://localhost:4000/graphql' },
+          { RUNTIME_ENVIRONMENT: 'production' }
+        )
+      ).toThrow(/graphqlApiUrl/);
+    });
+
     it('rejects a loopback [::1] tracePropagationTargets entry, naming the key, in production (negative)', () => {
       expect(() =>
         assertNoProductionLoopback(
@@ -332,13 +414,23 @@ describe('render-runtime-config script', () => {
         )
       ).not.toThrow();
     });
+
+    it('does not throw on a graphqlApiUrl that WHATWG URL parsing rejects outright (boundary)', () => {
+      expect(() =>
+        assertNoProductionLoopback(
+          { ...NEUTRAL_CONFIG, graphqlApiUrl: 'not a valid url' },
+          { RUNTIME_ENVIRONMENT: 'production' }
+        )
+      ).not.toThrow();
+    });
   });
 
   describe('run (end-to-end over a fixture out/)', () => {
     let stderr: jest.SpyInstance;
+    let exitSpy: jest.SpyInstance;
 
     beforeEach(() => {
-      jest.spyOn(process, 'exit').mockImplementation(() => {
+      exitSpy = jest.spyOn(process, 'exit').mockImplementation(() => {
         throw new Error('process.exit was called');
       });
       stderr = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
@@ -381,6 +473,7 @@ describe('render-runtime-config script', () => {
 
       expect(() => run({ sourceDir, targetDir, env: {} })).toThrow('process.exit was called');
       expect(stderr.mock.calls.some(call => String(call[0]).includes('graphqlApiUrl'))).toBe(true);
+      expect(exitSpy).toHaveBeenCalledWith(1);
     });
 
     it('exits non-zero naming the missing RUNTIME_CONFIG_TARGET_DIR (boundary)', () => {
@@ -394,6 +487,7 @@ describe('render-runtime-config script', () => {
       expect(
         stderr.mock.calls.some(call => String(call[0]).includes('RUNTIME_CONFIG_TARGET_DIR'))
       ).toBe(true);
+      expect(exitSpy).toHaveBeenCalledWith(1);
     });
 
     it('exits non-zero naming the unsafe target dir, before emptying it (negative, #550 pass 4 item C)', () => {
@@ -406,6 +500,47 @@ describe('render-runtime-config script', () => {
       ).toThrow('process.exit was called');
       expect(stderr.mock.calls.some(call => String(call[0]).includes('inside'))).toBe(true);
       expect(fs.existsSync(path.join(sourceDir, 'nested', 'page.html'))).toBe(true);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it('exits non-zero naming a symlink-aliased target dir, before anything is deleted (negative, #550 pass 6 item 2)', () => {
+      const symlinkAlias = path.join(
+        os.tmpdir(),
+        `runtime-config-alias-${process.pid}-${Date.now()}`
+      );
+      fs.symlinkSync(sourceDir, symlinkAlias, 'dir');
+
+      try {
+        expect(() =>
+          run({
+            sourceDir,
+            targetDir: symlinkAlias,
+            env: { RUNTIME_GRAPHQL_API_URL: 'https://api.example.com/graphql' },
+          })
+        ).toThrow('process.exit was called');
+        expect(stderr.mock.calls.some(call => String(call[0]).includes('equal'))).toBe(true);
+        expect(fs.existsSync(path.join(sourceDir, 'index.html'))).toBe(true);
+        expect(fs.existsSync(path.join(sourceDir, 'nested', 'page.html'))).toBe(true);
+        expect(exitSpy).toHaveBeenCalledWith(1);
+      } finally {
+        fs.rmSync(symlinkAlias, { force: true });
+      }
+    });
+
+    it('empties an existing target mountpoint without removing the directory entry itself (positive, #550 pass 6 item 3)', () => {
+      const targetDir = makeTargetDir();
+      fs.writeFileSync(path.join(targetDir, 'stale.html'), 'stale');
+      const mountInode = fs.statSync(targetDir).ino;
+
+      run({
+        sourceDir,
+        targetDir,
+        env: { RUNTIME_GRAPHQL_API_URL: 'https://api.example.com/graphql' },
+      });
+
+      expect(fs.statSync(targetDir).ino).toBe(mountInode);
+      expect(fs.existsSync(path.join(targetDir, 'stale.html'))).toBe(false);
+      expect(fs.existsSync(path.join(targetDir, 'index.html'))).toBe(true);
     });
 
     it('exits non-zero naming a loopback graphqlApiUrl when RUNTIME_ENVIRONMENT=production (negative, #550 pass 4 item B)', () => {
@@ -422,6 +557,7 @@ describe('render-runtime-config script', () => {
         })
       ).toThrow('process.exit was called');
       expect(stderr.mock.calls.some(call => String(call[0]).includes('graphqlApiUrl'))).toBe(true);
+      expect(exitSpy).toHaveBeenCalledWith(1);
     });
 
     it('renders a loopback graphqlApiUrl when RUNTIME_ENVIRONMENT is unset, e.g. the CI e2e harness (positive, #550 pass 4 item B)', () => {

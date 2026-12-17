@@ -1,6 +1,7 @@
 # ADR 0017: Runtime-config seam for the GraphQL endpoint, Sentry and analytics
 
-- **Status:** Accepted
+- **Status:** Accepted (operational once S19.3/S7.8 wires the init step into a Dockerfile
+  or deploy path that actually runs it — see "What this costs" below)
 - **Date:** 2026-12-17
 - **Deciders:** repository maintainer (issue #550, S19.1)
 - **Related:** issue #550; org issue `VilnaCRM-Org/bootstrap-infrastructure#580`; epic #546
@@ -38,9 +39,13 @@ id="runtime-config">` data block carrying neutral, non-production placeholder va
 - `src/config/runtime/source.ts` is the dependency-free reader the browser bundle calls
   (`pages/_app.tsx`, `src/features/landing/api/graphql/apollo.ts`): it reads the data
   block back out of the DOM, with no schema-validation library on that path.
-- `make lint-runtime-config` scans a built `out/` for the six migrated `NEXT_PUBLIC_*`
-  names and the legacy `api.vilnacrm.com` origin, so a regression that reintroduces a
-  build-time read is caught before the image ships.
+- `make lint-runtime-config` scans a built `out/` for the legacy `api.vilnacrm.com` origin
+  unconditionally, and for the current build environment's VALUE of each of the six
+  migrated `NEXT_PUBLIC_*` names — skipping any of the six that is unset, which is the
+  normal case now that nothing sets them. It therefore detects a value actually left in
+  the bundle, not a reintroduced `process.env.NEXT_PUBLIC_*` read by itself: a build that
+  never sets one of those six variables gives the scan nothing to search for, even if
+  application code were to read it again.
 
 `src/config/env.ts` keeps only the values that have no per-environment reason to differ:
 locale and the contact/policy links.
@@ -68,13 +73,25 @@ locale and the contact/policy links.
 
 - The Apollo client and Sentry initialization now depend on `document` existing, which it
   does not during the Node prerender pass at build time; both fall back to the neutral
-  config at that point. This is safe only because the app is fully client-rendered
-  (`ssr: false` on the header/landing), so nothing calls the GraphQL endpoint during
-  prerender — a server-rendered path added later would need to re-examine this.
+  config at that point. Pages ARE prerendered — this is an ordinary Next.js static export,
+  not a server skipped entirely — but it stays safe because the current GraphQL consumers
+  (the sign-up form calls `apollo.ts` from a user-driven submit handler, never from render;
+  the header/landing sections that surround it are separately `ssr: false` dynamic imports)
+  make no network request during that prerender pass regardless of the config's value. A
+  consumer added later that calls the GraphQL endpoint during prerender itself would need
+  to re-examine this.
 - Two more scripts outside `make lint`'s documented aggregate (`lint-runtime-config`,
   `render-runtime-config`); folding the lint gate into that aggregate is left to a
   follow-up change that also updates `CLAUDE.md`'s documented composition in the same
   commit.
+- The init step is not operational anywhere yet. This repository's `production` Dockerfile
+  stage serves `out/` with `serve` only — it has no `node_modules`, so
+  `scripts/render-runtime-config.mjs` cannot run there unmodified — and neither
+  `.github/workflows/deploy.yml` nor the CodePipeline it triggers calls it either. Every
+  document shipped from either path still carries the neutral `.invalid` placeholder.
+  S19.3/S7.8 must wire an init/entry step into one of those paths AND package the script
+  with its `zod` dependency (bundle it, or ship `node_modules` into the runtime image) —
+  this ADR's "one image serves every environment" benefit is therefore not yet realized.
 - `src/config/env.ts`'s https-or-loopback transport check (#378) now has two copies in
   spirit — one on the remaining build-time locale/contact fields (none of which need it)
   and one in `src/config/runtime/schema.ts` for `graphqlApiUrl`/`tracePropagationTargets`.

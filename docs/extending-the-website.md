@@ -45,11 +45,21 @@ The GraphQL endpoint, Sentry DSN/sample-rate, analytics id and Sentry trace-prop
 targets are **not** build-time `NEXT_PUBLIC_*` variables — since S19.1
 ([`docs/runtime-config.md`](runtime-config.md)) they are read from a single inline data
 block that `scripts/render-runtime-config.mjs` rewrites from `RUNTIME_*` when a container
-starts, so the same built image serves every environment. Add a new field to this contract
+starts, so the same built image serves every environment — operationally, once S19.3/S7.8
+wires an init step into a path that actually runs that script; today it does not run in
+this repository's `production` Dockerfile stage or deploy path, so every document they
+ship carries the neutral placeholder regardless of what `RUNTIME_*` would resolve to. Add
+a new field to this contract
 by extending `RuntimeConfig` in `src/config/runtime/types.ts`, its neutral placeholder in
-`src/config/runtime/defaults.ts`, and its validation in `src/config/runtime/schema.ts` —
+`src/config/runtime/defaults.ts`, its validation in `src/config/runtime/schema.ts`, its
+`RUNTIME_*`-to-candidate mapping in `src/config/runtime/from-env.ts` (skipping this step
+leaves the new field permanently unreadable — nothing else maps the environment variable
+to it), and the browser's own structural shape check in `src/config/runtime/source.ts`
+(skipping this step makes the dependency-free paint-path reader treat every otherwise-valid
+config carrying the new field as malformed, falling back to the neutral placeholder) —
 never by reaching for `process.env.NEXT_PUBLIC_*` in application code, which
-`make lint-runtime-config` treats as a regression.
+`make lint-runtime-config` treats as a regression only when the corresponding build
+environment variable is actually set to a checkable value (see `docs/runtime-config.md`).
 
 - **The credential endpoints must be encrypted or loopback.** `RUNTIME_GRAPHQL_API_URL`
   carries the sign-up password and every entry of `RUNTIME_TRACE_PROPAGATION_TARGETS` is a

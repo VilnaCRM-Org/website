@@ -55,7 +55,11 @@ const createUserPayload = {
 type ApolloModule = typeof import('../../features/landing/api/graphql/apollo');
 
 let client: ApolloModule['default'];
-let SIGNUP_OPERATION: TypedDocumentNode<SignUpInput>;
+// Both type arguments, not just TData: an explicit TVariables is what makes
+// `client.mutate({ variables: { input: signUpInput } })` below compile-time
+// checked against the real mutation contract, rather than against the
+// permissive default TVariables a one-argument TypedDocumentNode falls back to.
+let SIGNUP_OPERATION: TypedDocumentNode<SignUpInput, { input: typeof signUpInput }>;
 
 beforeAll(async () => {
   const [apolloModule, userServiceModule] = await Promise.all([
@@ -63,7 +67,10 @@ beforeAll(async () => {
     import('../../features/landing/api/service/userService'),
   ]);
   client = apolloModule.default;
-  SIGNUP_OPERATION = userServiceModule.default as unknown as TypedDocumentNode<SignUpInput>;
+  SIGNUP_OPERATION = userServiceModule.default as unknown as TypedDocumentNode<
+    SignUpInput,
+    { input: typeof signUpInput }
+  >;
 });
 
 const realFetch: typeof fetch = globalThis.fetch;

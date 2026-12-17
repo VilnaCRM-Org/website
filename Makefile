@@ -790,15 +790,36 @@ lint-prod-guardrails: ## Enforce the production-safety invariants (privileged-wo
 # that is a deliberate, separately-reviewed follow-up, not an oversight.
 OUT_DIR ?= out
 
+# The six leak-check vars are injected with `env` INSIDE the executor, exactly like
+# MUTATION_SHARD_INDEX above: `docker compose exec` does not inherit the host's own
+# environment, so in the default container EXEC_MODE a `VAR=v` prefix in front of
+# $(PM_EXEC) would bind the variable to the host docker CLI process and never reach the
+# script, leaving it unable to see a value this gate exists to catch.
 lint-runtime-config: ## Fail if a build-time env value or the legacy API origin leaked into out/ (S19.1)
-	$(DEV_READY) $(PM_EXEC) node scripts/lint-runtime-config.mjs $(OUT_DIR)
+	$(DEV_READY) $(PM_EXEC_ENV) \
+		NEXT_PUBLIC_GRAPHQL_API_URL=$(NEXT_PUBLIC_GRAPHQL_API_URL) \
+		NEXT_PUBLIC_API_URL=$(NEXT_PUBLIC_API_URL) \
+		NEXT_PUBLIC_DEVELOPMENT_API_URL=$(NEXT_PUBLIC_DEVELOPMENT_API_URL) \
+		NEXT_PUBLIC_SENTRY_DSN=$(NEXT_PUBLIC_SENTRY_DSN) \
+		NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=$(NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE) \
+		NEXT_PUBLIC_GA_MEASUREMENT_ID=$(NEXT_PUBLIC_GA_MEASUREMENT_ID) \
+		node scripts/lint-runtime-config.mjs $(OUT_DIR)
 
 # Container-start init step (T19.1.5): copies OUT_DIR into RUNTIME_CONFIG_TARGET_DIR
 # and rewrites the runtime-config data block in every document from RUNTIME_*.
 # Not part of any Docker build; this is the command the production container
-# entrypoint runs, exposed here for local/dev convenience.
+# entrypoint runs, exposed here for local/dev convenience. Same $(PM_EXEC_ENV) reasoning
+# as lint-runtime-config above: in container mode the six RUNTIME_* values .env sets
+# must be forwarded explicitly, or render-runtime-config.mjs sees them all unset.
 render-runtime-config: ## Render the runtime-config data block into RUNTIME_CONFIG_TARGET_DIR from RUNTIME_* (S19.1)
-	$(DEV_READY) $(PM_EXEC) node scripts/render-runtime-config.mjs $(OUT_DIR) $(RUNTIME_CONFIG_TARGET_DIR)
+	$(DEV_READY) $(PM_EXEC_ENV) \
+		RUNTIME_GRAPHQL_API_URL=$(RUNTIME_GRAPHQL_API_URL) \
+		RUNTIME_SENTRY_DSN=$(RUNTIME_SENTRY_DSN) \
+		RUNTIME_SENTRY_TRACES_SAMPLE_RATE=$(RUNTIME_SENTRY_TRACES_SAMPLE_RATE) \
+		RUNTIME_ANALYTICS_ID=$(RUNTIME_ANALYTICS_ID) \
+		RUNTIME_TRACE_PROPAGATION_TARGETS=$(RUNTIME_TRACE_PROPAGATION_TARGETS) \
+		RUNTIME_ENVIRONMENT=$(RUNTIME_ENVIRONMENT) \
+		node scripts/render-runtime-config.mjs $(OUT_DIR) $(RUNTIME_CONFIG_TARGET_DIR)
 
 # SEQUENTIAL, as the help string says: generate-localization must lead so eslint
 # and tsc don't resolve a module that isn't written yet (it's also a lint-deps

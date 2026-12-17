@@ -24,10 +24,13 @@ push to main ──▶ deploy.yml ──▶ CodePipeline (AWS) ──▶ S3 buck
 - **CodePipeline** builds the export from `main` and publishes it. `deploy.yml` only
   triggers the execution; the build and publish run asynchronously in the AWS account.
 - **The sign-up form** is the one dynamic dependency: it posts to the user-service
-  GraphQL endpoint, read as runtime config (`RUNTIME_GRAPHQL_API_URL`,
-  [`docs/runtime-config.md`](runtime-config.md)) rather than baked into the export. Its
-  availability is the user-service's posture, not this one's; the site renders fully
-  without it.
+  GraphQL endpoint, read from a runtime-config data block (`RUNTIME_GRAPHQL_API_URL`,
+  [`docs/runtime-config.md`](runtime-config.md)) rather than webpack-inlined. The init step
+  that rewrites that block with a real endpoint is not wired into this deploy path yet
+  (S19.3/S7.8) — until it is, the published export still carries the neutral `.invalid`
+  placeholder, exactly as `pages/_document.tsx` always embeds it. Once wired, the
+  endpoint's availability is the user-service's posture, not this one's; the site renders
+  fully without it either way.
 
 ### What lives outside this repository
 

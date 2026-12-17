@@ -54,7 +54,8 @@ justified a decision still holds.
   which keeps no exemptions. _Accepted._
 - [ADR 0017](0017-runtime-config-seam.md) — the GraphQL endpoint, Sentry and analytics
   config move from a build-time `NEXT_PUBLIC_*` bake to a runtime seam rewritten when the
-  container starts, so one built image serves every environment. _Accepted._
+  container starts, so one built image serves every environment. _Accepted (operational
+  once S19.3/S7.8 wires the init step)._
 
 The template for a new record is [`0000-template.md`](0000-template.md).
 

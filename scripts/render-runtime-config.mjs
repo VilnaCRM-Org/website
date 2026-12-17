@@ -23,11 +23,24 @@ export function reportError(message) {
 
 export { buildRuntimeConfigFromEnv };
 
-const LOOPBACK_URL_PATTERN =
-  /^[a-z][a-z0-9+.-]*:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?([/?#]|$)/i;
+// WHATWG URL canonicalises every loopback spelling (`127.1`, `2130706433`, `0x7f.1`,
+// `[::1]`, `LOCALHOST`) to the same `hostname`, so parsing it is what catches every
+// encoding a regex would have to enumerate by hand. `*.localhost` is a loopback
+// convention browsers honour (RFC 6761), not a single literal, hence the suffix check.
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+function isLoopbackHostname(hostname) {
+  return LOOPBACK_HOSTNAMES.has(hostname) || hostname.endsWith('.localhost');
+}
 
 function isLoopbackUrl(value) {
-  return LOOPBACK_URL_PATTERN.test(value);
+  let hostname;
+  try {
+    ({ hostname } = new URL(value));
+  } catch {
+    return false;
+  }
+  return isLoopbackHostname(hostname);
 }
 
 // Rejects a loopback `graphqlApiUrl` or `tracePropagationTargets` entry once the
@@ -61,15 +74,48 @@ function resolveAbs(dir) {
   return path.resolve(dir);
 }
 
+// A literal child named "..rendered" relative-paths to "..rendered", which starts with
+// ".." as a STRING without being a parent-traversal segment — only an exact ".." or a
+// ".." followed by the path separator is really "go up a directory". Treating the former
+// as traversal would let a same-named child of `sourceDir` pass as a safe sibling.
+function isParentTraversal(relative) {
+  return relative === '..' || relative.startsWith(`..${path.sep}`);
+}
+
+// Callers only ever compare two already-confirmed-distinct real paths (the equality
+// case is checked separately), so `path.relative` here never actually returns ''.
 function isSameOrAncestor(ancestorDir, descendantDir) {
   const relative = path.relative(ancestorDir, descendantDir);
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+  return !path.isAbsolute(relative) && !isParentTraversal(relative);
+}
+
+// Resolves symlinks with fs.realpathSync, like the real path safety checks below need,
+// even when `dir` itself (or a trailing segment of it) does not exist yet — the emptyDir
+// mount this renders into may not have been created on the very first container start.
+// Only the nearest EXISTING ancestor can be realpath'd; any segments below it cannot
+// have been symlinked into anything yet, so they are appended back literally.
+function resolveRealPath(dir) {
+  const resolved = resolveAbs(dir);
+  const pendingSegments = [];
+  let existingAncestor = resolved;
+  while (!fs.existsSync(existingAncestor)) {
+    const parent = path.dirname(existingAncestor);
+    if (parent === existingAncestor) {
+      break;
+    }
+    pendingSegments.unshift(path.basename(existingAncestor));
+    existingAncestor = parent;
+  }
+  const realAncestor = fs.realpathSync(existingAncestor);
+  return pendingSegments.length > 0 ? path.join(realAncestor, ...pendingSegments) : realAncestor;
 }
 
 // Refuses an unsafe `targetDir` before anything is emptied: emptying a directory that
 // equals, contains, or sits inside `sourceDir` would destroy the source tree the render
 // step is about to copy from (or copy a tree into itself). `'.'` and the empty string are
 // refused outright, since "the current directory" is never the intended emptyDir mount.
+// The containment checks run against `fs.realpathSync`-resolved paths so a symlink
+// aliasing `targetDir` to (or into) `sourceDir` is caught here, before any deletion.
 export function assertSafeTargetDir(sourceDir, targetDir) {
   if (!targetDir || targetDir.trim() === '') {
     throw new Error('RUNTIME_CONFIG_TARGET_DIR must not be empty');
@@ -80,27 +126,36 @@ export function assertSafeTargetDir(sourceDir, targetDir) {
       `RUNTIME_CONFIG_TARGET_DIR must not be the current directory (got "${targetDir}")`
     );
   }
-  const resolvedSource = resolveAbs(sourceDir);
-  if (resolvedSource === resolvedTarget) {
+  const realSource = resolveRealPath(sourceDir);
+  const realTarget = resolveRealPath(targetDir);
+  if (realSource === realTarget) {
     throw new Error(
-      `RUNTIME_CONFIG_TARGET_DIR must not equal the source directory (both resolve to "${resolvedTarget}")`
+      `RUNTIME_CONFIG_TARGET_DIR must not equal the source directory (both resolve to "${realTarget}")`
     );
   }
-  if (isSameOrAncestor(resolvedTarget, resolvedSource)) {
+  if (isSameOrAncestor(realTarget, realSource)) {
     throw new Error(
-      `RUNTIME_CONFIG_TARGET_DIR ("${resolvedTarget}") must not contain the source directory ("${resolvedSource}")`
+      `RUNTIME_CONFIG_TARGET_DIR ("${realTarget}") must not contain the source directory ("${realSource}")`
     );
   }
-  if (isSameOrAncestor(resolvedSource, resolvedTarget)) {
+  if (isSameOrAncestor(realSource, realTarget)) {
     throw new Error(
-      `RUNTIME_CONFIG_TARGET_DIR ("${resolvedTarget}") must not be inside the source directory ("${resolvedSource}")`
+      `RUNTIME_CONFIG_TARGET_DIR ("${realTarget}") must not be inside the source directory ("${realSource}")`
     );
   }
 }
 
+// Empties `dir` WITHOUT removing the directory entry itself: `dir` may be a volume's
+// emptyDir mountpoint, and `rmSync` + `mkdirSync` would delete and recreate that
+// mountpoint rather than clearing its contents, which orphans the mount.
 function emptyDirSync(dir) {
-  fs.rmSync(dir, { recursive: true, force: true });
-  fs.mkdirSync(dir, { recursive: true });
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+    return;
+  }
+  for (const entry of fs.readdirSync(dir)) {
+    fs.rmSync(path.join(dir, entry), { recursive: true, force: true });
+  }
 }
 
 export function copyBuildOutput(sourceDir, targetDir) {
@@ -109,8 +164,12 @@ export function copyBuildOutput(sourceDir, targetDir) {
     process.exit(1);
     throw new Error(`Source directory not found: ${sourceDir}`);
   }
-  emptyDirSync(targetDir);
-  fs.cpSync(sourceDir, targetDir, { recursive: true });
+  // Resolved the same way assertSafeTargetDir validated them, so a symlink segment
+  // cannot point cleanup/copy anywhere the safety check did not actually examine.
+  const realSource = resolveRealPath(sourceDir);
+  const realTarget = resolveRealPath(targetDir);
+  emptyDirSync(realTarget);
+  fs.cpSync(realSource, realTarget, { recursive: true });
 }
 
 export function listHtmlFiles(dir) {

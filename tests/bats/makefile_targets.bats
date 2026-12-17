@@ -1195,6 +1195,17 @@ STUB
   assert_log_contains 'node scripts/lint-runtime-config.mjs dist'
 }
 
+# `docker compose exec` does not inherit the host's environment (#550 pass 6 item 9), so
+# in the default container executor the six leak-check vars must be forwarded through
+# `env` INSIDE the exec, exactly like MUTATION_SHARD_INDEX already is for test-mutation-shard.
+@test "lint-runtime-config forwards the six leak-check vars through env in the default container executor" {
+  reset_command_log
+
+  run_make_target lint-runtime-config
+  [ "$status" -eq 0 ]
+  assert_log_contains 'compose exec -T dev env NEXT_PUBLIC_GRAPHQL_API_URL= NEXT_PUBLIC_API_URL= NEXT_PUBLIC_DEVELOPMENT_API_URL= NEXT_PUBLIC_SENTRY_DSN= NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE= NEXT_PUBLIC_GA_MEASUREMENT_ID= node scripts/lint-runtime-config.mjs out'
+}
+
 # S19.1 (docs/runtime-config.md): deliberately not yet in `lint`/CI_LINT_TARGETS --
 # see the Makefile comment above the target and docs/runtime-config.md's T19.1.6.
 @test "the lint aggregate does not yet run lint-runtime-config" {
@@ -1211,6 +1222,16 @@ STUB
   run_make_target render-runtime-config EXEC_MODE=host RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
   [ "$status" -eq 0 ]
   assert_log_contains 'node scripts/render-runtime-config.mjs out /srv/rendered'
+}
+
+# Same reasoning as lint-runtime-config above: without forwarding through env INSIDE the
+# exec, the container never sees .env's RUNTIME_GRAPHQL_API_URL (#550 pass 6 item 9).
+@test "render-runtime-config forwards the six RUNTIME_* vars through env in the default container executor" {
+  reset_command_log
+
+  run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
+  [ "$status" -eq 0 ]
+  assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=http://localhost:4000/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
 }
 
 @test "contract targets shell out to Node and cover fetch, lint, checksum and baseline refresh" {

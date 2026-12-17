@@ -276,6 +276,36 @@ jobs:
           npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
           bun install --frozen-lockfile
 
+      # `test-e2e-burnin` depends on `start-prod` (Makefile), so the suite below builds
+      # and starts the same "website-prod" container the shard job above does — just
+      # through Make's prerequisite graph instead of an explicit step. Starting it
+      # explicitly here first, with the shard job's own retry-on-pull-failure loop, lets
+      # the export below run against a container that is actually up, and makes the
+      # later `make test-e2e-burnin` prerequisite a cheap no-op rather than an unretried
+      # second bring-up between the retry and Playwright.
+      - name: Start the production stack
+        run: |
+          set -uo pipefail
+          for attempt in 1 2 3 4 5; do
+            mode=probe
+            [ "$attempt" -eq 1 ] || mode=always
+            if make start-prod ECR_MIRROR="$mode"; then
+              exit 0
+            fi
+            echo "::warning::start-prod attempt $attempt failed; retrying after a pause"
+            sleep $((attempt * 30))
+          done
+          echo "::error::start-prod failed five times"
+          exit 1
+
+      # Without this, src/test/e2e/runtime-config.spec.ts sees no host-side ./out and
+      # skips itself — silently dropping it from burn-in on the one run where a change to
+      # it would otherwise be caught. Mirrors the shard job's step above verbatim.
+      - name: Export the static build output for the runtime-config spec
+        run: |
+          docker cp website-prod:/app/out ./out
+          sudo chown -R "$(id -u):$(id -g)" ./out
+
       - name: Repeat the changed specs with retries off
         # A partial failure is the signal, so the run's own exit code is not the verdict —
         # the verdict step below grades the report and owns the outcome.

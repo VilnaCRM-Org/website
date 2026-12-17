@@ -183,9 +183,12 @@ container starts, so the same built image serves every environment.
   **`0.1` in a production build**, `1.0` in development. To change the production rate, set
   `RUNTIME_SENTRY_TRACES_SAMPLE_RATE` in the container's environment and restart it; `0`
   switches tracing off. Errors are never sampled.
-  No container sets `RUNTIME_SENTRY_DSN` today, so the exported document still carries
-  `NEUTRAL_RUNTIME_CONFIG`'s empty placeholder (`src/config/runtime/defaults.ts`) wherever
-  the init step has not run, and the SDK builds with `enabled: false` and sends nothing.
+  No container sets `RUNTIME_SENTRY_DSN` today, and — more fundamentally — the init step
+  that would rewrite the document with it is not wired into this repository's `production`
+  Dockerfile stage or its deploy path at all yet (S19.3/S7.8, `docs/runtime-config.md`), so
+  the exported document still carries `NEUTRAL_RUNTIME_CONFIG`'s empty placeholder
+  (`src/config/runtime/defaults.ts`) everywhere, and the SDK builds with `enabled: false`
+  and sends nothing.
   Handled errors — the sign-up path, a caught Apollo GraphQL/network error
   (`src/features/landing/api/graphql/apollo.ts`'s `ErrorLink`, which
   only reports and never retries) and an uncaught render crash — carry the same static
@@ -224,13 +227,16 @@ container starts, so the same built image serves every environment.
   `console.log`/`debug` from the production bundle but keeps `console.error` and
   `console.warn`, so the browser console is still a diagnostic channel on a live page.
 
-What unblocks each: a maintainer sets `RUNTIME_SENTRY_DSN` and `RUNTIME_ANALYTICS_ID` in
-the container's environment at start time. Both are public client-side keys; unlike the
-old `NEXT_PUBLIC_*` shape, they are never baked into the static export or committed to an
+What unblocks each, once S19.3/S7.8 wires an init step into a path that actually runs it:
+a maintainer sets `RUNTIME_SENTRY_DSN` and `RUNTIME_ANALYTICS_ID` in the container's
+environment at start time. Both are public client-side keys; unlike the old
+`NEXT_PUBLIC_*` shape, they are never baked into the static export or committed to an
 `.env*` file — see [`docs/runtime-config.md`](../runtime-config.md). `make lint-runtime-config`
-guards the regression this replaced: an application-code read of
-`process.env.NEXT_PUBLIC_*` for any of these fields, which would make webpack inline it
-again.
+scans a built `out/` for the current build environment's VALUE of each of the six migrated
+`NEXT_PUBLIC_*` names (skipping any left unset, the normal case now that nothing sets
+them), so it catches a value actually left in the bundle — not, by itself, an
+application-code read of `process.env.NEXT_PUBLIC_*` that a build leaving the variable
+unset would give it nothing to find.
 
 ## Known gaps
 

@@ -24,9 +24,12 @@ import { fillInput } from './utils/fillInput';
  * host-built `out/` export and skips (rather than failing) when that export is not
  * present, since not every invocation of `make test-e2e` produces a host-side `out/` — a
  * bare `make test-e2e` does not, because the prod container builds its own copy inside
- * the image. `.github/workflows/e2e-testing.yml`'s sharded `test` job extracts one with
- * `docker cp` once the "prod" container is up, so in CI this spec runs for real rather
- * than skipping (docs/runtime-config.md, "T19.1.7 — test coverage").
+ * the image. `.github/workflows/e2e-testing.yml`'s sharded `test` job, and its `burn-in`
+ * job (which reaches `start-prod` through `test-e2e-burnin`'s Makefile prerequisite
+ * rather than an explicit step), both extract one with `docker cp` once the "prod"
+ * container is up, so in CI this spec runs for real — including when it is itself the
+ * changed spec a burn-in run exists to catch — rather than skipping (docs/runtime-config.md,
+ * "T19.1.7 — test coverage").
  *
  * `playwright.config.ts` runs three browser projects (chromium, firefox, webkit), each a
  * separate worker that imports and runs this file independently; a fixed port or a fixed,
@@ -102,22 +105,46 @@ function runRenderStep(environment: RenderedEnvironment): Promise<void> {
   });
 }
 
-function waitForServer(port: number, deadline: number): Promise<void> {
+function pollUntilAnswering(port: number, deadline: number): Promise<void> {
   return fetch(`http://localhost:${port}/`)
     .then(() => undefined)
     .catch(error => {
       if (Date.now() > deadline) throw error;
       return new Promise<void>(resolve => {
-        setTimeout(() => resolve(waitForServer(port, deadline)), 250);
+        setTimeout(() => resolve(pollUntilAnswering(port, deadline)), 250);
       });
     });
+}
+
+// A successful fetch against `port` only proves SOMETHING answers there — not that it is
+// the `serve` process this test just spawned on the port `getFreePort` confirmed free a
+// moment earlier. Racing the poll against the child's own `exit` event means a `serve`
+// that dies immediately (its port stolen in that window, the binary missing, ...) fails
+// fast with a clear cause instead of silently polling for the full timeout and throwing a
+// generic "could not connect" once it expires.
+function waitForExit(child: ChildProcess): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    child.once('exit', (code, signal) => {
+      reject(
+        new Error(
+          `serve exited before it started answering requests (code=${String(code)}, signal=${String(signal)})`
+        )
+      );
+    });
+  });
 }
 
 async function startServer(environment: RenderedEnvironment): Promise<ChildProcess> {
   const server = spawn(SERVE_BIN, ['-l', String(environment.port), environment.targetDir], {
     stdio: 'inherit',
   });
-  await waitForServer(environment.port, Date.now() + 15000);
+  const exited = waitForExit(server);
+  // Marks the rejection handled unconditionally: when the poll wins the race below (the
+  // common case), `exited` stays pending until `stopServer` kills the process in
+  // `afterAll`, long after nothing is still awaiting this specific promise — without this,
+  // that later, expected exit would surface as an unhandled rejection.
+  exited.catch(() => undefined);
+  await Promise.race([pollUntilAnswering(environment.port, Date.now() + 15000), exited]);
   return server;
 }
 

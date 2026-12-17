@@ -22,8 +22,12 @@ build-time `NEXT_PUBLIC_*` variable: `RUNTIME_GRAPHQL_API_URL` is validated by
 attaches trace headers to) is held to the same rule — a cleartext remote host is not
 something to hand trace headers to either. A malformed or cleartext-remote value fails
 `scripts/render-runtime-config.mjs` at container start rather than shipping, which is what
-makes a bad value a deploy-time signal instead of a silent production no-op. The shape of
-the matching pattern is explained in `docs/extending-the-website.md`.
+makes a bad value a deploy-time signal instead of a silent production no-op — **once an
+init step actually invokes that script** (`docs/runtime-config.md`, `docs/adr/0017-runtime-config-seam.md`).
+Today neither the `production` Dockerfile stage nor the deploy path runs it, so every
+document they ship still carries the neutral `.invalid` placeholder rather than a validated
+endpoint; wiring the init step in is S19.3/S7.8's job. The shape of the matching pattern is
+explained in `docs/extending-the-website.md`.
 
 ## F2 — Links that open a new browsing context
 

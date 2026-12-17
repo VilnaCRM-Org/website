@@ -33,5 +33,5 @@ export function scanOutDir(
   readFile?: (filePath: string) => string
 ): LiteralHit[];
 
-/** Scans `outDir` (default `out`) and exits non-zero, naming every hit, if any is found. */
+/** Scans `outDir` (default `out`) and exits non-zero, naming every hit, if any is found; exits non-zero before scanning if `outDir` does not exist or is not a directory. */
 export function run(outDir?: string): void;
