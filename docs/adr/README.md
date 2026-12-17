@@ -12,7 +12,7 @@ justified a decision still holds.
 ## Index
 
 - [ADR 0001](0001-static-export-s3-cloudfront.md) — ship a static export to S3 +
-  CloudFront, deployed by CodePipeline. _Accepted; the deploy workflow was retired
+  CloudFront, deployed by CodePipeline. _Deprecated; the deploy workflow was retired
   2026-12-11._
 - [ADR 0002](0002-container-always-execution.md) — run every gate in the dev container,
   with `EXEC_MODE=host` as the escape hatch. _Accepted._

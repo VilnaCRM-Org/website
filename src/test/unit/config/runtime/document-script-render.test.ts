@@ -15,11 +15,16 @@ import path from 'node:path';
 
 import * as ts from 'typescript';
 
+import { RUNTIME_CONFIG_ELEMENT_ID } from '@/config/runtime/constants';
+
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..', '..', '..');
 const DOCUMENT_PATH = path.join(REPO_ROOT, 'pages', '_document.tsx');
 
 const DANGEROUS_PROP_NAME = 'dangerouslySetInnerHTML';
 const SCRIPT_TAG_NAME = 'Script';
+// The identifier name `_document.tsx` binds the import to, not the constant's string
+// value — matched against the source text, which only ever sees the former.
+const RUNTIME_CONFIG_ID_BINDING = 'RUNTIME_CONFIG_ELEMENT_ID';
 
 function parseDocument(source: string): ts.SourceFile {
   return ts.createSourceFile(
@@ -43,24 +48,6 @@ function findJsxAttributeNames(sourceFile: ts.SourceFile): string[] {
   return names;
 }
 
-function findScriptElement(
-  sourceFile: ts.SourceFile
-): ts.JsxOpeningElement | ts.JsxSelfClosingElement | undefined {
-  let found: ts.JsxOpeningElement | ts.JsxSelfClosingElement | undefined;
-  const visit = (node: ts.Node): void => {
-    const isScriptOpening =
-      (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
-      ts.isIdentifier(node.tagName) &&
-      node.tagName.text === SCRIPT_TAG_NAME;
-    if (isScriptOpening) {
-      found = node;
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return found;
-}
-
 function stringAttributeValue(
   element: ts.JsxOpeningElement | ts.JsxSelfClosingElement,
   attributeName: string
@@ -80,6 +67,102 @@ function stringAttributeValue(
     return initializer.expression.text;
   }
   return undefined;
+}
+
+// `id={RUNTIME_CONFIG_ELEMENT_ID}` is an identifier reference, not a string literal, so
+// `stringAttributeValue` (which only reads literals) cannot see it; this checks the
+// attribute's expression is exactly that identifier instead.
+function hasIdentifierAttribute(
+  element: ts.JsxOpeningElement | ts.JsxSelfClosingElement,
+  attributeName: string,
+  identifierName: string
+): boolean {
+  const attribute = element.attributes.properties.find(
+    (prop): prop is ts.JsxAttribute =>
+      ts.isJsxAttribute(prop) && prop.name.getText() === attributeName
+  );
+  const { initializer } = attribute ?? {};
+  return (
+    initializer !== undefined &&
+    ts.isJsxExpression(initializer) &&
+    initializer.expression !== undefined &&
+    ts.isIdentifier(initializer.expression) &&
+    initializer.expression.text === identifierName
+  );
+}
+
+// Scoped to the element's `id`, not merely its tag name: `_document.tsx` could grow a
+// second, unrelated `<Script>` (a third-party snippet, an analytics loader) and a
+// tag-only lookup would silently start asserting against the wrong element instead of
+// failing (#571 pass 9 item 2).
+function findElementWithIdentifierId(
+  sourceFile: ts.SourceFile,
+  tagName: string,
+  idIdentifierName: string
+): ts.JsxElement | undefined {
+  let found: ts.JsxElement | undefined;
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isJsxElement(node) &&
+      ts.isIdentifier(node.openingElement.tagName) &&
+      node.openingElement.tagName.text === tagName &&
+      hasIdentifierAttribute(node.openingElement, 'id', idIdentifierName)
+    ) {
+      found = node;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return found;
+}
+
+// Proves `_document.tsx` binds that identifier to the real, non-aliased
+// `RUNTIME_CONFIG_ELEMENT_ID` export of `@/config/runtime/constants` — the same export
+// this test file imports below — so `findElementWithIdentifierId`'s identifier match
+// really does resolve to the constant's value (`'runtime-config'`), not a same-named
+// local that happens to collide.
+function hasNamedImportFromModule(
+  sourceFile: ts.SourceFile,
+  moduleSpecifierText: string,
+  exportName: string
+): boolean {
+  return sourceFile.statements.some(statement => {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
+      return false;
+    }
+    if (statement.moduleSpecifier.text !== moduleSpecifierText) {
+      return false;
+    }
+    const { namedBindings } = statement.importClause ?? {};
+    return (
+      namedBindings !== undefined &&
+      ts.isNamedImports(namedBindings) &&
+      namedBindings.elements.some(
+        element =>
+          (element.propertyName ?? element.name).text === exportName &&
+          element.name.text === exportName
+      )
+    );
+  });
+}
+
+function soleJsxExpressionChild(element: ts.JsxElement): ts.Expression | undefined {
+  const expressionChild = element.children.find((child): child is ts.JsxExpression =>
+    ts.isJsxExpression(child)
+  );
+  return expressionChild?.expression;
+}
+
+function isCallExpressionTo(
+  node: ts.Expression | undefined,
+  calleeName: string
+): node is ts.CallExpression {
+  return (
+    node !== undefined &&
+    ts.isCallExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === calleeName
+  );
 }
 
 function hasDefaultScriptImportFromNextScript(sourceFile: ts.SourceFile): boolean {
@@ -107,14 +190,55 @@ describe('runtime-config data block rendering (issue #550 pass 7 item 1)', () =>
     expect(hasDefaultScriptImportFromNextScript(documentSourceFile)).toBe(true);
   });
 
-  it('renders the runtime-config block through <Script type="application/json" strategy="beforeInteractive">', () => {
-    const scriptElement = findScriptElement(documentSourceFile);
+  it('renders the runtime-config block, selected by id, through <Script> with the real serialize call chain as its child', () => {
+    // Combined with the import-binding check below, this is what lets the identifier
+    // match stand in for a value match: `id`'s real runtime value is this import's.
+    expect(RUNTIME_CONFIG_ELEMENT_ID).toBe('runtime-config');
+
+    expect(
+      hasNamedImportFromModule(
+        documentSourceFile,
+        '@/config/runtime/constants',
+        RUNTIME_CONFIG_ID_BINDING
+      )
+    ).toBe(true);
+
+    const scriptElement = findElementWithIdentifierId(
+      documentSourceFile,
+      SCRIPT_TAG_NAME,
+      RUNTIME_CONFIG_ID_BINDING
+    );
     expect(scriptElement).toBeDefined();
-    expect(stringAttributeValue(scriptElement as ts.JsxOpeningElement, 'type')).toBe(
-      'application/json'
-    );
-    expect(stringAttributeValue(scriptElement as ts.JsxOpeningElement, 'strategy')).toBe(
-      'beforeInteractive'
-    );
+    const { openingElement } = scriptElement as ts.JsxElement;
+    expect(stringAttributeValue(openingElement, 'type')).toBe('application/json');
+    expect(stringAttributeValue(openingElement, 'strategy')).toBe('beforeInteractive');
+
+    // Structurally proves the child is `serializeRuntimeConfig(resolveDocumentRuntimeConfig(
+    // getNodeEnv(), getRuntimeEnv()))` — the exact chain that, per
+    // `document-runtime-config.test.ts`, evaluates to `NEUTRAL_RUNTIME_CONFIG` whenever
+    // `nodeEnv !== 'development'` (every production export), i.e. the serialized neutral
+    // config `serializeRuntimeConfig` produces. The two tests together prove the claim;
+    // this one cannot execute `Document` itself (see file header).
+    const childExpression = soleJsxExpressionChild(scriptElement as ts.JsxElement);
+    expect(isCallExpressionTo(childExpression, 'serializeRuntimeConfig')).toBe(true);
+    const serializeCall = childExpression as ts.CallExpression;
+    expect(serializeCall.arguments).toHaveLength(1);
+    const [resolveArg] = serializeCall.arguments;
+    expect(isCallExpressionTo(resolveArg, 'resolveDocumentRuntimeConfig')).toBe(true);
+    const resolveCall = resolveArg as ts.CallExpression;
+    expect(resolveCall.arguments).toHaveLength(2);
+    expect(isCallExpressionTo(resolveCall.arguments[0], 'getNodeEnv')).toBe(true);
+    expect(isCallExpressionTo(resolveCall.arguments[1], 'getRuntimeEnv')).toBe(true);
+  });
+
+  it('finds no element when the runtime-config id is renamed or removed (negative, #571 pass 9 item 2)', () => {
+    expect(
+      findElementWithIdentifierId(
+        documentSourceFile,
+        SCRIPT_TAG_NAME,
+        `${RUNTIME_CONFIG_ID_BINDING}_renamed`
+      )
+    ).toBeUndefined();
+    expect(findElementWithIdentifierId(documentSourceFile, SCRIPT_TAG_NAME, '')).toBeUndefined();
   });
 });

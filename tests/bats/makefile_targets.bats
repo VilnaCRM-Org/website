@@ -8,8 +8,15 @@ setup() {
 
 # A docker stub that records every argv entry on its own line, so a test can tell two
 # words from one argument that happens to contain a space: `assert_log_contains`/the
-# command log join argv with spaces and cannot make that distinction (mirrors
-# tests/bats/lint_workflows.bats's `create_argv_recording_docker_stub`, #550 pass 7 item 7).
+# command log join argv with spaces and cannot make that distinction (same recording
+# trick as tests/bats/lint_workflows.bats's `create_argv_recording_docker_stub`, #550
+# pass 7 item 7, but not a mirror of it: that stub replaces `docker` outright because
+# lint_workflows's targets only ever run a bare `docker run`. The targets exercised
+# here first bring up a simulated compose stack through `create_docker_stub`'s `info` /
+# `network ls` / `create` / `inspect` / `compose ps` / `compose config` handling, so this
+# version saves that stub as `docker.stock`, intercepts only `docker compose exec`, and
+# `exec`s everything else straight through to it — recording the exec argv without
+# breaking the compose-up simulation the rest of the run depends on.
 create_argv_recording_docker_stub() {
   export ARGV_SEEN="$BATS_TEST_TMPDIR/argv-seen"
   : >"$ARGV_SEEN"

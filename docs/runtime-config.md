@@ -113,7 +113,7 @@ element. It renders that element with `next/script` (`strategy="beforeInteractiv
 the serialized string passed as `children`) rather than a raw `<script>` with
 `dangerouslySetInnerHTML`: Next's `pages/_document` runtime still assigns the string
 directly to the element's HTML without passing it through React's text-node escaping (so
-`serializeRuntimeConfig`'s `<` → `<` escaping survives untouched, with no added
+`serializeRuntimeConfig`'s `<` → `\u003C` escaping survives untouched, with no added
 `&quot;`), but that happens inside `next/script`, not in this repository's JSX — which is
 what keeps the `react/no-danger` ESLint rule clean on `pages/_document.tsx`. The rendered
 tag also carries a `data-nscript="beforeInteractive"` attribute Next adds on its own; both
@@ -123,10 +123,14 @@ attribute order, so this changes nothing downstream — the container-start init
 what rewrites it there, and this repository's
 production image `Dockerfile` does not yet run that init step: its `production` stage's
 `CMD` serves `out/` with `serve` directly, so **every document currently shipped from that
-image still carries the neutral `.invalid` placeholder, not a rendered endpoint**, and
-nothing in this repository's CI runs the init step either — `deploy.yml` and the
-CodePipeline it used to trigger were retired on 2026-12-11. Wiring the init step in is
-S19.3/S7.8's job, not this story's, and that story also has to
+image still carries the neutral `.invalid` placeholder, not a rendered endpoint**, and no
+CI workflow runs the init step as part of deploying or starting a production container
+either — `deploy.yml` and the CodePipeline it used to trigger were retired on 2026-12-11.
+(The e2e job does run `scripts/render-runtime-config.mjs` directly — twice, with two
+different `RUNTIME_GRAPHQL_API_URL` values — from `src/test/e2e/runtime-config.spec.ts`;
+that proves the script's own rendering behaviour, not that any shipped image's startup
+sequence invokes it.) Wiring the init step into that startup sequence is S19.3/S7.8's job,
+not this story's, and that story also has to
 package `scripts/render-runtime-config.mjs` together with its `zod` dependency (bundle it,
 or ship `node_modules` into the runtime image) — the `production` stage installs no
 `node_modules` at all today, so the unmodified script cannot run there yet. In `next dev`

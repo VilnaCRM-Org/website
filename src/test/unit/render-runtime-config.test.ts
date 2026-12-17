@@ -11,6 +11,7 @@
  * round-trips through exactly one data block, `emptyDir` semantics clear stale target
  * content).
  */
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -331,17 +332,41 @@ describe('render-runtime-config script', () => {
     // equal to it, slipped past every other check (equal/contains/inside all compare
     // sourceDir against targetDir, and this sourceDir is related to neither) before
     // #550 pass 7 item 6, which would have emptied the entire current working directory.
+    //
+    // Exercised out-of-process (#571 pass 9 item 1): `assertSafeTargetDir` resolves "."
+    // against the REAL process cwd, so calling it in-process here would resolve against
+    // this Jest worker's cwd (this checkout) — a regression that silently let the throw
+    // through would carry on into `copyBuildOutput` and empty it. Spawning
+    // `scripts/render-runtime-config.mjs` with a disposable temporary directory as the
+    // child's `cwd` confines a regression's blast radius to that temp directory instead.
     it('rejects a symlink aliasing the target dir to the cwd, source outside it, before deletion (negative, #550 pass 7 item 6)', () => {
+      const childCwd = makeTempDir('runtime-config-cwd-');
+      const canaryPath = path.join(childCwd, 'canary.txt');
+      fs.writeFileSync(canaryPath, 'canary');
+
       const symlinkAlias = path.join(
         os.tmpdir(),
         `runtime-config-cwd-alias-${process.pid}-${Date.now()}`
       );
-      fs.symlinkSync(process.cwd(), symlinkAlias, 'dir');
+      fs.symlinkSync(childCwd, symlinkAlias, 'dir');
 
       try {
-        expect(() => assertSafeTargetDir(sourceDir, symlinkAlias)).toThrow(/current directory/);
+        const result = spawnSync(
+          process.execPath,
+          [
+            path.resolve(__dirname, '../../../scripts/render-runtime-config.mjs'),
+            sourceDir,
+            symlinkAlias,
+          ],
+          { cwd: childCwd, encoding: 'utf8' }
+        );
+
+        expect(result.status).toBe(1);
+        expect(result.stderr).toMatch(/current directory/);
+        expect(fs.existsSync(canaryPath)).toBe(true);
       } finally {
         fs.rmSync(symlinkAlias, { force: true });
+        fs.rmSync(childCwd, { recursive: true, force: true });
       }
     });
   });

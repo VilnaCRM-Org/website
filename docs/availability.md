@@ -9,8 +9,11 @@ and the detection window below is the honest ceiling on every recovery time.
 
 The site is a static export ([ADR 0001](adr/0001-static-export-s3-cloudfront.md)). The
 AWS accounts this topology deployed through were emptied on 2026-12-11, and this
-repository's CI no longer triggers a build or a publish — `deploy.yml`, the workflow that
-used to do that, was retired with them:
+repository's CI no longer triggers a production deployment build or publish — `deploy.yml`,
+the workflow that used to do that, was retired with them. Other workflows still build the
+same static export for their own purposes — `release-provenance.yml`'s `out/version.json`
+attestation and `build-artifact.yml`'s edge-allowlist check both run `make build-out` on
+every push/PR — they just never publish what they build to production:
 
 ```text
 (historical, retired 2026-12-11)

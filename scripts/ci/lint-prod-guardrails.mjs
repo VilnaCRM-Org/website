@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Production-safety guardrail gate (issues #383, #375 and #380).
 //
-// Seven invariants only ever hold in production, where no PR check watches
+// Six invariants only ever hold in production, where no PR check watches
 // them, so each has already regressed silently at least once in this class of
 // repo. This gate is hermetic (it reads committed files, never the network) and
 // therefore runs inside `make lint` on every PR:

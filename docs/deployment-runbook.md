@@ -52,12 +52,15 @@ may wait up to fifteen seconds for an answer. Override it with
 overridable with `SMOKE_ATTEMPTS` and `SMOKE_DELAY`. The header check retries
 on its own twelve-attempt budget.
 
-The brand assertion blocks only in `make smoke-prod`. The two other callers of
-the script leave out `--require-branded` and get a warning instead. The PR
-sandbox is a bare S3 website bucket with no CloudFront function in front of it,
-so it can never serve the edge document. The scheduled uptime check files an
-incident issue when it fails, and a routing function still waiting for the
-infrastructure apply (see below) is not an outage.
+The brand assertion blocks only in `make smoke-prod`. The scheduled uptime check — now
+the only other caller of the script — leaves out `--require-branded` and gets a warning
+instead. (A second caller once existed: the per-PR sandbox smoke test, retired on
+2026-12-11 along with the sandbox-creation/sandbox-deletion workflows and `deploy.yml`.
+While it ran, that sandbox was a bare S3 website bucket with no CloudFront function in
+front of it, so it could never serve the edge document — which is why it never carried
+`--require-branded` either.) The scheduled uptime check files an incident issue when it
+fails, and a routing function still waiting for the infrastructure apply (see below) is
+not an outage.
 
 That ten-minute window is also the bound the cache policy has to meet: every
 un-hashed object (the route documents, `sw.js`, `swagger-schema.json`) must reflect

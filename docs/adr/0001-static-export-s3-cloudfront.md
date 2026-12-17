@@ -1,6 +1,6 @@
 # ADR 0001: Ship a static export to S3 + CloudFront, deployed by CodePipeline
 
-- **Status:** Accepted
+- **Status:** Deprecated (retired 2026-12-11)
 - **Date:** 2026-09-09 (backfilled; the decision predates this log)
 - **Deciders:** website maintainers
 - **Related:** issues #341, #377, #363, #383
