@@ -122,8 +122,16 @@ function pollUntilAnswering(port: number, deadline: number): Promise<void> {
 // that dies immediately (its port stolen in that window, the binary missing, ...) fails
 // fast with a clear cause instead of silently polling for the full timeout and throwing a
 // generic "could not connect" once it expires.
+//
+// A missing or non-executable `serve` binary never reaches `exit` at all: Node reports
+// that as an `error` event on the child instead (ENOENT/EACCES), so without a listener
+// here the process would hang until the 15s poll timeout and fail with an unrelated
+// "could not connect" message rather than naming the real cause (#550 pass 7 item 4).
 function waitForExit(child: ChildProcess): Promise<never> {
   return new Promise((_resolve, reject) => {
+    child.once('error', error => {
+      reject(new Error(`serve failed to start: ${error.message}`));
+    });
     child.once('exit', (code, signal) => {
       reject(
         new Error(

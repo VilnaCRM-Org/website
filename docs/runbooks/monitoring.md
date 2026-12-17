@@ -236,7 +236,10 @@ scans a built `out/` for the current build environment's VALUE of each of the si
 `NEXT_PUBLIC_*` names (skipping any left unset, the normal case now that nothing sets
 them), so it catches a value actually left in the bundle — not, by itself, an
 application-code read of `process.env.NEXT_PUBLIC_*` that a build leaving the variable
-unset would give it nothing to find.
+unset would give it nothing to find. It only checks a variable's VALUE when that value is
+shaped like a URL/host or is at least 8 characters long; a short scalar such as
+`NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=0.1` is below that floor and is not detectable by
+this gate (`docs/runtime-config.md`, T19.1.6).
 
 ## Known gaps
 

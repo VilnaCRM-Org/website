@@ -797,13 +797,13 @@ OUT_DIR ?= out
 # script, leaving it unable to see a value this gate exists to catch.
 lint-runtime-config: ## Fail if a build-time env value or the legacy API origin leaked into out/ (S19.1)
 	$(DEV_READY) $(PM_EXEC_ENV) \
-		NEXT_PUBLIC_GRAPHQL_API_URL=$(NEXT_PUBLIC_GRAPHQL_API_URL) \
-		NEXT_PUBLIC_API_URL=$(NEXT_PUBLIC_API_URL) \
-		NEXT_PUBLIC_DEVELOPMENT_API_URL=$(NEXT_PUBLIC_DEVELOPMENT_API_URL) \
-		NEXT_PUBLIC_SENTRY_DSN=$(NEXT_PUBLIC_SENTRY_DSN) \
-		NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=$(NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE) \
-		NEXT_PUBLIC_GA_MEASUREMENT_ID=$(NEXT_PUBLIC_GA_MEASUREMENT_ID) \
-		node scripts/lint-runtime-config.mjs $(OUT_DIR)
+		NEXT_PUBLIC_GRAPHQL_API_URL="$(NEXT_PUBLIC_GRAPHQL_API_URL)" \
+		NEXT_PUBLIC_API_URL="$(NEXT_PUBLIC_API_URL)" \
+		NEXT_PUBLIC_DEVELOPMENT_API_URL="$(NEXT_PUBLIC_DEVELOPMENT_API_URL)" \
+		NEXT_PUBLIC_SENTRY_DSN="$(NEXT_PUBLIC_SENTRY_DSN)" \
+		NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE="$(NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE)" \
+		NEXT_PUBLIC_GA_MEASUREMENT_ID="$(NEXT_PUBLIC_GA_MEASUREMENT_ID)" \
+		node scripts/lint-runtime-config.mjs "$(OUT_DIR)"
 
 # Container-start init step (T19.1.5): copies OUT_DIR into RUNTIME_CONFIG_TARGET_DIR
 # and rewrites the runtime-config data block in every document from RUNTIME_*.
@@ -813,13 +813,13 @@ lint-runtime-config: ## Fail if a build-time env value or the legacy API origin 
 # must be forwarded explicitly, or render-runtime-config.mjs sees them all unset.
 render-runtime-config: ## Render the runtime-config data block into RUNTIME_CONFIG_TARGET_DIR from RUNTIME_* (S19.1)
 	$(DEV_READY) $(PM_EXEC_ENV) \
-		RUNTIME_GRAPHQL_API_URL=$(RUNTIME_GRAPHQL_API_URL) \
-		RUNTIME_SENTRY_DSN=$(RUNTIME_SENTRY_DSN) \
-		RUNTIME_SENTRY_TRACES_SAMPLE_RATE=$(RUNTIME_SENTRY_TRACES_SAMPLE_RATE) \
-		RUNTIME_ANALYTICS_ID=$(RUNTIME_ANALYTICS_ID) \
-		RUNTIME_TRACE_PROPAGATION_TARGETS=$(RUNTIME_TRACE_PROPAGATION_TARGETS) \
-		RUNTIME_ENVIRONMENT=$(RUNTIME_ENVIRONMENT) \
-		node scripts/render-runtime-config.mjs $(OUT_DIR) $(RUNTIME_CONFIG_TARGET_DIR)
+		RUNTIME_GRAPHQL_API_URL="$(RUNTIME_GRAPHQL_API_URL)" \
+		RUNTIME_SENTRY_DSN="$(RUNTIME_SENTRY_DSN)" \
+		RUNTIME_SENTRY_TRACES_SAMPLE_RATE="$(RUNTIME_SENTRY_TRACES_SAMPLE_RATE)" \
+		RUNTIME_ANALYTICS_ID="$(RUNTIME_ANALYTICS_ID)" \
+		RUNTIME_TRACE_PROPAGATION_TARGETS="$(RUNTIME_TRACE_PROPAGATION_TARGETS)" \
+		RUNTIME_ENVIRONMENT="$(RUNTIME_ENVIRONMENT)" \
+		node scripts/render-runtime-config.mjs "$(OUT_DIR)" "$(RUNTIME_CONFIG_TARGET_DIR)"
 
 # SEQUENTIAL, as the help string says: generate-localization must lead so eslint
 # and tsc don't resolve a module that isn't written yet (it's also a lint-deps
@@ -1052,6 +1052,15 @@ test-e2e-shard: start-prod ## Start production and run one E2E shard (E2E_SHARD_
 	$(run-e2e-shard)
 
 test-e2e-burnin: start-prod ## Re-run E2E_BURNIN_SPECS E2E_BURNIN_REPEATS times with retries off to expose flaky specs (#359)
+	$(run-e2e-burnin)
+
+# Same shape as ci-test-e2e-shard (`start-prod` is a phony prerequisite, so Make would
+# otherwise re-run its full recipe — regenerating localization and re-invoking `docker
+# compose up`/`wait-for-prod-health` — on every burn-in invocation even though the
+# e2e-testing.yml burn-in job already brought the stack up itself, with its own retry
+# loop, a step earlier). `ci-test-e2e-shard` already had this split; burn-in did not
+# (#550 pass 7 item 5).
+ci-test-e2e-burnin: ## Re-run E2E_BURNIN_SPECS E2E_BURNIN_REPEATS times with retries off, assuming the prod environment is already up
 	$(run-e2e-burnin)
 
 check-e2e-flakes: ## Grade a Playwright JSON report for flakes, host-only (FLAKE_MODE=retry-pass|burn-in|census, FLAKE_CHANGED_SPECS=<specs>, FLAKE_CENSUS_VERDICT_FILE=<path>)

@@ -276,13 +276,14 @@ jobs:
           npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
           bun install --frozen-lockfile
 
-      # `test-e2e-burnin` depends on `start-prod` (Makefile), so the suite below builds
-      # and starts the same "website-prod" container the shard job above does — just
-      # through Make's prerequisite graph instead of an explicit step. Starting it
-      # explicitly here first, with the shard job's own retry-on-pull-failure loop, lets
-      # the export below run against a container that is actually up, and makes the
-      # later `make test-e2e-burnin` prerequisite a cheap no-op rather than an unretried
-      # second bring-up between the retry and Playwright.
+      # Builds and starts the same "website-prod" container the shard job above does,
+      # with the same retry-on-pull-failure loop, so the export below runs against a
+      # container that is actually up. The burn-in step further down calls
+      # `ci-test-e2e-burnin` rather than `test-e2e-burnin` precisely so it does not carry
+      # `start-prod` as a Make prerequisite — that target is phony, so Make would
+      # otherwise re-run its full recipe (regenerating localization, re-invoking `docker
+      # compose up`/`wait-for-prod-health`) a second, unretried time between this step
+      # and Playwright, same as `ci-test-e2e-shard` already avoids for the shard job.
       - name: Start the production stack
         run: |
           set -uo pipefail
@@ -292,8 +293,10 @@ jobs:
             if make start-prod ECR_MIRROR="$mode"; then
               exit 0
             fi
-            echo "::warning::start-prod attempt $attempt failed; retrying after a pause"
-            sleep $((attempt * 30))
+            if [ "$attempt" -lt 5 ]; then
+              echo "::warning::start-prod attempt $attempt failed; retrying after a pause"
+              sleep $((attempt * 30))
+            fi
           done
           echo "::error::start-prod failed five times"
           exit 1
@@ -312,7 +315,7 @@ jobs:
         continue-on-error: true
         env:
           CHANGED_SPECS: ${{ needs.changed-specs.outputs.specs }}
-        run: make test-e2e-burnin E2E_BURNIN_SPECS="$CHANGED_SPECS"
+        run: make ci-test-e2e-burnin E2E_BURNIN_SPECS="$CHANGED_SPECS"
 
       - name: Grade the burn-in
         env:

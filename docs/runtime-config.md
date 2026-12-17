@@ -109,7 +109,18 @@ reader on the paint path, one schema-validated layer used off that path.
 
 In a production export, `pages/_document.tsx` always embeds `NEUTRAL_RUNTIME_CONFIG` via
 `serializeRuntimeConfig` in a single `<script type="application/json" id="runtime-config">`
-element — the container-start init step is what rewrites it there, and this repository's
+element. It renders that element with `next/script` (`strategy="beforeInteractive"`,
+the serialized string passed as `children`) rather than a raw `<script>` with
+`dangerouslySetInnerHTML`: Next's `pages/_document` runtime still assigns the string
+directly to the element's HTML without passing it through React's text-node escaping (so
+`serializeRuntimeConfig`'s `<` → `<` escaping survives untouched, with no added
+`&quot;`), but that happens inside `next/script`, not in this repository's JSX — which is
+what keeps the `react/no-danger` ESLint rule clean on `pages/_document.tsx`. The rendered
+tag also carries a `data-nscript="beforeInteractive"` attribute Next adds on its own; both
+the DOM reader (`source.ts`'s `document.getElementById`) and the regex-based rewriter
+(`render-runtime-config.mjs`'s block pattern) are already tolerant of extra attributes and
+attribute order, so this changes nothing downstream — the container-start init step is
+what rewrites it there, and this repository's
 production image `Dockerfile` does not yet run that init step: its `production` stage's
 `CMD` serves `out/` with `serve` directly, so **every document currently shipped from that
 image still carries the neutral `.invalid` placeholder, not a rendered endpoint**, and

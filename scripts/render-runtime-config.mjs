@@ -116,6 +116,14 @@ function resolveRealPath(dir) {
 // refused outright, since "the current directory" is never the intended emptyDir mount.
 // The containment checks run against `fs.realpathSync`-resolved paths so a symlink
 // aliasing `targetDir` to (or into) `sourceDir` is caught here, before any deletion.
+//
+// The literal `'.'` check above only catches a `targetDir` that is LEXICALLY the current
+// directory; it says nothing about a symlink that merely RESOLVES to it (e.g. a `targetDir`
+// pointing at a relative/differently-spelled path whose realpath happens to be the
+// process's cwd). Emptying the cwd is catastrophic on its own — it can delete the
+// entire checkout/container filesystem the script itself is running from — regardless of
+// whether `sourceDir` happens to sit inside, outside, or unrelated to it, so this is
+// checked independently of (and before) the source/target containment checks below.
 export function assertSafeTargetDir(sourceDir, targetDir) {
   if (!targetDir || targetDir.trim() === '') {
     throw new Error('RUNTIME_CONFIG_TARGET_DIR must not be empty');
@@ -126,8 +134,15 @@ export function assertSafeTargetDir(sourceDir, targetDir) {
       `RUNTIME_CONFIG_TARGET_DIR must not be the current directory (got "${targetDir}")`
     );
   }
-  const realSource = resolveRealPath(sourceDir);
   const realTarget = resolveRealPath(targetDir);
+  const realCwd = resolveRealPath('.');
+  if (realTarget === realCwd) {
+    throw new Error(
+      `RUNTIME_CONFIG_TARGET_DIR ("${targetDir}") resolves to the current directory ` +
+        `("${realCwd}"); refusing to empty it`
+    );
+  }
+  const realSource = resolveRealPath(sourceDir);
   if (realSource === realTarget) {
     throw new Error(
       `RUNTIME_CONFIG_TARGET_DIR must not equal the source directory (both resolve to "${realTarget}")`

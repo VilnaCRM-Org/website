@@ -325,6 +325,25 @@ describe('render-runtime-config script', () => {
         fs.rmSync(symlinkAlias, { force: true });
       }
     });
+
+    // The literal "." check only catches a LEXICALLY current-directory targetDir; a
+    // symlink that RESOLVES to the cwd, with a sourceDir that is neither inside nor
+    // equal to it, slipped past every other check (equal/contains/inside all compare
+    // sourceDir against targetDir, and this sourceDir is related to neither) before
+    // #550 pass 7 item 6, which would have emptied the entire current working directory.
+    it('rejects a symlink aliasing the target dir to the cwd, source outside it, before deletion (negative, #550 pass 7 item 6)', () => {
+      const symlinkAlias = path.join(
+        os.tmpdir(),
+        `runtime-config-cwd-alias-${process.pid}-${Date.now()}`
+      );
+      fs.symlinkSync(process.cwd(), symlinkAlias, 'dir');
+
+      try {
+        expect(() => assertSafeTargetDir(sourceDir, symlinkAlias)).toThrow(/current directory/);
+      } finally {
+        fs.rmSync(symlinkAlias, { force: true });
+      }
+    });
   });
 
   describe('assertNoProductionLoopback (#550 pass 4 item B)', () => {
@@ -521,6 +540,31 @@ describe('render-runtime-config script', () => {
         expect(stderr.mock.calls.some(call => String(call[0]).includes('equal'))).toBe(true);
         expect(fs.existsSync(path.join(sourceDir, 'index.html'))).toBe(true);
         expect(fs.existsSync(path.join(sourceDir, 'nested', 'page.html'))).toBe(true);
+        expect(exitSpy).toHaveBeenCalledWith(1);
+      } finally {
+        fs.rmSync(symlinkAlias, { force: true });
+      }
+    });
+
+    it('exits non-zero naming a symlink-aliased target dir to the cwd, before anything is deleted (negative, #550 pass 7 item 6)', () => {
+      const symlinkAlias = path.join(
+        os.tmpdir(),
+        `runtime-config-cwd-alias-${process.pid}-${Date.now()}`
+      );
+      fs.symlinkSync(process.cwd(), symlinkAlias, 'dir');
+
+      try {
+        expect(() =>
+          run({
+            sourceDir,
+            targetDir: symlinkAlias,
+            env: { RUNTIME_GRAPHQL_API_URL: 'https://api.example.com/graphql' },
+          })
+        ).toThrow('process.exit was called');
+        expect(stderr.mock.calls.some(call => String(call[0]).includes('current directory'))).toBe(
+          true
+        );
+        expect(fs.existsSync(path.join(sourceDir, 'index.html'))).toBe(true);
         expect(exitSpy).toHaveBeenCalledWith(1);
       } finally {
         fs.rmSync(symlinkAlias, { force: true });

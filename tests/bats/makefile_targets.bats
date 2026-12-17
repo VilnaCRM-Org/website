@@ -6,6 +6,23 @@ setup() {
   setup_makefile_test_env
 }
 
+# A docker stub that records every argv entry on its own line, so a test can tell two
+# words from one argument that happens to contain a space: `assert_log_contains`/the
+# command log join argv with spaces and cannot make that distinction (mirrors
+# tests/bats/lint_workflows.bats's `create_argv_recording_docker_stub`, #550 pass 7 item 7).
+create_argv_recording_docker_stub() {
+  export ARGV_SEEN="$BATS_TEST_TMPDIR/argv-seen"
+  : >"$ARGV_SEEN"
+
+  cat >"$STUB_BIN_DIR/docker" <<'EOF'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "${COMMAND_LOG:?}"
+printf '%s\n' "$@" > "${ARGV_SEEN:?}"
+exit 0
+EOF
+  chmod +x "$STUB_BIN_DIR/docker"
+}
+
 @test "help lists the Bats entry point" {
   run_make_target help
   [ "$status" -eq 0 ]
@@ -1198,12 +1215,27 @@ STUB
 # `docker compose exec` does not inherit the host's environment (#550 pass 6 item 9), so
 # in the default container executor the six leak-check vars must be forwarded through
 # `env` INSIDE the exec, exactly like MUTATION_SHARD_INDEX already is for test-mutation-shard.
+#
+# Each of the six is set to its own sentinel value (#550 pass 7 item 3) rather than relying
+# on them being unset in the ambient environment: a bats run on a machine/CI step that
+# happens to export one of these six names (e.g. a stray NEXT_PUBLIC_SENTRY_DSN left over
+# from another job) would otherwise forward a non-empty value while this test still asserted
+# an empty one, passing or failing for a reason unrelated to the Makefile's own forwarding.
+# Make command-line variable assignments (passed through run_make_target) take precedence
+# over any inherited environment variable, so these sentinels are deterministic regardless
+# of what the caller's shell exports.
 @test "lint-runtime-config forwards the six leak-check vars through env in the default container executor" {
   reset_command_log
 
-  run_make_target lint-runtime-config
+  run_make_target lint-runtime-config \
+    NEXT_PUBLIC_GRAPHQL_API_URL='sentinel-graphql-api-url' \
+    NEXT_PUBLIC_API_URL='sentinel-api-url' \
+    NEXT_PUBLIC_DEVELOPMENT_API_URL='sentinel-development-api-url' \
+    NEXT_PUBLIC_SENTRY_DSN='sentinel-sentry-dsn' \
+    NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE='sentinel-sample-rate' \
+    NEXT_PUBLIC_GA_MEASUREMENT_ID='sentinel-ga-measurement-id'
   [ "$status" -eq 0 ]
-  assert_log_contains 'compose exec -T dev env NEXT_PUBLIC_GRAPHQL_API_URL= NEXT_PUBLIC_API_URL= NEXT_PUBLIC_DEVELOPMENT_API_URL= NEXT_PUBLIC_SENTRY_DSN= NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE= NEXT_PUBLIC_GA_MEASUREMENT_ID= node scripts/lint-runtime-config.mjs out'
+  assert_log_contains 'compose exec -T dev env NEXT_PUBLIC_GRAPHQL_API_URL=sentinel-graphql-api-url NEXT_PUBLIC_API_URL=sentinel-api-url NEXT_PUBLIC_DEVELOPMENT_API_URL=sentinel-development-api-url NEXT_PUBLIC_SENTRY_DSN=sentinel-sentry-dsn NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=sentinel-sample-rate NEXT_PUBLIC_GA_MEASUREMENT_ID=sentinel-ga-measurement-id node scripts/lint-runtime-config.mjs out'
 }
 
 # S19.1 (docs/runtime-config.md): deliberately not yet in `lint`/CI_LINT_TARGETS --
@@ -1232,6 +1264,30 @@ STUB
   run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
   [ "$status" -eq 0 ]
   assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=http://localhost:4000/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
+}
+
+# #550 pass 7 item 7: every forwarded env assignment in lint-runtime-config and
+# render-runtime-config is quoted in the Makefile so a value containing shell-meaningful
+# characters (a comma-separated list with spaces, a URL with query characters) reaches
+# `env` as exactly one argument. Without the quoting, Make's textual substitution of
+# $(RUNTIME_TRACE_PROPAGATION_TARGETS) would leave the unquoted value's internal space
+# exposed to the shell's own word-splitting when the recipe line runs, splitting one
+# `RUNTIME_TRACE_PROPAGATION_TARGETS=https://a.example.com,` assignment and a stray bare
+# `https://b.example.com` word apart -- a defect `assert_log_contains` cannot see on its
+# own, because joining argv back with spaces for the command log makes that broken,
+# two-word form byte-identical to the correct, single-argument form. Only inspecting argv
+# boundaries directly (`create_argv_recording_docker_stub`) tells them apart.
+@test "render-runtime-config forwards a comma-and-space-separated RUNTIME_TRACE_PROPAGATION_TARGETS as a single env argument" {
+  reset_command_log
+  create_argv_recording_docker_stub
+
+  run_make_target render-runtime-config \
+    RUNTIME_CONFIG_TARGET_DIR=/srv/rendered \
+    RUNTIME_TRACE_PROPAGATION_TARGETS='https://a.example.com, https://b.example.com'
+  [ "$status" -eq 0 ]
+  [ "$(grep -cx 'RUNTIME_TRACE_PROPAGATION_TARGETS=https://a.example.com, https://b.example.com' "$ARGV_SEEN")" -eq 1 ]
+  ! grep -qx 'https://b.example.com' "$ARGV_SEEN"
+  [ "$(grep -cx 'node' "$ARGV_SEEN")" -eq 1 ]
 }
 
 @test "contract targets shell out to Node and cover fetch, lint, checksum and baseline refresh" {
@@ -1568,6 +1624,17 @@ JSON
   run_make_target ci-test-e2e-shard E2E_SHARD_INDEX=3 E2E_SHARD_TOTAL=4
   [ "$status" -eq 0 ]
   assert_log_contains 'playwright test ./src/test/e2e --shard=3/4'
+  ! grep -q -- 'up -d' "$COMMAND_LOG"
+}
+
+# #550 pass 7 item 5: the e2e-testing.yml burn-in job already brings the prod stack up
+# itself, with its own retry loop, before it runs the burn-in — exactly like the shard
+# job does before ci-test-e2e-shard. Without ci-test-e2e-burnin, `test-e2e-burnin`'s
+# phony `start-prod` prerequisite would re-run that bring-up a second, unretried time.
+@test "ci-test-e2e-burnin repeats the changed specs without bringing prod up again" {
+  run_make_target ci-test-e2e-burnin E2E_BURNIN_SPECS=src/test/e2e/a.spec.ts E2E_BURNIN_REPEATS=3
+  [ "$status" -eq 0 ]
+  assert_log_contains 'playwright test src/test/e2e/a.spec.ts --repeat-each=3 --retries=0'
   ! grep -q -- 'up -d' "$COMMAND_LOG"
 }
 

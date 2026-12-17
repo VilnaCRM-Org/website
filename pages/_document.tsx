@@ -1,4 +1,5 @@
 import { Html, Head, Main, NextScript, DocumentProps } from 'next/document';
+import Script from 'next/script';
 
 import { getNodeEnv, getRuntimeEnv } from '@/config/env';
 import { GOLOS_PRELOAD_HREFS } from '@/config/Fonts/preload';
@@ -12,15 +13,9 @@ export default function Document({ __NEXT_DATA__ }: DocumentProps): React.ReactE
     <Html lang={resolveRouteLocale(__NEXT_DATA__.page)} dir="ltr">
       <Head>
         <meta charSet="utf-8" />
-        <script
-          type="application/json"
-          id={RUNTIME_CONFIG_ELEMENT_ID}
-          dangerouslySetInnerHTML={{
-            __html: serializeRuntimeConfig(
-              resolveDocumentRuntimeConfig(getNodeEnv(), getRuntimeEnv())
-            ),
-          }}
-        />
+        <Script type="application/json" id={RUNTIME_CONFIG_ELEMENT_ID} strategy="beforeInteractive">
+          {serializeRuntimeConfig(resolveDocumentRuntimeConfig(getNodeEnv(), getRuntimeEnv()))}
+        </Script>
         {GOLOS_PRELOAD_HREFS.map(href => (
           <link
             key={href}

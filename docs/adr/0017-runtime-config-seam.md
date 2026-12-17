@@ -24,7 +24,18 @@ once per build:
 - `pages/_document.tsx` embeds one inline `<script type="application/json"
 id="runtime-config">` data block carrying neutral, non-production placeholder values
   (`src/config/runtime/defaults.ts`) in a production export, which has no init step until
-  one is wired into the image at container start (S19.3/S7.8). In `next dev`
+  one is wired into the image at container start (S19.3/S7.8). It renders that block
+  through `next/script` (`strategy="beforeInteractive"`, the serialized string passed as
+  `children`) rather than a raw `<script>` with `dangerouslySetInnerHTML`: Next's own
+  `pages/_document` renderer still assigns the string to the element's `__html` directly
+  (never through React's text-node escaping, so none of `serializeRuntimeConfig`'s `<`
+  escaping gets undone by an added `&quot;`), but the escape hatch lives inside `next/script`
+  now, not in this repository's JSX, which is what satisfies the `react/no-danger` lint
+  gate. The rendered element also carries a `data-nscript="beforeInteractive"` attribute
+  Next adds itself; every reader/matcher of this block (`source.ts`'s
+  `document.getElementById`, `render-runtime-config.mjs`'s regex) is attribute-order- and
+  extra-attribute-tolerant by construction, so that attribute changes nothing downstream.
+  In `next dev`
   (`NODE_ENV==='development'`) there never will be an init step, so `Document` instead
   resolves the block itself from `RUNTIME_*` via `resolveDocumentRuntimeConfig`
   (`src/config/runtime/document-runtime-config.ts`), sharing the same env-to-candidate
@@ -45,7 +56,10 @@ id="runtime-config">` data block carrying neutral, non-production placeholder va
   normal case now that nothing sets them. It therefore detects a value actually left in
   the bundle, not a reintroduced `process.env.NEXT_PUBLIC_*` read by itself: a build that
   never sets one of those six variables gives the scan nothing to search for, even if
-  application code were to read it again.
+  application code were to read it again. It also only checks a VALUE when it is shaped
+  like a URL/host or is at least 8 characters long, so a short scalar such as
+  `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=0.1` is not detectable by this gate at all
+  (`docs/runtime-config.md`, T19.1.6).
 
 `src/config/env.ts` keeps only the values that have no per-environment reason to differ:
 locale and the contact/policy links.
