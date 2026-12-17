@@ -5,6 +5,11 @@
 - **Deciders:** website maintainers
 - **Related:** issues #341, #377, #363, #383
 
+**Retired (2026-12-11):** the AWS accounts this topology deployed through were emptied,
+and `deploy.yml` — the workflow this record describes triggering CodePipeline — was
+retired with them. The record below is left as written for history; it no longer
+describes how (or whether) the site is currently deployed.
+
 ## Context
 
 The site is a public marketing landing plus an interactive Swagger page. It has no

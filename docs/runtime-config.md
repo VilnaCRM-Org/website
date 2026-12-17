@@ -124,8 +124,9 @@ what rewrites it there, and this repository's
 production image `Dockerfile` does not yet run that init step: its `production` stage's
 `CMD` serves `out/` with `serve` directly, so **every document currently shipped from that
 image still carries the neutral `.invalid` placeholder, not a rendered endpoint**, and
-nothing in `.github/workflows/deploy.yml` or the CodePipeline it triggers runs the init
-step either. Wiring it in is S19.3/S7.8's job, not this story's, and that story also has to
+nothing in this repository's CI runs the init step either — `deploy.yml` and the
+CodePipeline it used to trigger were retired on 2026-12-11. Wiring the init step in is
+S19.3/S7.8's job, not this story's, and that story also has to
 package `scripts/render-runtime-config.mjs` together with its `zod` dependency (bundle it,
 or ship `node_modules` into the runtime image) — the `production` stage installs no
 `node_modules` at all today, so the unmodified script cannot run there yet. In `next dev`

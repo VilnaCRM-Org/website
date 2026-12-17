@@ -2,12 +2,11 @@
 # Synthetic uptime check — the positive path (issue #336).
 #
 # Until this landed, nothing in the repository would tell anyone the production
-# site was down: the post-deploy smoke in deploy.yml only ever runs after a push
-# to main, and it skips while the PRODUCTION_SITE_URL variable is unset. This is
-# the half of the scheduled check (.github/workflows/uptime-check.yml) that
-# proves the site is UP: the two documents a visitor actually lands on must both
-# answer. `make smoke-prod` runs the same script after a deploy (issue #329),
-# with a longer retry budget, so the two checks cannot disagree about "up".
+# site was down. This is the half of the scheduled check
+# (.github/workflows/uptime-check.yml) that proves the site is UP: the two
+# documents a visitor actually lands on must both answer. `make smoke-prod`
+# runs the same script by hand (issue #329), with a longer retry budget, so the
+# two checks cannot disagree about "up".
 #
 # Each path is graded on four things, and every gap is reported in one line so
 # the incident issue names the whole shape rather than the first miss:
@@ -20,8 +19,7 @@
 #   * a body marker, a case-insensitive ERE — `__next` or `<title` for the
 #     homepage, `swagger` for /swagger (the page's own chunk path and
 #     __NEXT_DATA__ name it, the homepage does not), so a /swagger rewritten to
-#     the homepage document is caught. These are the markers the inline
-#     deploy.yml probe used before #329 moved it here.
+#     the homepage document is caught.
 #
 # The negative path — an unknown URI must produce the site's own 404 — is a
 # different contract with its own incident history, and it is graded by

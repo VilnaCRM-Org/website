@@ -3,7 +3,6 @@ name: ci health alerts
 on:
   workflow_run:
     workflows:
-      - website
       - Generate Changelog and Create Release
       # CodeQL, so a scan that fails on main (a new blocking alert, or the
       # weekly re-scan finding one) reaches the same tracking issue (#383).
@@ -43,11 +42,11 @@ on:
     # `security testing` also runs on every pull request; without this filter
     # every PR run would dispatch this workflow and queue on its shared
     # concurrency group. workflow_run.branches filters on the branch the
-    # TRIGGERING run executed on, and `website` / `Generate Changelog and Create
-    # Release` both trigger only on push to main, so this is behaviour-neutral
-    # for them. The step-level `event != 'pull_request'` guard below covers the
-    # one case this filter cannot: a fork pull request whose head branch is
-    # itself named `main`.
+    # TRIGGERING run executed on, and `Generate Changelog and Create Release`
+    # triggers only on push to main, so this is behaviour-neutral for it. The
+    # step-level `event != 'pull_request'` guard below covers the one case this
+    # filter cannot: a fork pull request whose head branch is itself named
+    # `main`.
     branches:
       - main
   schedule:
@@ -70,9 +69,9 @@ on:
           - recovery
         default: sweep
       workflow_name:
-        description: 'Monitored workflow name for mode=failure|recovery (its `name:`, e.g. website)'
+        description: 'Monitored workflow name for mode=failure|recovery (its `name:`, e.g. security testing)'
         type: string
-        default: website
+        default: security testing
       dry_run:
         description: 'Report what would be filed, commented or closed instead of writing it'
         type: boolean
@@ -93,10 +92,10 @@ concurrency:
 jobs:
   alert:
     # Post-merge detection half of CI health (#365): even a perfect PR gate says
-    # nothing once main, the deploy workflow, or the release workflow breaks and
-    # nobody is told. This files/refreshes a labelled tracking issue on those
-    # failures and on a red default branch, and closes it on recovery. It has no
-    # pull_request trigger, so it never gates a PR.
+    # nothing once main or the release workflow breaks and nobody is told. This
+    # files/refreshes a labelled tracking issue on those failures and on a red
+    # default branch, and closes it on recovery. It has no pull_request
+    # trigger, so it never gates a PR.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

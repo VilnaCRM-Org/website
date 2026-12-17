@@ -25,8 +25,9 @@ not honour it.
 
 ## How the function reaches CloudFront
 
-Nothing in this repository deploys the function. `.github/workflows/deploy.yml` only
-starts the website CodePipeline, which builds the export and syncs it to S3. The function
+Nothing in this repository deploys the function. `.github/workflows/deploy.yml`, which
+used to start the website CodePipeline that built the export and synced it to S3, was
+retired on 2026-12-11 along with the AWS accounts it deployed through. The function
 itself is a Terraform resource in the `website-infrastructure` repository
 (`terraform/app/modules/aws/cloudfront/function.tf`): an `aws_cloudfront_function` whose
 `code` is an HTTP fetch of the raw `scripts/cloudfront_routing.js` on this repository's
@@ -35,19 +36,18 @@ behaviour on the `viewer-request` event.
 
 Two consequences follow:
 
-- **A `ROUTE_MAP` change is not live after a website deploy.** It goes live when someone
-  runs a Terraform plan and apply of the website stack against the production account and
-  the plan shows the function's `code` changing. Until then the CDN runs the previously
-  applied version, and only the post-deploy smoke test — which needs the
-  `PRODUCTION_SITE_URL` repository variable to be set — can tell the difference.
+- **A `ROUTE_MAP` change is not live after a merge.** It goes live when someone runs a
+  Terraform plan and apply of the website stack against the production account and the
+  plan shows the function's `code` changing. Until then the CDN runs the previously
+  applied version, and only a manual `make smoke-prod` run can tell the difference.
 - **Terraform reads `main`, not a tag or a branch.** The size fix, or any routing change,
   has to be merged before the plan is run, and the plan should show exactly one change.
 
 The same module declares no resource for `scripts/cloudfront_security_headers.js` as of
 September 2026, so the viewer-response association described in
-[`security-headers.md`](security-headers.md) is a target state until the post-deploy
-header probe confirms it. `docs/deployment-runbook.md` carries the operator-facing version
-of this.
+[`security-headers.md`](security-headers.md) is a target state until a manual
+`make smoke-prod` header probe confirms it. `docs/deployment-runbook.md` carries the
+operator-facing version of this.
 
 ## Fail-closed by construction (issue #383)
 
@@ -179,8 +179,8 @@ availability.
   an unconditional origin pass-through, and both functions fit the quota.
 - `scripts/ci/verify-edge-allowlist.mjs` — completeness and minimality against a real
   export.
-- `scripts/ci/smoke-response-shape.sh` — the deployed distribution's negative path,
-  after every production deploy once `PRODUCTION_SITE_URL` is set.
+- `scripts/ci/smoke-response-shape.sh` — the deployed distribution's negative path, run
+  by hand through `make smoke-prod`.
 
 The `cache-control` the function sets on the synthetic 404 is one of three cache classes
 the export produces; the other two, and who owns their headers, are in

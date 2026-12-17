@@ -116,10 +116,9 @@ removed.
 
 - **Concurrency.** Every workflow declares a `concurrency` group keyed on the PR
   (or ref). PR checks set `cancel-in-progress: true`, so a new push cancels the
-  superseded run instead of letting its slow jobs run to completion. The deploy,
-  release, and sandbox workflows use `cancel-in-progress: false` — a production
-  trigger must never be aborted mid-run, so newer pushes queue behind the
-  current one.
+  superseded run instead of letting its slow jobs run to completion. The release
+  workflow uses `cancel-in-progress: false` — a release trigger must never be
+  aborted mid-run, so newer pushes queue behind the current one.
 - **Container-always execution (issue #399).** The lint and test jobs run the same
   `make <target>` you run locally, inside the same dev container. Each one checks
   out, runs the `./.github/actions/dev-container` composite action — which builds
@@ -496,7 +495,7 @@ it once:
 
 #### Production safety guardrails
 
-`make lint-prod-guardrails` (inside `make lint`) enforces seven invariants that
+`make lint-prod-guardrails` (inside `make lint`) enforces six invariants that
 otherwise only hold in production:
 
 - Every workflow that assumes an AWS role or cuts a release, on a
@@ -515,31 +514,22 @@ otherwise only hold in production:
   reachable from any trigger other than `pull_request` declares an
   `environment:`, so its protection rules stand in front of the role (issue
   #375). `pull_request` alone is exempt: naming an environment changes the OIDC
-  subject the job mints, and the deployed sandbox role's trust policy does not
-  accept the new subject, so the key would fail `sts:AssumeRoleWithWebIdentity`
-  on every pull request. Widening those trust policies is what lifts the
-  exemption; `.github/sandbox_workflows.md` records the required order. The
-  sandbox roles are not the only ones: no role's committed Terraform accepts an
-  environment subject, `website-deploy-trigger-role` included, so the `deploy`
-  job has failed at `Configure AWS Credentials` on every push to `main` since
-  2026-09-22 (issue #494). The fix is that role's trust policy, landed in the
-  infrastructure repository's Terraform and applied by its pipeline — never a
-  console edit, which the next apply reverts, and never removing
-  `environment: production`, which this invariant requires.
+  subject the job mints, and the role's trust policy has to accept that exact
+  subject or the key would fail `sts:AssumeRoleWithWebIdentity` on every run;
+  widening the trust policy is what lifts the exemption. No workflow in this
+  repository currently assumes an AWS role: `deploy.yml` and the
+  sandbox-creation/sandbox-deletion pair were retired on 2026-12-11 when the AWS
+  accounts they deployed through were emptied, along with the sandbox-lifecycle
+  invariant this gate used to hold (issue #380) — that assertion existed only to
+  audit those two workflows' CodePipeline triggers and would fail
+  unconditionally with nothing left to find them. This environment-gate
+  invariant stays, dormant, ready to catch a future workflow that reintroduces
+  an AWS role without an environment in front of it.
 - A `run:` step that appends a credential-named variable (`TOKEN`, `SECRET`,
   `PASSWORD`, `PRIVATE_KEY`, `CREDENTIAL`) to `$GITHUB_ENV` or `$GITHUB_OUTPUT`
   prints `::add-mask::` for that value earlier in the same step, so it is
   redacted before it is persisted into every later step's log. Masking a
   different value does not count, and a read of the file is not a write.
-- The sandbox lifecycle is symmetric (issue #380): the workflow that starts the
-  `sandbox-creation` pipeline triggers on `pull_request` and nothing else, never
-  on the `closed` type (a creator listing it would re-provision the sandbox as
-  the deleter tears it down), and
-  the one that starts `sandbox-deletion` triggers on `pull_request` with
-  `closed` as its only type and on nothing else. A sandbox created by a bare push, a manual dispatch
-  or a schedule has no closing pull request to reclaim it and is billed until
-  someone notices. The gate finds both workflows by the pipeline they start,
-  not by filename, and fails closed when it cannot see either one.
 
 #### Adding a page under `pages/`
 

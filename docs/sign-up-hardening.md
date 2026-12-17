@@ -176,8 +176,9 @@ can hold is client-side, so the model is written down here to keep that limit vi
 
 Scripts that call the API directly bypass every row of the last column; that is why the
 server-side column is marked authoritative and this note is not a substitute for it. The
-sandbox-cost half of #380 (an orphaned AWS environment per branch push) is a CI/CD
-control, held by assertion G of `make lint-prod-guardrails`.
+sandbox-cost half of #380 (an orphaned AWS environment per branch push) was a CI/CD
+control, held by `make lint-prod-guardrails` until the per-PR sandbox and the AWS
+accounts it ran in were retired on 2026-12-11.
 
 ### The honeypot (`auth-form/honeypot-field.tsx`, `auth-form/submit-handler.ts`)
 

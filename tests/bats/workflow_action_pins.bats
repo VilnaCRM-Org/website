@@ -3,8 +3,8 @@
 # Every `uses:` in the repository must name an immutable commit (issue #375, F3).
 #
 # A tag or branch can be repointed upstream, and autorelease.yml (release App
-# key, `contents: write`) and deploy.yml (prod deploy role) sit on the path that
-# auto-ships `main`. zizmor (make lint-workflows) also reports unpinned refs, but
+# key, `contents: write`) sits on the path that auto-ships `main`. zizmor
+# (make lint-workflows) also reports unpinned refs, but
 # only through its policy defaults at a severity threshold, and a `docker://` tag
 # falls below that threshold; this gate states the rule itself, parses every
 # document with js-yaml (a SHA in a trailing comment is not the ref), and needs no
@@ -360,12 +360,12 @@ write_workflow() {
 }
 
 @test "a workflow in a .yaml file is scanned too" {
-  write_workflow deploy.yaml "- uses: aws-actions/configure-aws-credentials@v4"
+  write_workflow release.yaml "- uses: aws-actions/configure-aws-credentials@v4"
 
   run scan_action_pins "$FIXTURE"
 
   [ "$status" -ne 0 ]
-  [[ "$output" == *'.github/workflows/deploy.yaml|'* ]]
+  [[ "$output" == *'.github/workflows/release.yaml|'* ]]
 }
 
 @test "a workflow the parser cannot read fails instead of passing unscanned" {

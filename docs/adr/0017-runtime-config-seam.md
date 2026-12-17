@@ -100,9 +100,10 @@ locale and the contact/policy links.
   commit.
 - The init step is not operational anywhere yet. This repository's `production` Dockerfile
   stage serves `out/` with `serve` only — it has no `node_modules`, so
-  `scripts/render-runtime-config.mjs` cannot run there unmodified — and neither
-  `.github/workflows/deploy.yml` nor the CodePipeline it triggers calls it either. Every
-  document shipped from either path still carries the neutral `.invalid` placeholder.
+  `scripts/render-runtime-config.mjs` cannot run there unmodified — and nothing in this
+  repository's CI calls it either (`.github/workflows/deploy.yml` and the CodePipeline it
+  used to trigger, which this ADR originally named here, were retired on 2026-12-11).
+  Every document shipped still carries the neutral `.invalid` placeholder.
   S19.3/S7.8 must wire an init/entry step into one of those paths AND package the script
   with its `zod` dependency (bundle it, or ship `node_modules` into the runtime image) —
   this ADR's "one image serves every environment" benefit is therefore not yet realized.

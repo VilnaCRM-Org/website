@@ -50,9 +50,9 @@ every thirty minutes and on `workflow_dispatch`. It probes the origin named by t
 `PRODUCTION_SITE_URL` repository variable when one is set, and otherwise the committed
 canonical origin `https://vilnacrm.com` — the one
 [`public/.well-known/security.txt`](../../public/.well-known/security.txt) publishes as
-`Canonical`. That fallback is deliberate: the post-deploy smoke below reads the same
-variable, and because the variable was never set the smoke has skipped on every deploy so
-far. The uptime check is live without any repository configuration.
+`Canonical`. The uptime check is live without any repository configuration, and —
+since the AWS-triggered deploy workflow was retired on 2026-12-11 (see below) — it is
+now the only automated probe of production this repository runs.
 
 Two scripts run, and both always report:
 
@@ -62,15 +62,15 @@ Two scripts run, and both always report:
   that matches the path's marker: `__next` or `<title` for the homepage, `swagger` for
   `/swagger`, so a `/swagger` rewritten to the homepage document is caught. A `200` with
   an `application/xml` body is an S3 error document, not the site, which is why the status
-  alone is not trusted. `make smoke-prod` runs the same script after a deploy with a
-  longer retry budget.
+  alone is not trusted. `make smoke-prod` runs the same script by hand with a longer
+  retry budget.
 - **Negative path** —
   [`scripts/ci/smoke-response-shape.sh`](../../scripts/ci/smoke-response-shape.sh), the
-  same script the deploy smoke runs. An unknown URI must produce the site's own `404`
+  same script `make smoke-prod` runs. An unknown URI must produce the site's own `404`
   with a body and `text/html` — every production incident this site has had was on that
   path (#226, #229, #235, #249). A well-formed `404` that is not the branded edge document
   is only a `::warning::` here and files no incident; `make smoke-prod` passes
-  `--require-branded`, so after a deploy the same condition fails.
+  `--require-branded`, so the same condition fails there.
 
 Each script retries four times, fifteen seconds apart, so one dropped connection is not
 an outage and a real outage is not hidden until the next run. On any failure the workflow
@@ -92,35 +92,29 @@ UPTIME_ATTEMPTS=1 ./scripts/ci/uptime-check.sh https://vilnacrm.com
 SMOKE_ATTEMPTS=1 ./scripts/ci/smoke-response-shape.sh https://vilnacrm.com
 ```
 
-### The post-deploy smoke test (wired, currently skipped)
+### The deploy and sandbox smoke tests (retired)
 
-[`deploy.yml`](../../.github/workflows/deploy.yml)'s `post-deploy-smoke` job probes the
-live site after every push to `main` — the same positive markers, the full
-security-header policy on a page and an asset, and the negative path. The
-[deployment runbook](../deployment-runbook.md#post-deploy-smoke-test) describes every
-assertion.
-
-It is gated on `vars.PRODUCTION_SITE_URL != ''`, and that variable has never been set (the
-repository's only variables are `NODE_VERSION` and `PROD_BUCKET_NAME`), so **the job has
-skipped on every production deploy to date**. Nothing verifies that what shipped works
-until the next scheduled uptime run, up to thirty minutes later. The sandbox twin in
-`sandbox-creating.yml` is gated on `SANDBOX_SITE_URL_TEMPLATE` and is skipped for the same
-reason.
-
-To arm it, follow
-[the one-time setup](../deployment-runbook.md#one-time-setup) in the deployment runbook.
-A failed smoke then reaches the `ci-alert` label through `ci-health-alerts.yml`, which
-lists the `website` workflow (see the next section).
+The AWS accounts this site deployed through were emptied on 2026-12-11.
+`deploy.yml` (whose `post-deploy-smoke` job used to probe the live site after
+every push to `main` — the same positive markers, the full security-header
+policy on a page and an asset, and the negative path) and the
+`sandbox-creating.yml` / `sandbox-deleting.yml` pair were retired with it, along
+with the `PRODUCTION_SITE_URL`-gated and `SANDBOX_SITE_URL_TEMPLATE`-gated post-deploy
+and post-create smoke jobs they ran. The same assertions remain available as a
+manual tool — `make smoke-prod SITE_URL=…`, described in the
+[deployment runbook](../deployment-runbook.md#smoke-test) — but nothing in this
+repository's CI runs it automatically any more. The scheduled uptime check
+above is the only automated probe of production left.
 
 ## CI health and the release ledger
 
 ### `ci-health-alerts.yml`
 
-Listens through `workflow_run` to the deploy (`website`), release, CodeQL, secrets-scan
-and dev-container workflows, files or refreshes a `ci-alert` issue when one of them fails
-on `main`, closes it on recovery, and sweeps `main` daily at 06:00 UTC for a red
-default branch. `make lint-prod-guardrails` fails a pull request if a privileged workflow
-runs on a non-pull-request trigger without being listed there.
+Listens through `workflow_run` to the release, CodeQL, secrets-scan and dev-container
+workflows, files or refreshes a `ci-alert` issue when one of them fails on `main`,
+closes it on recovery, and sweeps `main` daily at 06:00 UTC for a red default branch.
+`make lint-prod-guardrails` fails a pull request if a privileged workflow runs on a
+non-pull-request trigger without being listed there.
 
 Until issue #325 it had never delivered: the workflow had no checkout step and set no
 `GH_REPO`, so every `gh issue list` in it failed with
@@ -144,15 +138,6 @@ bot's, as one comment each on the permanent `Release and bot-push audit log` iss
 anomalies — a deleted release, an unexpected bot, a force-push — onto `ci-alert`. Read
 [what the ledger cannot prove](../release-audit.md#what-the-ledger-cannot-prove) before
 treating a record as evidence.
-
-### Logs outside this repository
-
-The GitHub Actions log of a `website` run shows only that CodePipeline was **triggered**.
-The build and the publish to S3 happen in the AWS account, asynchronously, and their logs
-are in CloudWatch under the pipeline's log groups — see
-[Monitoring and Logging Recommendations](../../.github/website_deployment.md#monitoring-and-logging-recommendations)
-in the deployment notes. Access to that account is held by the infrastructure
-maintainers, not granted by this repository.
 
 ## Application telemetry — wired, currently sending nothing
 
@@ -249,8 +234,8 @@ this gate (`docs/runtime-config.md`, T19.1.6).
 - **One vantage point.** The uptime check runs on a GitHub-hosted runner. A regional CDN
   fault it cannot see, a GitHub Actions outage, or a delayed schedule (GitHub does not
   guarantee cron timing under load) each read as silence rather than as an alert.
-- **Thirty-minute detection window** at best, and no post-deploy verification at all until
-  `PRODUCTION_SITE_URL` is set.
+- **Thirty-minute detection window** at best, and no automated post-deploy verification at
+  all now that `deploy.yml` is retired — `make smoke-prod` has to be run by hand.
 - **No production error telemetry** until the Sentry DSN is committed. The error
   boundary, the Apollo `ErrorLink` and the PII scrubbers are wired and tested, but they
   report nowhere without it.

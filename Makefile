@@ -780,7 +780,7 @@ lint-security-txt: ## Validate the published RFC 9116 security.txt (fields + Exp
 lint-placeholders: ## Fail on template placeholder tokens in the shipped sources, env files and README (issue #327)
 	@bash scripts/ci/check-placeholders.sh
 
-lint-prod-guardrails: ## Enforce the production-safety invariants (privileged-workflow alerting, fail-closed edge routing, no source maps, symmetric sandbox lifecycle)
+lint-prod-guardrails: ## Enforce the production-safety invariants (privileged-workflow alerting, fail-closed edge routing, no source maps, masked credentials)
 	$(DEV_READY) $(PM_EXEC) node scripts/ci/lint-prod-guardrails.mjs
 
 # S19.1 runtime-config seam (docs/runtime-config.md). Scans `out/` BEFORE
@@ -936,19 +936,22 @@ release-audit-dry-run: ## Dry-run the release audit against the live repo (host-
 
 # Host-only and OUTSIDE `lint` for the same reason as release-audit-dry-run:
 # it reads the GitHub Deployments API through `gh`, which the `production`
-# environment on deploy.yml populates on every push to main. Read-only by
-# construction; see docs/deployment-runbook.md, "Rollback procedure" (issue
-# #329). The script exits non-zero, with a distinct message, when gh is
-# missing, unauthenticated, or no successful production deployment exists.
+# environment on deploy.yml used to populate on every push to main until that
+# workflow was retired on 2026-12-11, so it now reports only deployments
+# recorded before that date. Read-only by construction; see
+# docs/deployment-runbook.md, "Rollback procedure" (issue #329). The script
+# exits non-zero, with a distinct message, when gh is missing, unauthenticated,
+# or no successful production deployment exists.
 rollback-info: ## Print the last successful production deployment (commit, ref, time, run URL) from the GitHub Deployments API (host-only, needs gh)
 	@bash scripts/ci/rollback-info.sh
 
 # Host-only, exactly like lint-docker-policy and rollback-info above: both
 # scripts are self-contained bash+curl+jq probes against a live origin (issues
 # #336, #363), need no node_modules, and the dev image they would exec into is
-# not where a production site lives. Wrapped here so deploy.yml's post-deploy
-# smoke step routes through the Makefile like every other command surface
-# (issue #331) instead of invoking the scripts by path.
+# not where a production site lives. This used to be wrapped here so
+# deploy.yml's post-deploy smoke step routed through the Makefile like every
+# other command surface (issue #331); that workflow was retired on 2026-12-11,
+# so this is now the manual entry point.
 #
 # Issue #329: the target fails when the homepage, /swagger OR the 404 misbehaves.
 # The positive half reuses the scheduled uptime check's script with a
@@ -960,7 +963,7 @@ rollback-info: ## Print the last successful production deployment (commit, ref, 
 # incident has been, so a homepage that hangs until the job timeout cannot keep
 # that verdict from printing. SITE_URL is required; each script's own usage
 # check is what fails a missing one (exit 2).
-smoke-prod: ## Probe SITE_URL's branded 404, homepage and /swagger after a production deploy (host-only; issues #329, #331)
+smoke-prod: ## Probe SITE_URL's branded 404, homepage and /swagger by hand (host-only; issues #329, #331)
 	rc=0; \
 	./scripts/ci/smoke-response-shape.sh "$(SITE_URL)" --require-branded || rc=$$?; \
 	UPTIME_ATTEMPTS="$${SMOKE_PROD_ATTEMPTS:-24}" UPTIME_DELAY="$${SMOKE_PROD_DELAY:-15}" \

@@ -14,11 +14,15 @@ create_argv_recording_docker_stub() {
   export ARGV_SEEN="$BATS_TEST_TMPDIR/argv-seen"
   : >"$ARGV_SEEN"
 
+  mv "$STUB_BIN_DIR/docker" "$STUB_BIN_DIR/docker.stock"
   cat >"$STUB_BIN_DIR/docker" <<'EOF'
 #!/usr/bin/env bash
-printf 'docker %s\n' "$*" >> "${COMMAND_LOG:?}"
-printf '%s\n' "$@" > "${ARGV_SEEN:?}"
-exit 0
+if [ "${1:-}" = compose ] && [ "${2:-}" = exec ]; then
+  printf 'docker %s\n' "$*" >> "${COMMAND_LOG:?}"
+  printf '%s\n' "$@" > "${ARGV_SEEN:?}"
+  exit 0
+fi
+exec "$(dirname "$0")/docker.stock" "$@"
 EOF
   chmod +x "$STUB_BIN_DIR/docker"
 }

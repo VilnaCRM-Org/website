@@ -7,6 +7,13 @@
   `Dockerfile`, `Makefile` (`build-out`), `.github/workflows/release-provenance.yml`,
   `scripts/cloudfront_routing.js`
 
+**Partially retired (2026-12-11):** `deploy.yml` and the CodePipeline it triggered,
+discussed throughout this record as the half of #325 this ADR explicitly deferred, were
+retired when the AWS accounts they deployed through were emptied — so the
+"CodePipeline-execution half" below stays open permanently rather than pending. The
+`out/version.json` and `release-provenance.yml` attestation this ADR actually ships are
+unaffected and remain as decided.
+
 ## Context
 
 Issue #325 bundles ten acceptance criteria for release/deploy traceability. ADR 0009

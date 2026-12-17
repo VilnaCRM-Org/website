@@ -137,17 +137,18 @@ It checks three things:
 3. The synthetic 404 from the routing function carries the same headers.
 
 The gate reasons about the checked-in handlers, not about production: it cannot see
-whether the functions are associated with the distribution. That is the post-deploy
-smoke test's job (below).
+whether the functions are associated with the distribution. That is the smoke test's
+job (below).
 
 Behaviour is additionally pinned by the edge unit layer
 (`make test-unit-edge`, 100% coverage) in `src/test/edge/`.
 
-After a deploy, the `post-deploy smoke test` job in
-[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) probes the live site
-with `curl -I` on `/` and on `/favicon.svg` and fails if the deployed distribution does
-not return the policy — that is what catches a missing function association, which no
-in-repo check can see.
+`make smoke-prod` probes the live site by hand with `curl -I` on `/` and on
+`/favicon.svg` and fails if the deployed distribution does not return the policy —
+that is what catches a missing function association, which no in-repo check can see.
+This used to run automatically as the `post-deploy smoke test` job in `deploy.yml`,
+retired on 2026-12-11 along with the AWS accounts it deployed through; there is no
+automated trigger for it any more.
 
 ## Verifying by hand
 
