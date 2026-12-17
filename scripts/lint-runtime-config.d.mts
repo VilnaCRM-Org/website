@@ -29,7 +29,7 @@ export function findLiteralHits(
 
 export function scanOutDir(
   outDir: string,
-  env?: NodeJS.ProcessEnv,
+  env?: Readonly<Record<string, string | undefined>>,
   readFile?: (filePath: string) => string
 ): LiteralHit[];
 

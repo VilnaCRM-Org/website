@@ -26,13 +26,16 @@ interface RuntimeConfig {
 interface RunOptions {
   sourceDir?: string;
   targetDir?: string;
-  env?: NodeJS.ProcessEnv;
+  env?: Readonly<Record<string, string | undefined>>;
 }
 
 type RenderModule = {
-  buildRuntimeConfigFromEnv: (env?: NodeJS.ProcessEnv) => RuntimeConfig;
+  buildRuntimeConfigFromEnv: (env?: Readonly<Record<string, string | undefined>>) => RuntimeConfig;
   assertSafeTargetDir: (sourceDir: string, targetDir: string) => void;
-  assertNoProductionLoopback: (config: RuntimeConfig, env: NodeJS.ProcessEnv) => void;
+  assertNoProductionLoopback: (
+    config: RuntimeConfig,
+    env: Readonly<Record<string, string | undefined>>
+  ) => void;
   copyBuildOutput: (sourceDir: string, targetDir: string) => void;
   listHtmlFiles: (dir: string) => string[];
   countRuntimeConfigBlocks: (html: string) => number;
@@ -83,9 +86,8 @@ describe('render-runtime-config script', () => {
   let targetDirs: string[];
 
   beforeAll(async () => {
-    const renderModule: RenderModule = (await import(
-      '../../../scripts/render-runtime-config.mjs'
-    )) as unknown as RenderModule;
+    const renderModule: RenderModule =
+      (await import('../../../scripts/render-runtime-config.mjs')) as unknown as RenderModule;
 
     buildRuntimeConfigFromEnv = renderModule.buildRuntimeConfigFromEnv;
     assertSafeTargetDir = renderModule.assertSafeTargetDir;
@@ -378,9 +380,7 @@ describe('render-runtime-config script', () => {
       const targetDir = makeTargetDir();
 
       expect(() => run({ sourceDir, targetDir, env: {} })).toThrow('process.exit was called');
-      expect(stderr.mock.calls.some(call => String(call[0]).includes('graphqlApiUrl'))).toBe(
-        true
-      );
+      expect(stderr.mock.calls.some(call => String(call[0]).includes('graphqlApiUrl'))).toBe(true);
     });
 
     it('exits non-zero naming the missing RUNTIME_CONFIG_TARGET_DIR (boundary)', () => {
@@ -421,9 +421,7 @@ describe('render-runtime-config script', () => {
           },
         })
       ).toThrow('process.exit was called');
-      expect(stderr.mock.calls.some(call => String(call[0]).includes('graphqlApiUrl'))).toBe(
-        true
-      );
+      expect(stderr.mock.calls.some(call => String(call[0]).includes('graphqlApiUrl'))).toBe(true);
     });
 
     it('renders a loopback graphqlApiUrl when RUNTIME_ENVIRONMENT is unset, e.g. the CI e2e harness (positive, #550 pass 4 item B)', () => {

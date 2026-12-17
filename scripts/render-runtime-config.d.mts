@@ -8,10 +8,15 @@ import type { RuntimeConfig } from '../src/config/runtime/types.ts';
 export function report(message: string): void;
 export function reportError(message: string): void;
 
-export function buildRuntimeConfigFromEnv(env: NodeJS.ProcessEnv): RuntimeConfig;
+export function buildRuntimeConfigFromEnv(
+  env: Readonly<Record<string, string | undefined>>
+): RuntimeConfig;
 
 /** Throws, naming the offending key, if RUNTIME_ENVIRONMENT=production and `config.graphqlApiUrl` or any `config.tracePropagationTargets` entry resolves to a loopback host. */
-export function assertNoProductionLoopback(config: RuntimeConfig, env: NodeJS.ProcessEnv): void;
+export function assertNoProductionLoopback(
+  config: RuntimeConfig,
+  env: Readonly<Record<string, string | undefined>>
+): void;
 
 /** Throws if `targetDir` is empty, `.`, equals `sourceDir`, contains it, or sits inside it. */
 export function assertSafeTargetDir(sourceDir: string, targetDir: string): void;
@@ -33,7 +38,7 @@ export function renderAll(targetDir: string, config: RuntimeConfig): number;
 export interface RunOptions {
   sourceDir?: string;
   targetDir?: string;
-  env?: NodeJS.ProcessEnv;
+  env?: Readonly<Record<string, string | undefined>>;
 }
 
 export function run(options?: RunOptions): void;

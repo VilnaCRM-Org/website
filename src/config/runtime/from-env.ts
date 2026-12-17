@@ -21,7 +21,9 @@ function numberOrEmpty(raw: string | undefined): number | string {
   return Number.isNaN(parsed) ? raw : parsed;
 }
 
-export function buildRuntimeConfigFromEnv(env: NodeJS.ProcessEnv): RuntimeConfigCandidate {
+export function buildRuntimeConfigFromEnv(
+  env: Readonly<Record<string, string | undefined>>
+): RuntimeConfigCandidate {
   return {
     graphqlApiUrl: env.RUNTIME_GRAPHQL_API_URL ?? '',
     sentryDsn: (env.RUNTIME_SENTRY_DSN ?? '').trim(),

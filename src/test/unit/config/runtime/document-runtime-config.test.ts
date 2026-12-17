@@ -7,9 +7,7 @@ const VALID_ENV = {
 
 describe('resolveDocumentRuntimeConfig (pages/_document.tsx dev path, #550 pass 4 item A)', () => {
   it('returns the neutral config in production, regardless of RUNTIME_* (positive)', () => {
-    expect(resolveDocumentRuntimeConfig('production', VALID_ENV)).toEqual(
-      NEUTRAL_RUNTIME_CONFIG
-    );
+    expect(resolveDocumentRuntimeConfig('production', VALID_ENV)).toEqual(NEUTRAL_RUNTIME_CONFIG);
   });
 
   it('returns the neutral config when nodeEnv is undefined, e.g. an unrendered container (boundary)', () => {

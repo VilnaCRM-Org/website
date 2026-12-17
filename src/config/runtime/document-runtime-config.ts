@@ -7,7 +7,7 @@ const DEVELOPMENT_NODE_ENV = 'development';
 
 export function resolveDocumentRuntimeConfig(
   nodeEnv: string | undefined,
-  env: NodeJS.ProcessEnv
+  env: Readonly<Record<string, string | undefined>>
 ): RuntimeConfig {
   if (nodeEnv !== DEVELOPMENT_NODE_ENV) {
     return NEUTRAL_RUNTIME_CONFIG;

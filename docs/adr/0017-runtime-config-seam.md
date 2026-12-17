@@ -21,7 +21,7 @@ These five values move to a runtime-config seam that is resolved once per page l
 once per build:
 
 - `pages/_document.tsx` embeds one inline `<script type="application/json"
-  id="runtime-config">` data block carrying neutral, non-production placeholder values
+id="runtime-config">` data block carrying neutral, non-production placeholder values
   (`src/config/runtime/defaults.ts`) in a production export, which has no init step until
   one is wired into the image at container start (S19.3/S7.8). In `next dev`
   (`NODE_ENV==='development'`) there never will be an init step, so `Document` instead

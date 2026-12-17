@@ -19,7 +19,7 @@ type LintModule = {
   listFiles: (dir: string) => string[];
   scanOutDir: (
     outDir: string,
-    env?: NodeJS.ProcessEnv,
+    env?: Readonly<Record<string, string | undefined>>,
     readFile?: (filePath: string) => string
   ) => LiteralHit[];
   run: (outDir?: string) => void;
@@ -36,9 +36,8 @@ describe('lint-runtime-config script', () => {
   let outDir: string;
 
   beforeAll(async () => {
-    const lintModule: LintModule = (await import(
-      '../../../scripts/lint-runtime-config.mjs'
-    )) as unknown as LintModule;
+    const lintModule: LintModule =
+      (await import('../../../scripts/lint-runtime-config.mjs')) as unknown as LintModule;
 
     scanOutDir = lintModule.scanOutDir;
     listFiles = lintModule.listFiles;
@@ -116,9 +115,7 @@ describe('lint-runtime-config script', () => {
           `var n=${JSON.stringify(value)}; /* unrelated numeric literal */`
         );
 
-        expect(
-          scanOutDir(outDir, { NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE: value })
-        ).toEqual([]);
+        expect(scanOutDir(outDir, { NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE: value })).toEqual([]);
       }
     );
 
@@ -159,12 +156,10 @@ describe('lint-runtime-config script', () => {
       const stderr = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
       fs.writeFileSync(path.join(outDir, 'index.html'), 'https://api.vilnacrm.com');
 
+      const expectedMessage = `❌ ${path.join(outDir, 'index.html')}: forbidden literal ("api.vilnacrm.com")\n`;
+
       expect(() => run(outDir)).toThrow('process.exit was called');
-      expect(
-        stderr.mock.calls.some(
-          call => String(call[0]).includes('api.vilnacrm.com') && String(call[0]).includes('index.html')
-        )
-      ).toBe(true);
+      expect(stderr.mock.calls.some(call => String(call[0]) === expectedMessage)).toBe(true);
 
       mockExit.mockRestore();
       stderr.mockRestore();

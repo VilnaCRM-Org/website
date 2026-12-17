@@ -23,7 +23,8 @@ export function reportError(message) {
 
 export { buildRuntimeConfigFromEnv };
 
-const LOOPBACK_URL_PATTERN = /^[a-z][a-z0-9+.-]*:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?([/?#]|$)/i;
+const LOOPBACK_URL_PATTERN =
+  /^[a-z][a-z0-9+.-]*:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?([/?#]|$)/i;
 
 function isLoopbackUrl(value) {
   return LOOPBACK_URL_PATTERN.test(value);
@@ -138,9 +139,7 @@ export function countRuntimeConfigBlocks(html) {
 export function renderDocument(html, config, filePath) {
   const before = countRuntimeConfigBlocks(html);
   if (before !== 1) {
-    throw new Error(
-      `${filePath}: expected exactly one runtime-config data block, found ${before}`
-    );
+    throw new Error(`${filePath}: expected exactly one runtime-config data block, found ${before}`);
   }
   const serialized = serializeRuntimeConfig(config);
   const rendered = html.replace(

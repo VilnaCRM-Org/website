@@ -58,13 +58,17 @@ describe('runtime config schema validation (integration)', () => {
 
   it('rejects a remote http:// entry inside tracePropagationTargets', () => {
     expect(() =>
-      validateRuntimeConfig({ ...VALID_CONFIG, tracePropagationTargets: ['http://api.example.com'] })
+      validateRuntimeConfig({
+        ...VALID_CONFIG,
+        tracePropagationTargets: ['http://api.example.com'],
+      })
     ).toThrow(/tracePropagationTargets/);
   });
 
   it('accepts an empty tracePropagationTargets array', () => {
     expect(
-      validateRuntimeConfig({ ...VALID_CONFIG, tracePropagationTargets: [] }).tracePropagationTargets
+      validateRuntimeConfig({ ...VALID_CONFIG, tracePropagationTargets: [] })
+        .tracePropagationTargets
     ).toEqual([]);
   });
 
@@ -74,14 +78,15 @@ describe('runtime config schema validation (integration)', () => {
     ['' as const, ''],
   ])('accepts sentryTracesSampleRate %p', (rate, expected) => {
     expect(
-      validateRuntimeConfig({ ...VALID_CONFIG, sentryTracesSampleRate: rate }).sentryTracesSampleRate
+      validateRuntimeConfig({ ...VALID_CONFIG, sentryTracesSampleRate: rate })
+        .sentryTracesSampleRate
     ).toBe(expected);
   });
 
   it.each([[-0.1], [1.01]])('rejects sentryTracesSampleRate %p outside 0..1', rate => {
-    expect(() =>
-      validateRuntimeConfig({ ...VALID_CONFIG, sentryTracesSampleRate: rate })
-    ).toThrow(/sentryTracesSampleRate/);
+    expect(() => validateRuntimeConfig({ ...VALID_CONFIG, sentryTracesSampleRate: rate })).toThrow(
+      /sentryTracesSampleRate/
+    );
   });
 
   it('rejects a non-object value', () => {
@@ -95,18 +100,14 @@ describe('runtime config schema validation (integration)', () => {
   it.each([['G-ABC123'], ['G_ABC-123'], ['']])(
     'accepts an analyticsId of %p (#550 pass 4 item H)',
     analyticsId => {
-      expect(validateRuntimeConfig({ ...VALID_CONFIG, analyticsId }).analyticsId).toBe(
-        analyticsId
-      );
+      expect(validateRuntimeConfig({ ...VALID_CONFIG, analyticsId }).analyticsId).toBe(analyticsId);
     }
   );
 
   it.each([['G-ABC 123'], ['<script>']])(
     'rejects an analyticsId of %p, naming the field (#550 pass 4 item H)',
     analyticsId => {
-      expect(() => validateRuntimeConfig({ ...VALID_CONFIG, analyticsId })).toThrow(
-        /analyticsId/
-      );
+      expect(() => validateRuntimeConfig({ ...VALID_CONFIG, analyticsId })).toThrow(/analyticsId/);
     }
   );
 });
@@ -178,9 +179,7 @@ describe('resolveDocumentRuntimeConfig (integration, pages/_document.tsx dev pat
   const VALID_ENV = { RUNTIME_GRAPHQL_API_URL: 'http://localhost:4000/graphql' };
 
   it('returns the neutral config in production, regardless of RUNTIME_*', () => {
-    expect(resolveDocumentRuntimeConfig('production', VALID_ENV)).toEqual(
-      NEUTRAL_RUNTIME_CONFIG
-    );
+    expect(resolveDocumentRuntimeConfig('production', VALID_ENV)).toEqual(NEUTRAL_RUNTIME_CONFIG);
   });
 
   it('returns the neutral config when nodeEnv is undefined, e.g. an unrendered container', () => {

@@ -267,7 +267,7 @@ used to be sent from.
   not produce one — the prod container builds its own copy inside the image and nothing
   on the host ever sees it). `.github/workflows/e2e-testing.yml`'s sharded `test` job closes
   that gap: once `make start-prod` brings the "prod" container up, a `docker cp
-  website-prod:/app/out ./out` step extracts the exact export that container was already
+website-prod:/app/out ./out` step extracts the exact export that container was already
   built from onto the host, so the Playwright container's bind mount exposes it at
   `/app/out` before the shard runs — not a second build, just an extraction of the first
   one. Whichever of the four shards Playwright assigns this spec to then exercises it for

@@ -42,9 +42,9 @@ describe('runtimeConfigSchema', () => {
     ['http://127.0.0.1:4000/graphql'],
     ['http://[::1]:4000/graphql'],
   ])('accepts the loopback endpoint %s (boundary)', endpoint => {
-    expect(
-      validateRuntimeConfig({ ...VALID_CONFIG, graphqlApiUrl: endpoint }).graphqlApiUrl
-    ).toBe(endpoint);
+    expect(validateRuntimeConfig({ ...VALID_CONFIG, graphqlApiUrl: endpoint }).graphqlApiUrl).toBe(
+      endpoint
+    );
   });
 
   it('rejects a remote http:// entry inside tracePropagationTargets (negative)', () => {
@@ -78,9 +78,9 @@ describe('runtimeConfigSchema', () => {
   it.each([[-0.1], [1.01], [2]])(
     'rejects sentryTracesSampleRate %p outside 0..1 (negative)',
     rate => {
-      expect(() => validateRuntimeConfig({ ...VALID_CONFIG, sentryTracesSampleRate: rate })).toThrow(
-        /sentryTracesSampleRate/
-      );
+      expect(() =>
+        validateRuntimeConfig({ ...VALID_CONFIG, sentryTracesSampleRate: rate })
+      ).toThrow(/sentryTracesSampleRate/);
     }
   );
 
@@ -91,18 +91,14 @@ describe('runtimeConfigSchema', () => {
   it.each([['G-ABC123'], ['G_ABC-123'], ['']])(
     'accepts an analyticsId of %p (boundary, #550 pass 4 item H)',
     analyticsId => {
-      expect(validateRuntimeConfig({ ...VALID_CONFIG, analyticsId }).analyticsId).toBe(
-        analyticsId
-      );
+      expect(validateRuntimeConfig({ ...VALID_CONFIG, analyticsId }).analyticsId).toBe(analyticsId);
     }
   );
 
   it.each([['G-ABC 123'], ['G-ABC!123'], ['<script>']])(
     'rejects an analyticsId of %p, naming the field (negative, #550 pass 4 item H)',
     analyticsId => {
-      expect(() => validateRuntimeConfig({ ...VALID_CONFIG, analyticsId })).toThrow(
-        /analyticsId/
-      );
+      expect(() => validateRuntimeConfig({ ...VALID_CONFIG, analyticsId })).toThrow(/analyticsId/);
     }
   );
 
