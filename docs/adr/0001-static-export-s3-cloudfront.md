@@ -29,7 +29,7 @@ We build the site as a fully static export and serve it from S3 through CloudFro
 
 - `next.config.js` sets `output: 'export'`, wrapped in `next-export-optimize-images`;
   `make build-out` produces the artifact in `./out`.
-- Every push to `main` runs [`deploy.yml`](../../.github/workflows/deploy.yml), which
+- Every push to `main` runs `deploy.yml` (retired 2026-12-11), which
   assumes an AWS role via OIDC and calls
   `aws codepipeline start-pipeline-execution --name ci-cd-website-prod-pipeline`.
   CodePipeline builds and publishes **asynchronously**; the GitHub job finishes when the
