@@ -6,95 +6,65 @@
  * app consumes) and the fail-fast path — a missing or malformed required
  * variable must throw a descriptive error, which is what makes `next build`
  * fail loudly instead of shipping a silent production no-op.
+ *
+ * Since S19.1 (docs/runtime-config.md) the GraphQL/API endpoints and the
+ * https-or-loopback transport rule moved to `@/config/runtime/schema`
+ * (`validateRuntimeConfig`), covered by
+ * `tests/integration/coverage/config/runtime-schema.integration.test.ts`.
+ * `env.ts` itself now declares only locale and contact/policy-link fields.
  */
 describe('config/env (integration)', () => {
-  const originalGraphqlUrl: string | undefined = process.env.NEXT_PUBLIC_GRAPHQL_API_URL;
-  const originalApiUrl: string | undefined = process.env.NEXT_PUBLIC_API_URL;
+  const originalMainLanguage: string | undefined = process.env.NEXT_PUBLIC_MAIN_LANGUAGE;
+  const originalPrivacyPolicyUrl: string | undefined =
+    process.env.NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL;
 
   beforeEach(() => {
     jest.resetModules();
   });
 
   afterEach(() => {
-    process.env.NEXT_PUBLIC_GRAPHQL_API_URL = originalGraphqlUrl;
-    process.env.NEXT_PUBLIC_API_URL = originalApiUrl;
+    process.env.NEXT_PUBLIC_MAIN_LANGUAGE = originalMainLanguage;
+    process.env.NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL = originalPrivacyPolicyUrl;
   });
 
   it('exposes the validated, typed environment', async () => {
     const { env } = await import('@/config/env');
 
-    expect(env.NEXT_PUBLIC_GRAPHQL_API_URL).toBe(process.env.NEXT_PUBLIC_GRAPHQL_API_URL);
-    expect(env.NEXT_PUBLIC_VILNACRM_GMAIL).toBe(process.env.NEXT_PUBLIC_VILNACRM_GMAIL);
     expect(env.NEXT_PUBLIC_MAIN_LANGUAGE).toBe(process.env.NEXT_PUBLIC_MAIN_LANGUAGE);
+    expect(env.NEXT_PUBLIC_VILNACRM_GMAIL).toBe(process.env.NEXT_PUBLIC_VILNACRM_GMAIL);
+    expect(env.NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL).toBe(
+      process.env.NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL
+    );
   });
 
   it('throws a descriptive error listing a missing required variable', async () => {
-    delete process.env.NEXT_PUBLIC_GRAPHQL_API_URL;
+    delete process.env.NEXT_PUBLIC_MAIN_LANGUAGE;
 
     await expect(import('@/config/env')).rejects.toThrow(/Invalid environment configuration/);
-    await expect(import('@/config/env')).rejects.toThrow(/NEXT_PUBLIC_GRAPHQL_API_URL/);
+    await expect(import('@/config/env')).rejects.toThrow(/NEXT_PUBLIC_MAIN_LANGUAGE/);
   });
 
   it('rejects a malformed URL variable', async () => {
-    process.env.NEXT_PUBLIC_API_URL = 'not-a-url';
+    process.env.NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL = 'not-a-url';
 
-    await expect(import('@/config/env')).rejects.toThrow(/NEXT_PUBLIC_API_URL/);
+    await expect(import('@/config/env')).rejects.toThrow(/NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL/);
   });
 
-  /**
-   * Transport guard (#378 F1). The sign-up form POSTs a plaintext password to
-   * the GraphQL endpoint, so a remote cleartext value must fail the build
-   * rather than ship. Loopback stays allowed — the dev and Docker stacks run
-   * there and there is no network hop to intercept.
-   */
-  describe('credential endpoint transport', () => {
-    it('rejects a remote http:// GraphQL endpoint', async () => {
-      process.env.NEXT_PUBLIC_GRAPHQL_API_URL = 'http://api.example.com/graphql';
+  it('exposes isProductionBuild derived from NODE_ENV', async () => {
+    const { isProductionBuild } = await import('@/config/env');
 
-      await expect(import('@/config/env')).rejects.toThrow(/NEXT_PUBLIC_GRAPHQL_API_URL/);
-      await expect(import('@/config/env')).rejects.toThrow(/https/);
-    });
+    expect(isProductionBuild()).toBe(process.env.NODE_ENV === 'production');
+  });
 
-    it('rejects a remote http:// API endpoint', async () => {
-      process.env.NEXT_PUBLIC_API_URL = 'http://api.example.com';
+  it('exposes getNodeEnv reading NODE_ENV (#550 pass 4 item A)', async () => {
+    const { getNodeEnv } = await import('@/config/env');
 
-      await expect(import('@/config/env')).rejects.toThrow(/NEXT_PUBLIC_API_URL/);
-    });
+    expect(getNodeEnv()).toBe(process.env.NODE_ENV);
+  });
 
-    it('accepts an https endpoint', async () => {
-      process.env.NEXT_PUBLIC_GRAPHQL_API_URL = 'https://api.example.com/graphql';
+  it('exposes getRuntimeEnv reading the live process.env (#550 pass 4 item A)', async () => {
+    const { getRuntimeEnv } = await import('@/config/env');
 
-      const { env } = await import('@/config/env');
-
-      expect(env.NEXT_PUBLIC_GRAPHQL_API_URL).toBe('https://api.example.com/graphql');
-    });
-
-    it.each([
-      ['http://localhost:4000/graphql'],
-      ['http://127.0.0.1:4000/graphql'],
-      ['http://[::1]:4000/graphql'],
-      // No path, and a query or fragment straight after the authority.
-      ['http://localhost:4000'],
-      ['http://localhost:4000?trace=1'],
-      ['http://localhost#anchor'],
-    ])('accepts the loopback endpoint %s', async (endpoint: string) => {
-      process.env.NEXT_PUBLIC_GRAPHQL_API_URL = endpoint;
-
-      const { env } = await import('@/config/env');
-
-      expect(env.NEXT_PUBLIC_GRAPHQL_API_URL).toBe(endpoint);
-    });
-
-    it.each([
-      ['http://localhost.attacker.example/graphql'],
-      ['http://127.0.0.1.attacker.example/graphql'],
-      ['http://user:pass@localhost/graphql'],
-      ['ftp://localhost/graphql'],
-      ['ws://localhost/graphql'],
-    ])('does not accept %s as loopback cleartext', async (endpoint: string) => {
-      process.env.NEXT_PUBLIC_GRAPHQL_API_URL = endpoint;
-
-      await expect(import('@/config/env')).rejects.toThrow(/NEXT_PUBLIC_GRAPHQL_API_URL/);
-    });
+    expect(getRuntimeEnv()).toBe(process.env);
   });
 });

@@ -8,7 +8,13 @@ import type { RuntimeConfig } from '../src/config/runtime/types.ts';
 export function report(message: string): void;
 export function reportError(message: string): void;
 
-export function buildRuntimeConfigFromEnv(env?: NodeJS.ProcessEnv): RuntimeConfig;
+export function buildRuntimeConfigFromEnv(env: NodeJS.ProcessEnv): RuntimeConfig;
+
+/** Throws, naming the offending key, if RUNTIME_ENVIRONMENT=production and `config.graphqlApiUrl` or any `config.tracePropagationTargets` entry resolves to a loopback host. */
+export function assertNoProductionLoopback(config: RuntimeConfig, env: NodeJS.ProcessEnv): void;
+
+/** Throws if `targetDir` is empty, `.`, equals `sourceDir`, contains it, or sits inside it. */
+export function assertSafeTargetDir(sourceDir: string, targetDir: string): void;
 
 /** Empties `targetDir` and copies `sourceDir` into it; exits non-zero if `sourceDir` is missing. */
 export function copyBuildOutput(sourceDir: string, targetDir: string): void;

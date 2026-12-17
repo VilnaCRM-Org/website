@@ -107,6 +107,48 @@ describe('lint-runtime-config script', () => {
 
       expect(scanOutDir(outDir, { NEXT_PUBLIC_GRAPHQL_API_URL: '' })).toEqual([]);
     });
+
+    it.each([['0.1'], ['1'], ['en'], ['uk']])(
+      'does not report a short scalar leak-check value %p, a near-guaranteed false positive (negative, #550 pass 4 item D)',
+      value => {
+        fs.writeFileSync(
+          path.join(outDir, 'chunk.js'),
+          `var n=${JSON.stringify(value)}; /* unrelated numeric literal */`
+        );
+
+        expect(
+          scanOutDir(outDir, { NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE: value })
+        ).toEqual([]);
+      }
+    );
+
+    it('still reports a long host-like leak-check value with no scheme (positive, #550 pass 4 item D)', () => {
+      fs.writeFileSync(path.join(outDir, 'chunk.js'), 'var u="leaked.example.com"');
+
+      const hits = scanOutDir(outDir, { NEXT_PUBLIC_API_URL: 'leaked.example.com' });
+
+      expect(hits).toEqual([
+        {
+          filePath: path.join(outDir, 'chunk.js'),
+          literal: 'leaked.example.com',
+          envVar: 'NEXT_PUBLIC_API_URL',
+        },
+      ]);
+    });
+
+    it('still reports a long non-URL scalar leak-check value at least 8 chars (positive, #550 pass 4 item D)', () => {
+      fs.writeFileSync(path.join(outDir, 'chunk.js'), 'var id="G-ABCDEFGHIJ"');
+
+      const hits = scanOutDir(outDir, { NEXT_PUBLIC_GA_MEASUREMENT_ID: 'G-ABCDEFGHIJ' });
+
+      expect(hits).toEqual([
+        {
+          filePath: path.join(outDir, 'chunk.js'),
+          literal: 'G-ABCDEFGHIJ',
+          envVar: 'NEXT_PUBLIC_GA_MEASUREMENT_ID',
+        },
+      ]);
+    });
   });
 
   describe('run', () => {

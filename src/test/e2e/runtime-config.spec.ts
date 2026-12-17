@@ -1,5 +1,7 @@
 import { ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 
 import { test, expect, Page } from '@playwright/test';
@@ -20,8 +22,20 @@ import { fillInput } from './utils/fillInput';
  * This spec does not depend on the Mockoon-backed prod/test compose stack the rest of
  * `src/test/e2e/**` runs against: it builds its own pair of served directories from the
  * host-built `out/` export and skips (rather than failing) when that export is not
- * present, since not every invocation of `make test-e2e` produces a host-side `out/`
- * (docs/runtime-config.md, "Known follow-up").
+ * present, since not every invocation of `make test-e2e` produces a host-side `out/` — a
+ * bare `make test-e2e` does not, because the prod container builds its own copy inside
+ * the image. `.github/workflows/e2e-testing.yml`'s sharded `test` job extracts one with
+ * `docker cp` once the "prod" container is up, so in CI this spec runs for real rather
+ * than skipping (docs/runtime-config.md, "T19.1.7 — test coverage").
+ *
+ * `playwright.config.ts` runs three browser projects (chromium, firefox, webkit), each a
+ * separate worker that imports and runs this file independently; a fixed port or a fixed,
+ * repo-relative target directory would race across those workers (EADDRINUSE, or one
+ * worker's `afterAll` deleting a directory a sibling worker is still serving from). Every
+ * environment therefore gets its own `os.tmpdir()`-rooted directory via `fs.mkdtempSync`
+ * and an OS-assigned free port, resolved once in `beforeAll` and torn down in `afterAll`.
+ * `test.describe.configure({ mode: 'serial' })` keeps this file's own two tests, which
+ * share that `beforeAll` state, from being reordered or parallelized within one worker.
  */
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
@@ -29,27 +43,50 @@ const BUILD_OUTPUT_DIR = path.join(REPO_ROOT, 'out');
 const RENDER_SCRIPT = path.join(REPO_ROOT, 'scripts', 'render-runtime-config.mjs');
 const SERVE_BIN = path.join(REPO_ROOT, 'node_modules', '.bin', 'serve');
 
-interface RenderedEnvironment {
+interface EnvironmentSpec {
   name: string;
   graphqlApiUrl: string;
+}
+
+interface RenderedEnvironment extends EnvironmentSpec {
   targetDir: string;
   port: number;
 }
 
-const ENVIRONMENTS: RenderedEnvironment[] = [
+const ENVIRONMENT_SPECS: EnvironmentSpec[] = [
   {
     name: 'test',
     graphqlApiUrl: 'https://graphql.test.runtime-config-e2e.invalid/graphql',
-    targetDir: path.join(REPO_ROOT, '.runtime-config-e2e-test'),
-    port: 9401,
   },
   {
     name: 'production',
     graphqlApiUrl: 'https://graphql.production.runtime-config-e2e.invalid/graphql',
-    targetDir: path.join(REPO_ROOT, '.runtime-config-e2e-production'),
-    port: 9402,
   },
 ];
+
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.on('error', reject);
+    server.listen(0, () => {
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        server.close(() => reject(new Error('could not determine a free port')));
+        return;
+      }
+      const { port } = address;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+async function resolveEnvironment(spec: EnvironmentSpec): Promise<RenderedEnvironment> {
+  return {
+    ...spec,
+    targetDir: fs.mkdtempSync(path.join(os.tmpdir(), `runtime-config-e2e-${spec.name}-`)),
+    port: await getFreePort(),
+  };
+}
 
 function runRenderStep(environment: RenderedEnvironment): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -110,19 +147,24 @@ async function runSignUpJourney(page: Page, baseUrl: string): Promise<string> {
 const hasBuildOutput: boolean = fs.existsSync(BUILD_OUTPUT_DIR);
 
 const servers = new Map<string, ChildProcess>();
+let environments: RenderedEnvironment[] = [];
 
 test.describe('runtime config: one build, two environments', () => {
+  test.describe.configure({ mode: 'serial' });
+
   test.skip(!hasBuildOutput, `No build output at ${BUILD_OUTPUT_DIR}; run make build-out first`);
 
   test.beforeAll(async () => {
-    for (const environment of ENVIRONMENTS) {
+    environments = await Promise.all(ENVIRONMENT_SPECS.map(resolveEnvironment));
+
+    for (const environment of environments) {
       await runRenderStep(environment);
       servers.set(environment.name, await startServer(environment));
     }
   });
 
   test.afterAll(() => {
-    for (const environment of ENVIRONMENTS) {
+    for (const environment of environments) {
       stopServer(servers.get(environment.name));
       fs.rmSync(environment.targetDir, { recursive: true, force: true });
     }
@@ -133,20 +175,20 @@ test.describe('runtime config: one build, two environments', () => {
   }) => {
     const requestUrls: Record<string, string> = {};
 
-    for (const environment of ENVIRONMENTS) {
+    for (const environment of environments) {
       requestUrls[environment.name] = await runSignUpJourney(
         page,
         `http://localhost:${environment.port}/`
       );
     }
 
-    expect(requestUrls.test).toBe(ENVIRONMENTS[0]!.graphqlApiUrl);
-    expect(requestUrls.production).toBe(ENVIRONMENTS[1]!.graphqlApiUrl);
+    expect(requestUrls.test).toBe(environments[0]!.graphqlApiUrl);
+    expect(requestUrls.production).toBe(environments[1]!.graphqlApiUrl);
     expect(requestUrls.test).not.toBe(requestUrls.production);
   });
 
   test('policy link copy renders correctly in both rendered environments', async ({ page }) => {
-    for (const environment of ENVIRONMENTS) {
+    for (const environment of environments) {
       await page.goto(`http://localhost:${environment.port}/`);
       await expect(page.getByLabel(policyText)).toBeVisible();
     }

@@ -33,3 +33,11 @@ export const env: ClientEnv = parsed.data;
 export function isProductionBuild(): boolean {
   return process.env.NODE_ENV === 'production';
 }
+
+export function getNodeEnv(): string | undefined {
+  return process.env.NODE_ENV;
+}
+
+export function getRuntimeEnv(): NodeJS.ProcessEnv {
+  return process.env;
+}

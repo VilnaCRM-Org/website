@@ -1,9 +1,10 @@
 import { Html, Head, Main, NextScript, DocumentProps } from 'next/document';
 
+import { getNodeEnv, getRuntimeEnv } from '@/config/env';
 import { GOLOS_PRELOAD_HREFS } from '@/config/Fonts/preload';
 import { resolveRouteLocale } from '@/config/locales';
 import { RUNTIME_CONFIG_ELEMENT_ID } from '@/config/runtime/constants';
-import { NEUTRAL_RUNTIME_CONFIG } from '@/config/runtime/defaults';
+import { resolveDocumentRuntimeConfig } from '@/config/runtime/document-runtime-config';
 import { serializeRuntimeConfig } from '@/config/runtime/serialize';
 
 export default function Document({ __NEXT_DATA__ }: DocumentProps): React.ReactElement {
@@ -14,7 +15,11 @@ export default function Document({ __NEXT_DATA__ }: DocumentProps): React.ReactE
         <script
           type="application/json"
           id={RUNTIME_CONFIG_ELEMENT_ID}
-          dangerouslySetInnerHTML={{ __html: serializeRuntimeConfig(NEUTRAL_RUNTIME_CONFIG) }}
+          dangerouslySetInnerHTML={{
+            __html: serializeRuntimeConfig(
+              resolveDocumentRuntimeConfig(getNodeEnv(), getRuntimeEnv())
+            ),
+          }}
         />
         {GOLOS_PRELOAD_HREFS.map(href => (
           <link

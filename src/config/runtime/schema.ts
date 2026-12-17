@@ -19,11 +19,15 @@ const credentialEndpoint: () => z.ZodType<string> = () =>
 const sampleRate: () => z.ZodType<number | ''> = () =>
   z.union([z.literal(''), z.number().min(0).max(1)]);
 
+const ANALYTICS_ID_PATTERN = /^[A-Za-z0-9_-]*$/;
+
 export const runtimeConfigSchema = z.object({
   graphqlApiUrl: credentialEndpoint(),
   sentryDsn: z.string(),
   sentryTracesSampleRate: sampleRate(),
-  analyticsId: z.string(),
+  analyticsId: z.string().regex(ANALYTICS_ID_PATTERN, {
+    message: 'must contain only letters, digits, "_" or "-"',
+  }),
   tracePropagationTargets: z.array(credentialEndpoint()),
 });
 

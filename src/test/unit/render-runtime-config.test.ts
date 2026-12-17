@@ -31,6 +31,8 @@ interface RunOptions {
 
 type RenderModule = {
   buildRuntimeConfigFromEnv: (env?: NodeJS.ProcessEnv) => RuntimeConfig;
+  assertSafeTargetDir: (sourceDir: string, targetDir: string) => void;
+  assertNoProductionLoopback: (config: RuntimeConfig, env: NodeJS.ProcessEnv) => void;
   copyBuildOutput: (sourceDir: string, targetDir: string) => void;
   listHtmlFiles: (dir: string) => string[];
   countRuntimeConfigBlocks: (html: string) => number;
@@ -68,6 +70,8 @@ function makeTempDir(prefix: string): string {
 
 describe('render-runtime-config script', () => {
   let buildRuntimeConfigFromEnv: RenderModule['buildRuntimeConfigFromEnv'];
+  let assertSafeTargetDir: RenderModule['assertSafeTargetDir'];
+  let assertNoProductionLoopback: RenderModule['assertNoProductionLoopback'];
   let copyBuildOutput: RenderModule['copyBuildOutput'];
   let listHtmlFiles: RenderModule['listHtmlFiles'];
   let countRuntimeConfigBlocks: RenderModule['countRuntimeConfigBlocks'];
@@ -84,6 +88,8 @@ describe('render-runtime-config script', () => {
     )) as unknown as RenderModule;
 
     buildRuntimeConfigFromEnv = renderModule.buildRuntimeConfigFromEnv;
+    assertSafeTargetDir = renderModule.assertSafeTargetDir;
+    assertNoProductionLoopback = renderModule.assertNoProductionLoopback;
     copyBuildOutput = renderModule.copyBuildOutput;
     listHtmlFiles = renderModule.listHtmlFiles;
     countRuntimeConfigBlocks = renderModule.countRuntimeConfigBlocks;
@@ -239,6 +245,93 @@ describe('render-runtime-config script', () => {
     });
   });
 
+  describe('assertSafeTargetDir (#550 pass 4 item C)', () => {
+    it('allows a sibling target directory (positive)', () => {
+      const targetDir = makeTargetDir();
+
+      expect(() => assertSafeTargetDir(sourceDir, targetDir)).not.toThrow();
+    });
+
+    it('rejects an empty target dir (boundary)', () => {
+      expect(() => assertSafeTargetDir(sourceDir, '')).toThrow(/empty/);
+    });
+
+    it('rejects "." as the target dir (boundary)', () => {
+      expect(() => assertSafeTargetDir(sourceDir, '.')).toThrow(/current directory/);
+    });
+
+    it('rejects a target dir equal to the source dir (negative)', () => {
+      expect(() => assertSafeTargetDir(sourceDir, sourceDir)).toThrow(/equal/);
+    });
+
+    it('rejects a target dir that contains the source dir (negative)', () => {
+      expect(() => assertSafeTargetDir(path.join(sourceDir, 'nested'), sourceDir)).toThrow(
+        /contain/
+      );
+    });
+
+    it('rejects a target dir inside the source dir (negative)', () => {
+      expect(() => assertSafeTargetDir(sourceDir, path.join(sourceDir, 'nested'))).toThrow(
+        /inside/
+      );
+    });
+  });
+
+  describe('assertNoProductionLoopback (#550 pass 4 item B)', () => {
+    it('allows a loopback graphqlApiUrl when RUNTIME_ENVIRONMENT is unset (positive)', () => {
+      expect(() =>
+        assertNoProductionLoopback(
+          { ...NEUTRAL_CONFIG, graphqlApiUrl: 'http://localhost:4000/graphql' },
+          {}
+        )
+      ).not.toThrow();
+    });
+
+    it('allows a loopback graphqlApiUrl when RUNTIME_ENVIRONMENT is "test" (boundary)', () => {
+      expect(() =>
+        assertNoProductionLoopback(
+          { ...NEUTRAL_CONFIG, graphqlApiUrl: 'http://127.0.0.1:4000/graphql' },
+          { RUNTIME_ENVIRONMENT: 'test' }
+        )
+      ).not.toThrow();
+    });
+
+    it('rejects a loopback graphqlApiUrl, naming the key, when RUNTIME_ENVIRONMENT=production (negative)', () => {
+      expect(() =>
+        assertNoProductionLoopback(
+          { ...NEUTRAL_CONFIG, graphqlApiUrl: 'http://127.0.0.1:4000/graphql' },
+          { RUNTIME_ENVIRONMENT: 'production' }
+        )
+      ).toThrow(/graphqlApiUrl/);
+    });
+
+    it('rejects a loopback [::1] tracePropagationTargets entry, naming the key, in production (negative)', () => {
+      expect(() =>
+        assertNoProductionLoopback(
+          {
+            ...NEUTRAL_CONFIG,
+            graphqlApiUrl: 'https://api.example.com/graphql',
+            tracePropagationTargets: ['https://ok.example.com', 'http://[::1]:4000'],
+          },
+          { RUNTIME_ENVIRONMENT: 'production' }
+        )
+      ).toThrow(/tracePropagationTargets/);
+    });
+
+    it('allows a non-loopback graphqlApiUrl and targets in production (boundary)', () => {
+      expect(() =>
+        assertNoProductionLoopback(
+          {
+            ...NEUTRAL_CONFIG,
+            graphqlApiUrl: 'https://api.example.com/graphql',
+            tracePropagationTargets: ['https://ok.example.com'],
+          },
+          { RUNTIME_ENVIRONMENT: 'production' }
+        )
+      ).not.toThrow();
+    });
+  });
+
   describe('run (end-to-end over a fixture out/)', () => {
     let stderr: jest.SpyInstance;
 
@@ -301,6 +394,51 @@ describe('render-runtime-config script', () => {
       expect(
         stderr.mock.calls.some(call => String(call[0]).includes('RUNTIME_CONFIG_TARGET_DIR'))
       ).toBe(true);
+    });
+
+    it('exits non-zero naming the unsafe target dir, before emptying it (negative, #550 pass 4 item C)', () => {
+      expect(() =>
+        run({
+          sourceDir,
+          targetDir: path.join(sourceDir, 'nested'),
+          env: { RUNTIME_GRAPHQL_API_URL: 'https://api.example.com/graphql' },
+        })
+      ).toThrow('process.exit was called');
+      expect(stderr.mock.calls.some(call => String(call[0]).includes('inside'))).toBe(true);
+      expect(fs.existsSync(path.join(sourceDir, 'nested', 'page.html'))).toBe(true);
+    });
+
+    it('exits non-zero naming a loopback graphqlApiUrl when RUNTIME_ENVIRONMENT=production (negative, #550 pass 4 item B)', () => {
+      const targetDir = makeTargetDir();
+
+      expect(() =>
+        run({
+          sourceDir,
+          targetDir,
+          env: {
+            RUNTIME_GRAPHQL_API_URL: 'http://localhost:4000/graphql',
+            RUNTIME_ENVIRONMENT: 'production',
+          },
+        })
+      ).toThrow('process.exit was called');
+      expect(stderr.mock.calls.some(call => String(call[0]).includes('graphqlApiUrl'))).toBe(
+        true
+      );
+    });
+
+    it('renders a loopback graphqlApiUrl when RUNTIME_ENVIRONMENT is unset, e.g. the CI e2e harness (positive, #550 pass 4 item B)', () => {
+      const targetDir = makeTargetDir();
+
+      run({
+        sourceDir,
+        targetDir,
+        env: { RUNTIME_GRAPHQL_API_URL: 'http://localhost:4000/graphql' },
+      });
+
+      const rendered = readJsonBlock(
+        fs.readFileSync(path.join(targetDir, 'index.html'), 'utf8')
+      ) as RuntimeConfig;
+      expect(rendered.graphqlApiUrl).toBe('http://localhost:4000/graphql');
     });
   });
 });

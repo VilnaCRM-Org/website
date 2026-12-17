@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { buildRuntimeConfigFromEnv } from '../src/config/runtime/from-env.ts';
 import { RUNTIME_CONFIG_ELEMENT_ID } from '../src/config/runtime/constants.ts';
 import { validateRuntimeConfig } from '../src/config/runtime/schema.ts';
 import { serializeRuntimeConfig } from '../src/config/runtime/serialize.ts';
@@ -20,29 +21,80 @@ export function reportError(message) {
   process.stderr.write(`${message}\n`);
 }
 
-function splitTargets(raw) {
-  return raw
-    .split(',')
-    .map(value => value.trim())
-    .filter(value => value.length > 0);
+export { buildRuntimeConfigFromEnv };
+
+const LOOPBACK_URL_PATTERN = /^[a-z][a-z0-9+.-]*:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?([/?#]|$)/i;
+
+function isLoopbackUrl(value) {
+  return LOOPBACK_URL_PATTERN.test(value);
 }
 
-function numberOrEmpty(raw) {
-  if (raw === undefined || raw.trim() === '') {
-    return '';
+// Rejects a loopback `graphqlApiUrl` or `tracePropagationTargets` entry once the
+// container reports it is actually running in production: a loopback endpoint is only
+// ever reachable from inside that single container, so sending browsers there in
+// production silently breaks sign-up (and trace propagation) instead of failing loudly.
+// Dev, the e2e harness and the test environment never set `RUNTIME_ENVIRONMENT=production`,
+// so a loopback `RUNTIME_GRAPHQL_API_URL` against the Apollo mock keeps working for them.
+export function assertNoProductionLoopback(config, env) {
+  if (env.RUNTIME_ENVIRONMENT !== 'production') {
+    return;
   }
-  const parsed = Number(raw);
-  return Number.isNaN(parsed) ? raw : parsed;
+  if (isLoopbackUrl(config.graphqlApiUrl)) {
+    throw new Error(
+      `RUNTIME_GRAPHQL_API_URL (graphqlApiUrl="${config.graphqlApiUrl}") resolves to a loopback ` +
+        'host; RUNTIME_ENVIRONMENT=production refuses to render a loopback endpoint'
+    );
+  }
+  config.tracePropagationTargets.forEach((target, index) => {
+    if (isLoopbackUrl(target)) {
+      throw new Error(
+        `RUNTIME_TRACE_PROPAGATION_TARGETS (tracePropagationTargets[${index}]="${target}") ` +
+          'resolves to a loopback host; RUNTIME_ENVIRONMENT=production refuses to render a ' +
+          'loopback endpoint'
+      );
+    }
+  });
 }
 
-export function buildRuntimeConfigFromEnv(env = process.env) {
-  return {
-    graphqlApiUrl: env.RUNTIME_GRAPHQL_API_URL ?? '',
-    sentryDsn: env.RUNTIME_SENTRY_DSN ?? '',
-    sentryTracesSampleRate: numberOrEmpty(env.RUNTIME_SENTRY_TRACES_SAMPLE_RATE),
-    analyticsId: env.RUNTIME_ANALYTICS_ID ?? '',
-    tracePropagationTargets: splitTargets(env.RUNTIME_TRACE_PROPAGATION_TARGETS ?? ''),
-  };
+function resolveAbs(dir) {
+  return path.resolve(dir);
+}
+
+function isSameOrAncestor(ancestorDir, descendantDir) {
+  const relative = path.relative(ancestorDir, descendantDir);
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+// Refuses an unsafe `targetDir` before anything is emptied: emptying a directory that
+// equals, contains, or sits inside `sourceDir` would destroy the source tree the render
+// step is about to copy from (or copy a tree into itself). `'.'` and the empty string are
+// refused outright, since "the current directory" is never the intended emptyDir mount.
+export function assertSafeTargetDir(sourceDir, targetDir) {
+  if (!targetDir || targetDir.trim() === '') {
+    throw new Error('RUNTIME_CONFIG_TARGET_DIR must not be empty');
+  }
+  const resolvedTarget = resolveAbs(targetDir);
+  if (resolvedTarget === resolveAbs('.')) {
+    throw new Error(
+      `RUNTIME_CONFIG_TARGET_DIR must not be the current directory (got "${targetDir}")`
+    );
+  }
+  const resolvedSource = resolveAbs(sourceDir);
+  if (resolvedSource === resolvedTarget) {
+    throw new Error(
+      `RUNTIME_CONFIG_TARGET_DIR must not equal the source directory (both resolve to "${resolvedTarget}")`
+    );
+  }
+  if (isSameOrAncestor(resolvedTarget, resolvedSource)) {
+    throw new Error(
+      `RUNTIME_CONFIG_TARGET_DIR ("${resolvedTarget}") must not contain the source directory ("${resolvedSource}")`
+    );
+  }
+  if (isSameOrAncestor(resolvedSource, resolvedTarget)) {
+    throw new Error(
+      `RUNTIME_CONFIG_TARGET_DIR ("${resolvedTarget}") must not be inside the source directory ("${resolvedSource}")`
+    );
+  }
 }
 
 function emptyDirSync(dir) {
@@ -128,9 +180,18 @@ export function run({
     throw new Error('RUNTIME_CONFIG_TARGET_DIR is required');
   }
 
+  try {
+    assertSafeTargetDir(sourceDir, targetDir);
+  } catch (error) {
+    reportError(`❌ ${error.message}`);
+    process.exit(1);
+    throw error;
+  }
+
   let config;
   try {
     config = validateRuntimeConfig(buildRuntimeConfigFromEnv(env));
+    assertNoProductionLoopback(config, env);
   } catch (error) {
     reportError(`❌ ${error.message}`);
     process.exit(1);

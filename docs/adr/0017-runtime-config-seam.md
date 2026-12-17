@@ -22,11 +22,19 @@ once per build:
 
 - `pages/_document.tsx` embeds one inline `<script type="application/json"
   id="runtime-config">` data block carrying neutral, non-production placeholder values
-  (`src/config/runtime/defaults.ts`).
-- `scripts/render-runtime-config.mjs`, run when the container starts, copies the built
-  export into an `emptyDir` and rewrites that one block in every document with the real
-  values, read from `RUNTIME_*` environment variables and validated against
-  `src/config/runtime/schema.ts` before anything is written.
+  (`src/config/runtime/defaults.ts`) in a production export, which has no init step until
+  one is wired into the image at container start (S19.3/S7.8). In `next dev`
+  (`NODE_ENV==='development'`) there never will be an init step, so `Document` instead
+  resolves the block itself from `RUNTIME_*` via `resolveDocumentRuntimeConfig`
+  (`src/config/runtime/document-runtime-config.ts`), sharing the same env-to-candidate
+  mapping (`src/config/runtime/from-env.ts`) and the same schema validation the init step
+  uses, falling back to the neutral placeholder on a missing or invalid value.
+- `scripts/render-runtime-config.mjs`, run when the container starts, refuses an unsafe
+  target directory, copies the built export into an `emptyDir`, and rewrites that one
+  block in every document with the real values, read from `RUNTIME_*` environment
+  variables and validated against `src/config/runtime/schema.ts` before anything is
+  written. When `RUNTIME_ENVIRONMENT=production`, it additionally refuses a loopback
+  `graphqlApiUrl`/`tracePropagationTargets` entry, naming the offending key.
 - `src/config/runtime/source.ts` is the dependency-free reader the browser bundle calls
   (`pages/_app.tsx`, `src/features/landing/api/graphql/apollo.ts`): it reads the data
   block back out of the DOM, with no schema-validation library on that path.
@@ -43,9 +51,15 @@ locale and the contact/policy links.
 
 - One built image serves every environment; only the environment the container starts
   with changes what it serves.
-- A value is validated twice, independently, by the same schema: once by the init step
-  before it writes anything, and implicitly by the paint-path reader falling back to
-  neutral defaults rather than crashing on a shape it cannot trust.
+- A value is checked twice, independently, but not by the same rule: the init step
+  validates it against the full Zod schema (`src/config/runtime/schema.ts` — URL shape,
+  the https-or-loopback transport rule, the `analyticsId` character set, the sample-rate
+  range) before it writes anything, while the paint-path reader (`source.ts`) only checks
+  the shape by hand — field presence and `typeof` — with no Zod on that path, falling back
+  to neutral defaults on a shape it cannot trust rather than crashing. That second check is
+  deliberately weaker, not a second copy of the first: pulling Zod onto the paint path would
+  add it to the client bundle for a check the init step, which runs before anything ships,
+  has already made redundant in the common case.
 - The `</script>`-safe serialization (`src/config/runtime/serialize.ts`) is the single
   escaping routine both the build and the init step call, so there is exactly one place
   that can get this wrong, not two that can drift apart.
@@ -67,6 +81,11 @@ locale and the contact/policy links.
   They are not literally duplicated code (the build-time schema no longer carries the
   check at all, having no field left that needs it), but a reader has to know the rule
   moved rather than vanished.
+- `pages/_document.tsx` now has a second, dev-only code path (`resolveDocumentRuntimeConfig`)
+  that resolves `RUNTIME_*` itself instead of leaving the block for an init step to rewrite.
+  It is a narrow exception to "the document always embeds the neutral placeholder" — gated
+  on `NODE_ENV==='development'`, which a static export never has — rather than a second way
+  to ship a rendered production document.
 
 ### What would reverse it
 

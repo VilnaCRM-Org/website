@@ -77,15 +77,24 @@ reader on the paint path, one schema-validated layer used off that path.
   empty/absent). A document still carrying this after the init step has not been rendered.
 - `serialize.ts` — `serializeRuntimeConfig`, the one escaping routine both the build
   (`pages/_document.tsx`) and the init step (`scripts/render-runtime-config.mjs`) call to
-  turn a `RuntimeConfig` into the data block's text. It replaces every `<` with `<`
-  before embedding, which is sufficient to make `</script>` unformable in the output; the
-  `<` JSON escape round-trips back to `<` through an ordinary `JSON.parse`, so the
-  value is unchanged on the other side.
+  turn a `RuntimeConfig` into the data block's text. It replaces every `<` with the JSON
+  unicode escape `\u003C` before embedding, which is sufficient to make `</script>`
+  unformable in the output; that escape round-trips back to `<` through an ordinary
+  `JSON.parse`, so the value is unchanged on the other side.
 - `schema.ts` — `runtimeConfigSchema` (Zod) and `validateRuntimeConfig`, used by the init
   step before it writes anything. `graphqlApiUrl` is the only required field and carries
   the same https-or-loopback transport rule `src/config/env.ts` used to enforce for
   `NEXT_PUBLIC_GRAPHQL_API_URL`/`NEXT_PUBLIC_API_URL` (#378); every entry of
-  `tracePropagationTargets` carries the same rule. Everything else may be empty.
+  `tracePropagationTargets` carries the same rule. `analyticsId` must match
+  `/^[A-Za-z0-9_-]*$/` (a Google Analytics measurement id's own character set). Everything
+  else may be empty.
+- `from-env.ts` — `buildRuntimeConfigFromEnv`, the one mapping from `RUNTIME_*` to a
+  not-yet-validated candidate, shared by the init step and `pages/_document.tsx`'s dev
+  path below so there is exactly one place that knows the env-var names. `sentryDsn` and
+  `analyticsId` are trimmed; `graphqlApiUrl` is not (its validator is `z.url()`, which
+  rejects surrounding whitespace on its own).
+- `document-runtime-config.ts` — `resolveDocumentRuntimeConfig`, `pages/_document.tsx`'s
+  own resolution rule (below).
 - `source.ts` — `readRuntimeConfig`, the dependency-free paint-path reader. It has no
   imports beyond the local `types`/`constants`/`defaults` modules: it reads
   `document.getElementById(RUNTIME_CONFIG_ELEMENT_ID)`, `JSON.parse`s the text content, and
@@ -94,16 +103,40 @@ reader on the paint path, one schema-validated layer used off that path.
   or a value that does not match the shape all fall back to `NEUTRAL_RUNTIME_CONFIG` rather
   than throwing — the paint path must never crash on a config it cannot yet trust.
 
-`pages/_document.tsx` embeds `NEUTRAL_RUNTIME_CONFIG` via
-`serializeRuntimeConfig` in a single
-`<script type="application/json" id="runtime-config">` element. `pages/_app.tsx` calls
-`readRuntimeConfig()` once at module load and uses the result for Sentry's `dsn`, `enabled`,
-`tracePropagationTargets` and `tracesSampleRate`, and for the Google Analytics `gaId`.
-`src/features/landing/api/graphql/apollo.ts` calls it for the `HttpLink` `uri`. Both modules
-run their top-level `readRuntimeConfig()` call once per module load: in the browser, by the
-time that code executes the document has already been parsed (the data block sits in
-`<Head>`, before `<NextScript />`), so it reads whatever `scripts/render-runtime-config.mjs`
-wrote; during the Node prerender pass at build time there is no `document`, so it reads
+In a production export, `pages/_document.tsx` always embeds `NEUTRAL_RUNTIME_CONFIG` via
+`serializeRuntimeConfig` in a single `<script type="application/json" id="runtime-config">`
+element — the container-start init step is what rewrites it there, and this repository's
+production image `Dockerfile` does not yet run that init step (that wiring is S19.3/S7.8's
+job, not this story's). In `next dev` (`NODE_ENV==='development'`) there is no init step at
+all and never will be, so without a dev-only path sign-up stays broken on every local
+checkout: `Document` instead calls `resolveDocumentRuntimeConfig(getNodeEnv(), getRuntimeEnv())`
+(`src/config/runtime/document-runtime-config.ts`), which builds a candidate from `RUNTIME_*`
+with the same `buildRuntimeConfigFromEnv` the init step uses and validates it with the same
+`validateRuntimeConfig`; a missing or invalid value falls back to `NEUTRAL_RUNTIME_CONFIG`
+rather than crashing the render. `getNodeEnv`/`getRuntimeEnv` are two small additions to
+`src/config/env.ts` (alongside its existing `isProductionBuild`) rather than a direct
+`process.env` read inside `pages/_document.tsx` or `src/config/runtime/*`: the production-
+source ESLint guard (ADR 0005, issue #328) restricts every `process.env` read under
+`src/`/`pages/` to that one file, and this is additive to it, not an exemption of it — no
+other file gained a `process.env` read. `buildRuntimeConfigFromEnv` itself takes `env` as a
+required parameter (no `process.env` default), so the only two places that ever source a
+real environment snapshot are `env.ts` and the container-start script's own CLI entry point
+(`scripts/render-runtime-config.mjs`, outside the guard's `src/`/`pages/` scope). `.env`/
+`.env.example` set `RUNTIME_GRAPHQL_API_URL` to the local Apollo mock
+(`http://localhost:4000/graphql` by
+default) precisely so this dev path has a real, loopback-valid endpoint to resolve. Any
+other unrendered container (a non-development `NODE_ENV` with the init step never run) still
+gets the neutral `.invalid` placeholder, exactly as before — this is a dev-only carve-out,
+not a second way to ship a rendered production document.
+
+`pages/_app.tsx` calls `readRuntimeConfig()` once at module load and uses the result for
+Sentry's `dsn`, `enabled`, `tracePropagationTargets` and `tracesSampleRate`, and for the
+Google Analytics `gaId`. `src/features/landing/api/graphql/apollo.ts` calls it for the
+`HttpLink` `uri`. Both modules run their top-level `readRuntimeConfig()` call once per
+module load: in the browser, by the time that code executes the document has already been
+parsed (the data block sits in `<Head>`, before `<NextScript />`), so it reads whatever was
+embedded — the init step's rewrite in production, or the dev-only path's own resolution in
+`next dev`; during the Node prerender pass at build time there is no `document`, so it reads
 `NEUTRAL_RUNTIME_CONFIG` — harmless, since no network call happens at prerender time for a
 fully client-rendered app.
 
@@ -113,20 +146,36 @@ The container-start init step. Given a source directory (the static export the i
 ships, default `out`) and a target directory (an `emptyDir` volume the web server serves
 from):
 
-1. Builds a candidate config from `RUNTIME_GRAPHQL_API_URL`, `RUNTIME_SENTRY_DSN`,
+1. Refuses an unsafe `targetDir` (`assertSafeTargetDir`) before anything is touched: empty,
+   `.`, equal to the source directory, containing it, or sitting inside it all exit
+   non-zero with a clear message, naming the target — any of those would otherwise empty or
+   copy over the very tree the render step is about to read from.
+2. Builds a candidate config from `RUNTIME_GRAPHQL_API_URL`, `RUNTIME_SENTRY_DSN`,
    `RUNTIME_SENTRY_TRACES_SAMPLE_RATE`, `RUNTIME_ANALYTICS_ID` and
-   `RUNTIME_TRACE_PROPAGATION_TARGETS` (comma-separated).
-2. Validates it with the same `validateRuntimeConfig` the schema module exports. A missing
+   `RUNTIME_TRACE_PROPAGATION_TARGETS` (comma-separated) via the shared
+   `buildRuntimeConfigFromEnv` (`src/config/runtime/from-env.ts`).
+3. Validates it with the same `validateRuntimeConfig` the schema module exports. A missing
    `RUNTIME_GRAPHQL_API_URL` (or any other invalid field) exits non-zero, naming the field.
-3. Empties the target directory and copies the source directory into it.
-4. Rewrites the single `id="runtime-config"` data block in every `*.html` document under
+4. Runs `assertNoProductionLoopback`: when `RUNTIME_ENVIRONMENT=production`, a
+   `graphqlApiUrl` or `tracePropagationTargets` entry that resolves to `localhost`,
+   `127.0.0.1` or `[::1]` exits non-zero, naming the offending key (e.g.
+   `RUNTIME_GRAPHQL_API_URL (graphqlApiUrl=...)`) — a loopback endpoint is reachable only
+   from inside that one container, so shipping it to production browsers silently breaks
+   sign-up instead of failing the deploy loudly. Dev, the e2e harness (below) and the test
+   environment never set `RUNTIME_ENVIRONMENT=production`, so a loopback
+   `RUNTIME_GRAPHQL_API_URL` against the Apollo mock keeps working for them unchanged.
+5. Empties the target directory and copies the source directory into it.
+6. Rewrites the single `id="runtime-config"` data block in every `*.html` document under
    the target directory with the validated config, asserting there is exactly one such
    block before **and** after the rewrite. A document with zero or more than one block
    fails the run, naming the file.
 
 `make render-runtime-config` runs it locally with `OUT_DIR` (default `out`) and
 `RUNTIME_CONFIG_TARGET_DIR`. This is the same command a container's init/entry step runs;
-nothing here is Docker-specific.
+nothing here is Docker-specific. This repository's production image `Dockerfile` does not
+yet invoke it at container start — wiring an init/entry step to call `make
+render-runtime-config` (or the script directly) against the orchestrator-provided
+`RUNTIME_CONFIG_TARGET_DIR` is S19.3/S7.8's job, out of this story's scope.
 
 ## T19.1.6 — `make lint-runtime-config`
 
@@ -139,7 +188,11 @@ runs, for two kinds of leak:
   `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`,
   `NEXT_PUBLIC_GA_MEASUREMENT_ID`), if still set in the build environment — the regression
   this catches is application code reintroducing a `process.env.NEXT_PUBLIC_*` read for one
-  of them, which would make webpack inline it again.
+  of them, which would make webpack inline it again. A value is only checked when it is
+  shaped like a URL/host (a scheme such as `https://`, or dot-separated host labels) or is
+  at least 8 characters: a short scalar such as a sample rate (`"0.1"`) or a locale code
+  (`"en"`/`"uk"`) is near-guaranteed to appear somewhere in a production bundle by sheer
+  coincidence, so flagging it as a leak would be a false positive, not a finding.
 
 The flags endpoint and the optional legacy GraphQL endpoint that story S19.8b
 (T19.8.6) adds to the runtime schema are **exempt from this check for now** — they are not
@@ -149,7 +202,12 @@ for them. Widening `scripts/lint-runtime-config.mjs` to cover them is S19.8b's j
 `make lint-runtime-config` is **not** folded into the `lint`/`CI_LINT_TARGETS` aggregates
 `CLAUDE.md` documents today. Adding a ninth gate to that documented composition is a
 deliberate, separately-reviewed change (`CLAUDE.md` is outside this story's change
-surface); until that happens, run it explicitly or wire it into CI as its own job.
+surface). Instead it runs as its own step in `.github/workflows/build-artifact.yml`'s
+`build-artifact` job, right after `make build-out` and before that job validates the
+same export — the one place in CI that already builds a real `out/` on the host. The
+step passes `EXEC_MODE=host`: that job never starts the dev container, and the script
+needs nothing beyond `node:fs`/`node:path`, the same reason `lint-pins` and
+`lint-placeholders` run host-only.
 
 ## T19.1.4 — removed: the AWS continuous-deployment header
 
@@ -159,29 +217,61 @@ CloudFront continuous-deployment staging distribution could route that traffic. 
 no production value for this story and are unrelated to the runtime-config seam; removed
 from `.env`, `.env.example`, `lighthouserc.desktop.js`, `lighthouserc.mobile.js`,
 `playwright.config.ts` and `docker-compose.memory-leak.yml`, and the now-dead
-header-setting code in `src/test/memory-leak/utils/ScenarioBuilder.js`. No Lighthouse floor
-changed; no new request was added anywhere this header used to be sent from.
+header-setting code in `src/test/memory-leak/utils/ScenarioBuilder.js`. A follow-up removed
+the one remaining placeholder a first pass missed: `src/test/load/config.json.dist`'s
+`params.headers` carried the same `Continuous-Deployment-Header-Name` entry for the K6
+load suites, unused by `src/test/load/*.js` beyond passing it through as an ordinary
+request header. No Lighthouse floor changed; no new request was added anywhere this header
+used to be sent from.
 
 ## T19.1.7 — test coverage
 
 - `src/test/unit/config/runtime/schema.test.ts` — `validateRuntimeConfig` positive/negative/
   boundary cases, including the https-or-loopback transport rule (replaces
   `src/test/unit/prod-env-transport.test.ts`, which read `.env.production` directly — that
-  file no longer declares these values at all).
+  file no longer declares these values at all) and the `analyticsId` character-set rule.
 - `src/test/unit/config/runtime/source.test.ts` — `readRuntimeConfig` against a real DOM
   (valid block, missing block, malformed JSON, wrong shape) and the `document === undefined`
   fallback.
 - `src/test/unit/config/runtime/serialize.test.ts` — the `</script>`-safe round trip.
+- `src/test/unit/config/runtime/from-env.test.ts` — `buildRuntimeConfigFromEnv`'s mapping,
+  including the `sentryDsn`/`analyticsId` trim.
+- `src/test/unit/config/runtime/document-runtime-config.test.ts` —
+  `resolveDocumentRuntimeConfig`: a non-`'development'` `nodeEnv` always returns
+  `NEUTRAL_RUNTIME_CONFIG`; `'development'` with a valid `RUNTIME_GRAPHQL_API_URL` returns
+  the env-derived config; `'development'` with a missing/invalid one falls back to
+  `NEUTRAL_RUNTIME_CONFIG` rather than throwing.
 - `src/test/unit/render-runtime-config.test.ts` — the render script's pure functions against
   a fixture `out/` tree: two distinct configs render distinct documents, a missing
-  `RUNTIME_GRAPHQL_API_URL` exits non-zero naming it, and a value containing `</script>`
-  round-trips through exactly one data block.
-- `src/test/unit/lint-runtime-config.test.ts` — the lint script's literal-leak scan.
-- `src/test/e2e/runtime-config.spec.ts` — one build, two runtime configurations rendered
-  into two separate static-export copies, the same sign-up journey run against each,
-  asserting the GraphQL endpoint the form posts to differs between the two. This environment
-  has no browsers installed, so this spec is written and verified via `tsc`/`eslint` only,
-  never executed here; `make test-e2e` runs it where Playwright's browsers are available.
+  `RUNTIME_GRAPHQL_API_URL` exits non-zero naming it, a value containing `</script>`
+  round-trips through exactly one data block, `assertSafeTargetDir` refuses an empty/`.`/
+  equal/containing/inside target naming it before anything is emptied, and
+  `assertNoProductionLoopback` refuses a loopback `graphqlApiUrl`/`tracePropagationTargets`
+  entry only when `RUNTIME_ENVIRONMENT=production`, naming the offending key.
+- `src/test/unit/lint-runtime-config.test.ts` — the lint script's literal-leak scan,
+  including the length/URL-shape filter in both directions (a short scalar is never
+  flagged; a long or URL-shaped leak-check value still is).
+- `src/test/e2e/runtime-config.spec.ts` — one build, two runtime configurations each
+  rendered by the real render step into its own `os.tmpdir()`-rooted directory and served
+  on its own OS-assigned free port (`test.describe.configure({ mode: 'serial' })` keeps the
+  file's two tests from racing within one worker; the per-run directories and ports are
+  what keep the chromium/firefox/webkit projects, which each run this file in their own
+  worker, from racing each other), the same sign-up journey run against each, asserting
+  the GraphQL endpoint the form posts to differs between the two. It is picked
+  up automatically by the chromium/firefox/webkit Playwright projects in
+  `playwright.config.ts` (its `testMatch: ['**/*.spec.ts']` has no narrower `testDir`, and
+  the spec sits outside the mobile-only `testIgnore`); no project config change was
+  needed. This environment has no browsers installed, so the spec is written and verified
+  via `tsc`/`eslint` only, never executed here.
+  It skips, rather than fails, when no host-side `out/` exists (`make test-e2e` alone does
+  not produce one — the prod container builds its own copy inside the image and nothing
+  on the host ever sees it). `.github/workflows/e2e-testing.yml`'s sharded `test` job closes
+  that gap: once `make start-prod` brings the "prod" container up, a `docker cp
+  website-prod:/app/out ./out` step extracts the exact export that container was already
+  built from onto the host, so the Playwright container's bind mount exposes it at
+  `/app/out` before the shard runs — not a second build, just an extraction of the first
+  one. Whichever of the four shards Playwright assigns this spec to then exercises it for
+  real, proving in CI exactly what the test claims: one build, two renders, two endpoints.
 
 ## Follow-up closed: `tests/**` and the five other docs
 

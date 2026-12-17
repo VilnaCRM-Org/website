@@ -1,40 +1,45 @@
+/**
+ * Integration: Sentry trace sample rate, from the runtime config schema
+ * through to the resolved rate `pages/_app.tsx` passes to `Sentry.init`.
+ *
+ * Since S19.1 (docs/runtime-config.md) the configured rate is runtime config
+ * (`RUNTIME_SENTRY_TRACES_SAMPLE_RATE`, validated by
+ * `@/config/runtime/schema`), not a build-time `NEXT_PUBLIC_*` variable read
+ * through `@/config/env` — that schema no longer declares this field at all.
+ */
+import { validateRuntimeConfig } from '@/config/runtime/schema';
+import type { RuntimeConfig } from '@/config/runtime/types';
 import {
   DEVELOPMENT_TRACES_SAMPLE_RATE,
   PRODUCTION_TRACES_SAMPLE_RATE,
   resolveTracesSampleRate,
 } from '@/lib/telemetry/traces-sample-rate';
 
-const RATE_KEY = 'NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE';
+const BASE_CONFIG: Omit<RuntimeConfig, 'sentryTracesSampleRate'> = {
+  graphqlApiUrl: 'https://graphql.integration.test/graphql',
+  sentryDsn: '',
+  analyticsId: '',
+  tracePropagationTargets: [],
+};
 
-async function resolveFromEnv(raw: string, environment: string): Promise<number> {
-  const original = process.env[RATE_KEY];
-  process.env[RATE_KEY] = raw;
-  try {
-    let rate!: number;
-    await jest.isolateModulesAsync(async () => {
-      const { env } = await import('@/config/env');
-      rate = resolveTracesSampleRate(env.NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE, environment);
-    });
-    return rate;
-  } finally {
-    if (original === undefined) delete process.env[RATE_KEY];
-    else process.env[RATE_KEY] = original;
-  }
+function resolveFromRuntimeValue(sentryTracesSampleRate: number | '', environment: string): number {
+  const validated = validateRuntimeConfig({ ...BASE_CONFIG, sentryTracesSampleRate });
+  return resolveTracesSampleRate(validated.sentryTracesSampleRate, environment);
 }
 
-describe('integration: Sentry trace sample rate from the environment', () => {
-  it('uses the configured rate in production and development alike', async () => {
-    await expect(resolveFromEnv('0.05', 'production')).resolves.toBe(0.05);
-    await expect(resolveFromEnv('0.5', 'development')).resolves.toBe(0.5);
+describe('integration: Sentry trace sample rate from the runtime config', () => {
+  it('uses the configured rate in production and development alike', () => {
+    expect(resolveFromRuntimeValue(0.05, 'production')).toBe(0.05);
+    expect(resolveFromRuntimeValue(0.5, 'development')).toBe(0.5);
   });
 
-  it('falls back to the per-environment default when the variable is empty', async () => {
-    await expect(resolveFromEnv('', 'production')).resolves.toBe(PRODUCTION_TRACES_SAMPLE_RATE);
-    await expect(resolveFromEnv('', 'development')).resolves.toBe(DEVELOPMENT_TRACES_SAMPLE_RATE);
+  it('falls back to the per-environment default when the value is empty', () => {
+    expect(resolveFromRuntimeValue('', 'production')).toBe(PRODUCTION_TRACES_SAMPLE_RATE);
+    expect(resolveFromRuntimeValue('', 'development')).toBe(DEVELOPMENT_TRACES_SAMPLE_RATE);
     expect(PRODUCTION_TRACES_SAMPLE_RATE).toBeLessThanOrEqual(0.2);
   });
 
-  it('rejects a rate outside 0..1 at load, so the build fails instead of shipping it', async () => {
-    await expect(resolveFromEnv('2', 'production')).rejects.toThrow(new RegExp(RATE_KEY));
+  it('rejects a rate outside 0..1 at validation, so the init step fails instead of shipping it', () => {
+    expect(() => resolveFromRuntimeValue(2, 'production')).toThrow(/sentryTracesSampleRate/);
   });
 });

@@ -54,6 +54,26 @@ export function findLiteralHits(files, readFile, literal) {
     .map(filePath => ({ filePath, literal }));
 }
 
+// A short scalar — a sample rate ("0.1"), a locale code ("en"), a flag ("1") — is near
+// guaranteed to appear somewhere in a production bundle by coincidence (a CSS value, a
+// generated id, an unrelated numeric literal), so flagging it as a leak is a false
+// positive, not a finding. Only a value shaped like a URL/host, or long enough that a
+// coincidental substring match is implausible, is worth flagging.
+const MIN_SCALAR_LEAK_LENGTH = 8;
+const URL_SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*:\/\//i;
+// The final label must be alphabetic (a TLD), not just any dot-separated group — otherwise
+// a bare decimal such as "0.1" (a sample rate) reads as a two-label host and gets flagged.
+const HOST_LIKE_PATTERN =
+  /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/i;
+
+function isLeakCheckworthy(value) {
+  return (
+    value.length >= MIN_SCALAR_LEAK_LENGTH ||
+    URL_SCHEME_PATTERN.test(value) ||
+    HOST_LIKE_PATTERN.test(value)
+  );
+}
+
 export function scanOutDir(outDir, env = process.env, readFile = p => fs.readFileSync(p, 'utf8')) {
   const files = listFiles(outDir);
   const hits = [];
@@ -64,7 +84,7 @@ export function scanOutDir(outDir, env = process.env, readFile = p => fs.readFil
 
   for (const name of LEAK_CHECK_ENV_VARS) {
     const value = env[name];
-    if (value) {
+    if (value && isLeakCheckworthy(value)) {
       hits.push(...findLiteralHits(files, readFile, value).map(hit => ({ ...hit, envVar: name })));
     }
   }

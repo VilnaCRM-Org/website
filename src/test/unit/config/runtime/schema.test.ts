@@ -88,6 +88,24 @@ describe('runtimeConfigSchema', () => {
     expect(() => validateRuntimeConfig('not-an-object')).toThrow(/Invalid runtime config/);
   });
 
+  it.each([['G-ABC123'], ['G_ABC-123'], ['']])(
+    'accepts an analyticsId of %p (boundary, #550 pass 4 item H)',
+    analyticsId => {
+      expect(validateRuntimeConfig({ ...VALID_CONFIG, analyticsId }).analyticsId).toBe(
+        analyticsId
+      );
+    }
+  );
+
+  it.each([['G-ABC 123'], ['G-ABC!123'], ['<script>']])(
+    'rejects an analyticsId of %p, naming the field (negative, #550 pass 4 item H)',
+    analyticsId => {
+      expect(() => validateRuntimeConfig({ ...VALID_CONFIG, analyticsId })).toThrow(
+        /analyticsId/
+      );
+    }
+  );
+
   it('exposes the same shape through the exported zod schema', () => {
     expect(runtimeConfigSchema.safeParse(VALID_CONFIG).success).toBe(true);
   });
