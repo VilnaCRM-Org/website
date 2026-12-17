@@ -1,0 +1,76 @@
+# ADR 0017: Runtime-config seam for the GraphQL endpoint, Sentry and analytics
+
+- **Status:** Accepted
+- **Date:** 2026-12-17
+- **Deciders:** repository maintainer (issue #550, S19.1)
+- **Related:** issue #550; org issue `VilnaCRM-Org/bootstrap-infrastructure#580`; epic #546
+
+## Context
+
+The static export baked the GraphQL endpoint, the Sentry DSN and trace sample rate, the
+Google Analytics id, and Sentry's trace-propagation origins into the bundle at `next
+build` time, through `NEXT_PUBLIC_*` variables `src/config/env.ts` validated and Next
+inlined. Every environment that needed a different value therefore needed its own build —
+one image per environment, not one image promoted across them, which is the opposite of
+what S19 (`#546`, the k8s static-web-server epic) needs: a single built digest that a
+Kubernetes init step configures per environment at container start.
+
+## Decision
+
+These five values move to a runtime-config seam that is resolved once per page load, not
+once per build:
+
+- `pages/_document.tsx` embeds one inline `<script type="application/json"
+  id="runtime-config">` data block carrying neutral, non-production placeholder values
+  (`src/config/runtime/defaults.ts`).
+- `scripts/render-runtime-config.mjs`, run when the container starts, copies the built
+  export into an `emptyDir` and rewrites that one block in every document with the real
+  values, read from `RUNTIME_*` environment variables and validated against
+  `src/config/runtime/schema.ts` before anything is written.
+- `src/config/runtime/source.ts` is the dependency-free reader the browser bundle calls
+  (`pages/_app.tsx`, `src/features/landing/api/graphql/apollo.ts`): it reads the data
+  block back out of the DOM, with no schema-validation library on that path.
+- `make lint-runtime-config` scans a built `out/` for the six migrated `NEXT_PUBLIC_*`
+  names and the legacy `api.vilnacrm.com` origin, so a regression that reintroduces a
+  build-time read is caught before the image ships.
+
+`src/config/env.ts` keeps only the values that have no per-environment reason to differ:
+locale and the contact/policy links.
+
+## Consequences
+
+### What this buys
+
+- One built image serves every environment; only the environment the container starts
+  with changes what it serves.
+- A value is validated twice, independently, by the same schema: once by the init step
+  before it writes anything, and implicitly by the paint-path reader falling back to
+  neutral defaults rather than crashing on a shape it cannot trust.
+- The `</script>`-safe serialization (`src/config/runtime/serialize.ts`) is the single
+  escaping routine both the build and the init step call, so there is exactly one place
+  that can get this wrong, not two that can drift apart.
+
+### What this costs
+
+- The Apollo client and Sentry initialization now depend on `document` existing, which it
+  does not during the Node prerender pass at build time; both fall back to the neutral
+  config at that point. This is safe only because the app is fully client-rendered
+  (`ssr: false` on the header/landing), so nothing calls the GraphQL endpoint during
+  prerender — a server-rendered path added later would need to re-examine this.
+- Two more scripts outside `make lint`'s documented aggregate (`lint-runtime-config`,
+  `render-runtime-config`); folding the lint gate into that aggregate is left to a
+  follow-up change that also updates `CLAUDE.md`'s documented composition in the same
+  commit.
+- `src/config/env.ts`'s https-or-loopback transport check (#378) now has two copies in
+  spirit — one on the remaining build-time locale/contact fields (none of which need it)
+  and one in `src/config/runtime/schema.ts` for `graphqlApiUrl`/`tracePropagationTargets`.
+  They are not literally duplicated code (the build-time schema no longer carries the
+  check at all, having no field left that needs it), but a reader has to know the rule
+  moved rather than vanished.
+
+### What would reverse it
+
+A requirement to pin a value to the image again (e.g. subresource-integrity pinning the
+GraphQL origin at build time) would need a new ADR; widening the runtime schema itself
+(the flags endpoint, the legacy GraphQL endpoint — S19.8b/T19.8.6) is additive and does not
+need one.

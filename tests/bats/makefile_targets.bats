@@ -1179,6 +1179,40 @@ STUB
   [ "$status" -ne 0 ]
 }
 
+@test "lint-runtime-config scans OUT_DIR for leaked build-time runtime-config values" {
+  reset_command_log
+
+  run_make_target lint-runtime-config EXEC_MODE=host
+  [ "$status" -eq 0 ]
+  assert_log_contains 'node scripts/lint-runtime-config.mjs out'
+}
+
+@test "lint-runtime-config honors a custom OUT_DIR" {
+  reset_command_log
+
+  run_make_target lint-runtime-config EXEC_MODE=host OUT_DIR=dist
+  [ "$status" -eq 0 ]
+  assert_log_contains 'node scripts/lint-runtime-config.mjs dist'
+}
+
+# S19.1 (docs/runtime-config.md): deliberately not yet in `lint`/CI_LINT_TARGETS --
+# see the Makefile comment above the target and docs/runtime-config.md's T19.1.6.
+@test "the lint aggregate does not yet run lint-runtime-config" {
+  run grep -E '^lint: .*lint-runtime-config' "$PROJECT_ROOT/Makefile"
+  [ "$status" -ne 0 ]
+
+  run grep -E '^CI_LINT_TARGETS .*lint-runtime-config' "$PROJECT_ROOT/Makefile"
+  [ "$status" -ne 0 ]
+}
+
+@test "render-runtime-config renders RUNTIME_* into RUNTIME_CONFIG_TARGET_DIR from OUT_DIR" {
+  reset_command_log
+
+  run_make_target render-runtime-config EXEC_MODE=host RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
+  [ "$status" -eq 0 ]
+  assert_log_contains 'node scripts/render-runtime-config.mjs out /srv/rendered'
+}
+
 @test "contract targets shell out to Node and cover fetch, lint, checksum and baseline refresh" {
   reset_command_log
 

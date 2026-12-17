@@ -6,22 +6,24 @@ them finding by finding; the landing README summarises the contract, and this no
 the reasoning that used to sit in the source (ADR 0005). Each section names the module
 that carries the rule and the spec that pins it.
 
-## F1 — Transport (`src/config/env.ts`)
+## F1 — Transport (`src/config/runtime/schema.ts`)
 
-The form POSTs a plaintext password to `NEXT_PUBLIC_GRAPHQL_API_URL`. Nothing previously
-required that hop to be encrypted, so a deploy that pointed the variable at a remote
-`http://` host — the repo's own `.env` uses `http://` for every URL — would have leaked
-the password to any on-path attacker with no build-time signal at all.
+The form POSTs a plaintext password to the GraphQL endpoint. Nothing previously required
+that hop to be encrypted, so a deploy that pointed the endpoint at a remote `http://` host
+— the repo's own `.env` uses `http://` for every URL — would have leaked the password to
+any on-path attacker with no signal at all.
 
 Cleartext is therefore accepted only for loopback, where there is no network hop to
-intercept and where the dev and Docker stacks genuinely run; remote `http://` fails the
-build. `NEXT_PUBLIC_API_URL` is held to the same rule even though the mutation does not
-use it: it is a Sentry trace-propagation target, so the browser attaches trace headers to
-requests bound for that origin, which is not something to hand to a cleartext remote host
-either. The complementary invariant — that the _committed production_ config is `https`
-and never loopback — is `src/test/unit/prod-env-transport.test.ts`, because `NODE_ENV`
-alone cannot distinguish a production export from a Storybook build. The shape of the
-matching pattern is explained in `docs/extending-the-website.md`.
+intercept and where the dev and Docker stacks genuinely run; remote `http://` fails
+validation. Since S19.1 (`docs/runtime-config.md`) the endpoint is runtime config, not a
+build-time `NEXT_PUBLIC_*` variable: `RUNTIME_GRAPHQL_API_URL` is validated by
+`validateRuntimeConfig` when the container starts, and every entry of
+`RUNTIME_TRACE_PROPAGATION_TARGETS` (the Sentry trace-propagation targets the browser
+attaches trace headers to) is held to the same rule — a cleartext remote host is not
+something to hand trace headers to either. A malformed or cleartext-remote value fails
+`scripts/render-runtime-config.mjs` at container start rather than shipping, which is what
+makes a bad value a deploy-time signal instead of a silent production no-op. The shape of
+the matching pattern is explained in `docs/extending-the-website.md`.
 
 ## F2 — Links that open a new browsing context
 

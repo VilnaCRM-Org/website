@@ -1,0 +1,33 @@
+// Declaration shim for the sibling ESM module `render-runtime-config.mjs`,
+// which stays plain JavaScript so it runs directly under Node at container
+// start with no build step and no node_modules. Types let
+// src/test/unit/render-runtime-config.test.ts import it under `allowJs: false`.
+
+import type { RuntimeConfig } from '../src/config/runtime/types.ts';
+
+export function report(message: string): void;
+export function reportError(message: string): void;
+
+export function buildRuntimeConfigFromEnv(env?: NodeJS.ProcessEnv): RuntimeConfig;
+
+/** Empties `targetDir` and copies `sourceDir` into it; exits non-zero if `sourceDir` is missing. */
+export function copyBuildOutput(sourceDir: string, targetDir: string): void;
+
+/** Every `.html` file under `dir`, recursively. */
+export function listHtmlFiles(dir: string): string[];
+
+export function countRuntimeConfigBlocks(html: string): number;
+
+/** Rewrites the single runtime-config data block; throws, naming `filePath`, unless exactly one exists before and after. */
+export function renderDocument(html: string, config: RuntimeConfig, filePath: string): string;
+
+/** Renders every HTML document under `targetDir`; returns the count rendered. */
+export function renderAll(targetDir: string, config: RuntimeConfig): number;
+
+export interface RunOptions {
+  sourceDir?: string;
+  targetDir?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+export function run(options?: RunOptions): void;

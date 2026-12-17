@@ -705,7 +705,7 @@ generate-routes: ## Regenerate config/routes.json from pages/ (issue #333) — h
 generate-sitemap: ## Regenerate public/sitemap.xml from config/routes.json (issue #339) — host-only; SITEMAP_CHECK=1 verifies instead of writing
 	@node scripts/ci/generate-sitemap.mjs $(if $(filter 1 true TRUE,$(SITEMAP_CHECK)),--check)
 
-.PHONY: lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins
+.PHONY: lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config
 
 # The user-service inventory invariant (issue #381, F4): every consumer of the
 # upstream contracts — the GraphQL schema behind the Apollo mock and the OpenAPI
@@ -782,6 +782,23 @@ lint-placeholders: ## Fail on template placeholder tokens in the shipped sources
 
 lint-prod-guardrails: ## Enforce the production-safety invariants (privileged-workflow alerting, fail-closed edge routing, no source maps, symmetric sandbox lifecycle)
 	$(DEV_READY) $(PM_EXEC) node scripts/ci/lint-prod-guardrails.mjs
+
+# S19.1 runtime-config seam (docs/runtime-config.md). Scans `out/` BEFORE
+# render-runtime-config.mjs runs for the literal legacy API origin and for any
+# migrated NEXT_PUBLIC_* value still leaking into the static export. Not yet
+# folded into the `lint`/CI_LINT_TARGETS aggregates documented in CLAUDE.md —
+# that is a deliberate, separately-reviewed follow-up, not an oversight.
+OUT_DIR ?= out
+
+lint-runtime-config: ## Fail if a build-time env value or the legacy API origin leaked into out/ (S19.1)
+	$(DEV_READY) $(PM_EXEC) node scripts/lint-runtime-config.mjs $(OUT_DIR)
+
+# Container-start init step (T19.1.5): copies OUT_DIR into RUNTIME_CONFIG_TARGET_DIR
+# and rewrites the runtime-config data block in every document from RUNTIME_*.
+# Not part of any Docker build; this is the command the production container
+# entrypoint runs, exposed here for local/dev convenience.
+render-runtime-config: ## Render the runtime-config data block into RUNTIME_CONFIG_TARGET_DIR from RUNTIME_* (S19.1)
+	$(DEV_READY) $(PM_EXEC) node scripts/render-runtime-config.mjs $(OUT_DIR) $(RUNTIME_CONFIG_TARGET_DIR)
 
 # SEQUENTIAL, as the help string says: generate-localization must lead so eslint
 # and tsc don't resolve a module that isn't written yet (it's also a lint-deps

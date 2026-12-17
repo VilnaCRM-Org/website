@@ -3,7 +3,7 @@ import { SetContextLink } from '@apollo/client/link/context';
 import { ErrorLink } from '@apollo/client/link/error';
 import i18n from 'i18next';
 
-import { env } from '@/config/env';
+import { readRuntimeConfig } from '@/config/runtime/source';
 import { reportHandledError } from '@/lib/telemetry/report-error';
 
 const acceptLanguageLink: ApolloLink = new SetContextLink(() => ({
@@ -17,7 +17,7 @@ const errorLink: ApolloLink = new ErrorLink(({ error }) => {
 });
 
 const httpLink: ApolloLink = new HttpLink({
-  uri: env.NEXT_PUBLIC_GRAPHQL_API_URL,
+  uri: readRuntimeConfig().graphqlApiUrl,
 });
 
 const client = new ApolloClient({

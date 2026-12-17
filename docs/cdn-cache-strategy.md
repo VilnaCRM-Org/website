@@ -99,15 +99,6 @@ retry storm, short enough that a route added by the next deploy is reachable
 immediately. This is the one directive the repository owns outright;
 `src/test/edge/cloudfront-routing.test.ts` pins the exact value on every PR.
 
-## Continuous deployment and staging
-
-`lighthouserc.*.js` and `src/test/load/config.json.dist` send an
-`aws-cf-cd-<NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER_NAME>` header. That is CloudFront's
-continuous-deployment mechanism: a request carrying the header is routed to the staging
-distribution, which is how a new build can be measured before it is promoted. The header
-name and value are infrastructure values (`.env` ships placeholders); the cache classes
-above apply to both distributions identically.
-
 ## Where the contract is proved
 
 - _Every exported path is in exactly one class_ — `scripts/ci/verify-edge-allowlist.mjs`

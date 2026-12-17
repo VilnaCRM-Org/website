@@ -6,8 +6,8 @@ adding a feature, and adding a locale. They complement [`AGENTS.md`](../AGENTS.m
 
 ## Configuration is typed and validated
 
-Every environment variable the app reads goes through the Zod-validated module
-[`src/config/env.ts`](../src/config/env.ts). Import `env` from there; never read
+Every build-time environment variable the app reads goes through the Zod-validated
+module [`src/config/env.ts`](../src/config/env.ts). Import `env` from there; never read
 `process.env` directly under `src/` or `pages/` — an ESLint rule blocks it, and
 `next build` fails fast on a missing or malformed value.
 
@@ -21,28 +21,13 @@ Why the module is shaped the way it is (issues #212, #328, #378):
 
 - **Validation runs once at module load**, so an invalid or missing variable fails
   `next build` fast with a descriptive error instead of shipping a silent production
-  no-op (a placeholder GA id, the dev GraphQL endpoint).
+  no-op.
 - **Every variable is referenced literally.** The site builds with `output: 'export'`,
   where Next.js inlines `NEXT_PUBLIC_*` values at build time only for literal
   `process.env.NEXT_PUBLIC_X` member expressions. Read one dynamically
   (`process.env[name]`) and the browser bundle inlines `undefined`.
-- **The credential endpoints must be encrypted or loopback.** `NEXT_PUBLIC_GRAPHQL_API_URL`
-  carries the sign-up password and `NEXT_PUBLIC_API_URL` is a Sentry trace-propagation
-  target; both refuse a remote `http://` host (see
-  [`docs/sign-up-hardening.md`](sign-up-hardening.md)). The check is one regular
-  expression, `ENCRYPTED_OR_LOOPBACK`, rather than a `new URL()` inspection, so it is
-  total: no try/catch for an unparseable value and no branch that can fall open. Anything
-  it does not recognise — a remote `http://` host, a lookalike such as
-  `http://localhost.example.com`, `http://user:pass@localhost` — is rejected, which is the
-  safe direction. The host alternatives are anchored by an optional port and then a path,
-  query, fragment or end of string, so `localhost.example.com` cannot pass as loopback
-  while `http://localhost:4000?trace=1` still can.
 - **The locale variables are required and non-empty**, so `<html lang>` never collapses
-  to `''` (WCAG 3.1.1). The observability variables are optional: an empty value disables
-  the feature (Sentry no-ops, Google Analytics is not rendered) rather than failing. The
-  trace sample rate, `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`, is the exception: empty
-  selects the per-environment default in `src/lib/telemetry/traces-sample-rate.ts`, and a
-  value that is not a number from 0 to 1 fails `next build`.
+  to `''` (WCAG 3.1.1).
 - **`NODE_ENV` stays out of the schema.** It is a Next/webpack build-time constant
   inlined into the export, not runtime configuration. `isProductionBuild()` centralises
   the read in this rule-exempt module so feature code stays free of `process.env`, and it
@@ -53,6 +38,44 @@ Why the module is shaped the way it is (issues #212, #328, #378):
   by both the shared footer and the landing header so the two link sets cannot drift. It
   lives in `src/config` (a shared layer) because features import config, never the
   reverse (`no-shared-layers-to-features`).
+
+## Runtime config is a separate, container-start contract
+
+The GraphQL endpoint, Sentry DSN/sample-rate, analytics id and Sentry trace-propagation
+targets are **not** build-time `NEXT_PUBLIC_*` variables — since S19.1
+([`docs/runtime-config.md`](runtime-config.md)) they are read from a single inline data
+block that `scripts/render-runtime-config.mjs` rewrites from `RUNTIME_*` when a container
+starts, so the same built image serves every environment. Add a new field to this contract
+by extending `RuntimeConfig` in `src/config/runtime/types.ts`, its neutral placeholder in
+`src/config/runtime/defaults.ts`, and its validation in `src/config/runtime/schema.ts` —
+never by reaching for `process.env.NEXT_PUBLIC_*` in application code, which
+`make lint-runtime-config` treats as a regression.
+
+- **The credential endpoints must be encrypted or loopback.** `RUNTIME_GRAPHQL_API_URL`
+  carries the sign-up password and every entry of `RUNTIME_TRACE_PROPAGATION_TARGETS` is a
+  Sentry trace-propagation target; both refuse a remote `http://` host (see
+  [`docs/sign-up-hardening.md`](sign-up-hardening.md)). The check is one regular
+  expression, `ENCRYPTED_OR_LOOPBACK` in `src/config/runtime/schema.ts`, rather than a
+  `new URL()` inspection, so it is total: no try/catch for an unparseable value and no
+  branch that can fall open. Anything it does not recognise — a remote `http://` host, a
+  lookalike such as `http://localhost.example.com`, `http://user:pass@localhost` — is
+  rejected, which is the safe direction. The host alternatives are anchored by an optional
+  port and then a path, query, fragment or end of string, so `localhost.example.com`
+  cannot pass as loopback while `http://localhost:4000?trace=1` still can.
+- **Only `RUNTIME_GRAPHQL_API_URL` is required.** A missing value fails
+  `scripts/render-runtime-config.mjs` at container start, naming the field, instead of
+  shipping a silent production no-op (the dev GraphQL endpoint, a placeholder GA id). Every
+  other field is optional: an empty value disables the feature (Sentry no-ops, Google
+  Analytics is not rendered) rather than failing. `RUNTIME_SENTRY_TRACES_SAMPLE_RATE` is
+  the exception: empty selects the per-environment default in
+  `src/lib/telemetry/traces-sample-rate.ts`, and a value that is not a number from 0 to 1
+  fails the init step.
+- **The paint-path reader never throws.** `src/config/runtime/source.ts`'s
+  `readRuntimeConfig()` falls back to `NEUTRAL_RUNTIME_CONFIG` on a missing `document` (the
+  Node prerender pass), a missing data block, invalid JSON, or a value that does not match
+  the shape — the paint path must never crash on a config it cannot yet trust. It performs
+  its own structural check rather than importing the Zod schema, so it stays dependency-free
+  on the path every page load executes.
 
 ## Styles live in a sibling `styles.ts`
 

@@ -2,12 +2,20 @@ import { Html, Head, Main, NextScript, DocumentProps } from 'next/document';
 
 import { GOLOS_PRELOAD_HREFS } from '@/config/Fonts/preload';
 import { resolveRouteLocale } from '@/config/locales';
+import { RUNTIME_CONFIG_ELEMENT_ID } from '@/config/runtime/constants';
+import { NEUTRAL_RUNTIME_CONFIG } from '@/config/runtime/defaults';
+import { serializeRuntimeConfig } from '@/config/runtime/serialize';
 
 export default function Document({ __NEXT_DATA__ }: DocumentProps): React.ReactElement {
   return (
     <Html lang={resolveRouteLocale(__NEXT_DATA__.page)} dir="ltr">
       <Head>
         <meta charSet="utf-8" />
+        <script
+          type="application/json"
+          id={RUNTIME_CONFIG_ELEMENT_ID}
+          dangerouslySetInnerHTML={{ __html: serializeRuntimeConfig(NEUTRAL_RUNTIME_CONFIG) }}
+        />
         {GOLOS_PRELOAD_HREFS.map(href => (
           <link
             key={href}

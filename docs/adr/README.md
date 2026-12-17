@@ -52,6 +52,9 @@ justified a decision still holds.
 - [ADR 0016](0016-drop-text-html-contract-samples.md) — `normalizeSpec` drops the
   `example`/`examples` of a `text/html` media type before the contract markup scan,
   which keeps no exemptions. _Accepted._
+- [ADR 0017](0017-runtime-config-seam.md) — the GraphQL endpoint, Sentry and analytics
+  config move from a build-time `NEXT_PUBLIC_*` bake to a runtime seam rewritten when the
+  container starts, so one built image serves every environment. _Accepted._
 
 The template for a new record is [`0000-template.md`](0000-template.md).
 

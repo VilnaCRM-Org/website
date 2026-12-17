@@ -1,0 +1,154 @@
+import { ChildProcess, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { test, expect, Page } from '@playwright/test';
+
+import { userData, policyText, signUpButton } from './register-form/constants';
+import { getFormFields } from './register-form/utils';
+import { checkCheckbox } from './utils/checkCheckbox';
+import { fillInput } from './utils/fillInput';
+
+/**
+ * One build, two runtime configurations, same journey (S19.1 T19.1.7,
+ * docs/runtime-config.md). Proves the acceptance criterion directly: a single static
+ * export, rendered twice by the real `scripts/render-runtime-config.mjs` with two
+ * different `RUNTIME_GRAPHQL_API_URL` values into two separate served directories,
+ * must send the sign-up form's GraphQL request to the matching endpoint for each —
+ * never to the other environment's endpoint, and never to a baked-in build-time value.
+ *
+ * This spec does not depend on the Mockoon-backed prod/test compose stack the rest of
+ * `src/test/e2e/**` runs against: it builds its own pair of served directories from the
+ * host-built `out/` export and skips (rather than failing) when that export is not
+ * present, since not every invocation of `make test-e2e` produces a host-side `out/`
+ * (docs/runtime-config.md, "Known follow-up").
+ */
+
+const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
+const BUILD_OUTPUT_DIR = path.join(REPO_ROOT, 'out');
+const RENDER_SCRIPT = path.join(REPO_ROOT, 'scripts', 'render-runtime-config.mjs');
+const SERVE_BIN = path.join(REPO_ROOT, 'node_modules', '.bin', 'serve');
+
+interface RenderedEnvironment {
+  name: string;
+  graphqlApiUrl: string;
+  targetDir: string;
+  port: number;
+}
+
+const ENVIRONMENTS: RenderedEnvironment[] = [
+  {
+    name: 'test',
+    graphqlApiUrl: 'https://graphql.test.runtime-config-e2e.invalid/graphql',
+    targetDir: path.join(REPO_ROOT, '.runtime-config-e2e-test'),
+    port: 9401,
+  },
+  {
+    name: 'production',
+    graphqlApiUrl: 'https://graphql.production.runtime-config-e2e.invalid/graphql',
+    targetDir: path.join(REPO_ROOT, '.runtime-config-e2e-production'),
+    port: 9402,
+  },
+];
+
+function runRenderStep(environment: RenderedEnvironment): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('node', [RENDER_SCRIPT, BUILD_OUTPUT_DIR, environment.targetDir], {
+      env: { ...process.env, RUNTIME_GRAPHQL_API_URL: environment.graphqlApiUrl },
+      stdio: 'inherit',
+    });
+    child.on('error', reject);
+    child.on('exit', code => {
+      if (code === 0) resolve();
+      else reject(new Error(`render-runtime-config.mjs exited with code ${String(code)}`));
+    });
+  });
+}
+
+function waitForServer(port: number, deadline: number): Promise<void> {
+  return fetch(`http://localhost:${port}/`)
+    .then(() => undefined)
+    .catch(error => {
+      if (Date.now() > deadline) throw error;
+      return new Promise<void>(resolve => {
+        setTimeout(() => resolve(waitForServer(port, deadline)), 250);
+      });
+    });
+}
+
+async function startServer(environment: RenderedEnvironment): Promise<ChildProcess> {
+  const server = spawn(SERVE_BIN, ['-l', String(environment.port), environment.targetDir], {
+    stdio: 'inherit',
+  });
+  await waitForServer(environment.port, Date.now() + 15000);
+  return server;
+}
+
+function stopServer(server: ChildProcess | undefined): void {
+  server?.kill();
+}
+
+async function runSignUpJourney(page: Page, baseUrl: string): Promise<string> {
+  const { initialsInput, emailInput, passwordInput, confirmPasswordInput, policyTextCheckbox } =
+    getFormFields(page);
+
+  await page.goto(baseUrl);
+
+  await fillInput(initialsInput, userData.fullName);
+  await fillInput(emailInput, userData.email);
+  await fillInput(passwordInput, userData.password);
+  await fillInput(confirmPasswordInput, userData.password);
+  await checkCheckbox(policyTextCheckbox);
+
+  const graphqlRequest = page.waitForRequest(request => request.url().includes('/graphql'));
+  await page.getByRole('button', { name: signUpButton }).click();
+
+  const request = await graphqlRequest;
+  return request.url();
+}
+
+const hasBuildOutput: boolean = fs.existsSync(BUILD_OUTPUT_DIR);
+
+const servers = new Map<string, ChildProcess>();
+
+test.describe('runtime config: one build, two environments', () => {
+  test.skip(!hasBuildOutput, `No build output at ${BUILD_OUTPUT_DIR}; run make build-out first`);
+
+  test.beforeAll(async () => {
+    for (const environment of ENVIRONMENTS) {
+      await runRenderStep(environment);
+      servers.set(environment.name, await startServer(environment));
+    }
+  });
+
+  test.afterAll(() => {
+    for (const environment of ENVIRONMENTS) {
+      stopServer(servers.get(environment.name));
+      fs.rmSync(environment.targetDir, { recursive: true, force: true });
+    }
+  });
+
+  test('the sign-up form posts to the GraphQL endpoint rendered into its own environment', async ({
+    page,
+  }) => {
+    const requestUrls: Record<string, string> = {};
+
+    for (const environment of ENVIRONMENTS) {
+      requestUrls[environment.name] = await runSignUpJourney(
+        page,
+        `http://localhost:${environment.port}/`
+      );
+    }
+
+    expect(requestUrls.test).toBe(ENVIRONMENTS[0]!.graphqlApiUrl);
+    expect(requestUrls.production).toBe(ENVIRONMENTS[1]!.graphqlApiUrl);
+    expect(requestUrls.test).not.toBe(requestUrls.production);
+  });
+
+  test('policy link copy renders correctly in both rendered environments', async ({ page }) => {
+    for (const environment of ENVIRONMENTS) {
+      await page.goto(`http://localhost:${environment.port}/`);
+      await expect(page.getByLabel(policyText)).toBeVisible();
+    }
+  });
+});

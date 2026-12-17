@@ -156,27 +156,36 @@ maintainers, not granted by this repository.
 
 ## Application telemetry — wired, currently sending nothing
 
-The browser bundle carries the instrumentation; production has no keys for it to send to.
+The browser bundle carries the instrumentation; by default, no container sets the
+`RUNTIME_*` values it would need to send anything.
+
+Since S19.1 ([`docs/runtime-config.md`](../runtime-config.md)) the Sentry DSN/sample-rate,
+the GA measurement id, and the Sentry trace-propagation targets are **runtime config**,
+not build-time `NEXT_PUBLIC_*` variables baked into the static export — they are read once
+at module load via `readRuntimeConfig()` (`src/config/runtime/source.ts`) from the single
+inline data block `scripts/render-runtime-config.mjs` rewrites from `RUNTIME_*` when a
+container starts, so the same built image serves every environment.
 
 - **Sentry.** [`pages/_app.tsx`](../../pages/_app.tsx) calls `Sentry.init` from
-  `@sentry/react` with `dsn: env.NEXT_PUBLIC_SENTRY_DSN`, read through the zod-validated
-  schema in [`src/config/env.ts`](../../src/config/env.ts) (default `''`),
-  `enabled: Boolean(env.NEXT_PUBLIC_SENTRY_DSN)` so an empty DSN switches the SDK off
+  `@sentry/react` with `dsn: runtimeConfig.sentryDsn` (default `''`),
+  `enabled: Boolean(runtimeConfig.sentryDsn)` so an empty DSN switches the SDK off
   explicitly rather than by the SDK's implicit no-DSN behaviour, `sendDefaultPii: false`,
   session replay pinned to mask all inputs, text and media, trace propagation only to the
-  configured API origins, `release`/`environment` sourced from
-  [`src/config/app-version.ts`](../../src/config/app-version.ts) (the `package.json`
-  version and `isProductionBuild()`), and sampling of `replaysSessionSampleRate: 0.1` and
-  `replaysOnErrorSampleRate: 1.0`. `tracesSampleRate` comes from
-  `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`, a number from 0 to 1 validated in `env.ts` (a
-  value outside that range, or not a number, fails the build). Every committed env file
-  leaves it empty, which selects the default in
+  configured API origins (`runtimeConfig.tracePropagationTargets`), `release`/`environment`
+  sourced from [`src/config/app-version.ts`](../../src/config/app-version.ts) (the
+  `package.json` version and `isProductionBuild()`), and sampling of
+  `replaysSessionSampleRate: 0.1` and `replaysOnErrorSampleRate: 1.0`. `tracesSampleRate`
+  comes from `RUNTIME_SENTRY_TRACES_SAMPLE_RATE`, a number from 0 to 1 validated by
+  `validateRuntimeConfig` (`src/config/runtime/schema.ts`) when the container starts (a
+  value outside that range, or not a number, fails that init step, naming the field).
+  Leaving it unset selects the default in
   [`src/lib/telemetry/traces-sample-rate.ts`](../../src/lib/telemetry/traces-sample-rate.ts):
-  **`0.1` in a production build**, `1.0` in development. To change the production rate,
-  set the variable in `.env.production` (or the build environment) and redeploy; `0`
+  **`0.1` in a production build**, `1.0` in development. To change the production rate, set
+  `RUNTIME_SENTRY_TRACES_SAMPLE_RATE` in the container's environment and restart it; `0`
   switches tracing off. Errors are never sampled.
-  [`.env.production`](../../.env.production) commits `NEXT_PUBLIC_SENTRY_DSN=` **empty**,
-  so the production bundle builds the SDK with `enabled: false` and it sends nothing.
+  No container sets `RUNTIME_SENTRY_DSN` today, so the exported document still carries
+  `NEUTRAL_RUNTIME_CONFIG`'s empty placeholder (`src/config/runtime/defaults.ts`) wherever
+  the init step has not run, and the SDK builds with `enabled: false` and sends nothing.
   Handled errors — the sign-up path, a caught Apollo GraphQL/network error
   (`src/features/landing/api/graphql/apollo.ts`'s `ErrorLink`, which
   only reports and never retries) and an uncaught render crash — carry the same static
@@ -209,16 +218,19 @@ The browser bundle carries the instrumentation; production has no keys for it to
   `Sentry.setMeasurement`. It runs in production today and reaches nobody, for the two
   reasons above and below.
 - **Google Analytics.** `<GoogleAnalytics>` renders only when
-  `NEXT_PUBLIC_GA_MEASUREMENT_ID` is non-empty; `.env.production` commits it empty.
+  `runtimeConfig.analyticsId` (from `RUNTIME_ANALYTICS_ID`) is non-empty; no container sets
+  it today.
 - **Console.** `compiler.removeConsole` in [`next.config.js`](../../next.config.js) strips
   `console.log`/`debug` from the production bundle but keeps `console.error` and
   `console.warn`, so the browser console is still a diagnostic channel on a live page.
 
-What unblocks each: a maintainer supplies the real Sentry DSN and GA measurement id. Both
-are public client-side keys, and `.env.production` is where every other `NEXT_PUBLIC_*`
-production value is committed — see the comments in
-[`.env.example`](../../.env.example). `src/test/unit/client-env-contract.test.ts` requires
-both keys, and the trace sample rate, to stay declared in `.env` and `.env.production`.
+What unblocks each: a maintainer sets `RUNTIME_SENTRY_DSN` and `RUNTIME_ANALYTICS_ID` in
+the container's environment at start time. Both are public client-side keys; unlike the
+old `NEXT_PUBLIC_*` shape, they are never baked into the static export or committed to an
+`.env*` file — see [`docs/runtime-config.md`](../runtime-config.md). `make lint-runtime-config`
+guards the regression this replaced: an application-code read of
+`process.env.NEXT_PUBLIC_*` for any of these fields, which would make webpack inline it
+again.
 
 ## Known gaps
 

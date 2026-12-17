@@ -24,8 +24,10 @@ push to main ──▶ deploy.yml ──▶ CodePipeline (AWS) ──▶ S3 buck
 - **CodePipeline** builds the export from `main` and publishes it. `deploy.yml` only
   triggers the execution; the build and publish run asynchronously in the AWS account.
 - **The sign-up form** is the one dynamic dependency: it posts to the user-service
-  GraphQL endpoint (`NEXT_PUBLIC_GRAPHQL_API_URL`). Its availability is the user-service's
-  posture, not this one's; the site renders fully without it.
+  GraphQL endpoint, read as runtime config (`RUNTIME_GRAPHQL_API_URL`,
+  [`docs/runtime-config.md`](runtime-config.md)) rather than baked into the export. Its
+  availability is the user-service's posture, not this one's; the site renders fully
+  without it.
 
 ### What lives outside this repository
 
