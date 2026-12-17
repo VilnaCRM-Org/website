@@ -1,0 +1,220 @@
+/**
+ * Covers the REAL `scripts/lint-runtime-config.mjs` — the gate that scans a built
+ * `out/` directory for a build-time env value or the legacy API origin leaking into
+ * the static export (S19.1 T19.1.6, docs/runtime-config.md).
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+interface LiteralHit {
+  filePath: string;
+  literal: string;
+  envVar?: string;
+}
+
+type LintModule = {
+  FORBIDDEN_LITERALS: string[];
+  LEAK_CHECK_ENV_VARS: string[];
+  listFiles: (dir: string) => string[];
+  scanOutDir: (
+    outDir: string,
+    env?: Readonly<Record<string, string | undefined>>,
+    readFile?: (filePath: string) => string
+  ) => LiteralHit[];
+  run: (outDir?: string) => void;
+};
+
+function makeTempDir(prefix: string): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+describe('lint-runtime-config script', () => {
+  let scanOutDir: LintModule['scanOutDir'];
+  let listFiles: LintModule['listFiles'];
+  let run: LintModule['run'];
+  let outDir: string;
+
+  beforeAll(async () => {
+    const lintModule: LintModule =
+      (await import('../../../scripts/lint-runtime-config.mjs')) as unknown as LintModule;
+
+    scanOutDir = lintModule.scanOutDir;
+    listFiles = lintModule.listFiles;
+    run = lintModule.run;
+  });
+
+  beforeEach(() => {
+    outDir = makeTempDir('lint-runtime-config-out-');
+  });
+
+  afterEach(() => {
+    fs.rmSync(outDir, { recursive: true, force: true });
+    // A test that fails before its own explicit `.mockRestore()` call would
+    // otherwise leak a mocked `process.exit`/stdout/stderr into later tests.
+    jest.restoreAllMocks();
+  });
+
+  describe('listFiles', () => {
+    it('returns an empty array for a directory that does not exist (boundary)', () => {
+      expect(listFiles(path.join(outDir, 'missing'))).toEqual([]);
+    });
+
+    it('lists every file recursively (positive)', () => {
+      fs.writeFileSync(path.join(outDir, 'index.html'), 'ok');
+      fs.mkdirSync(path.join(outDir, '_next'));
+      fs.writeFileSync(path.join(outDir, '_next', 'chunk.js'), 'ok');
+
+      expect(listFiles(outDir).sort()).toEqual(
+        [path.join(outDir, 'index.html'), path.join(outDir, '_next', 'chunk.js')].sort()
+      );
+    });
+  });
+
+  describe('scanOutDir', () => {
+    it('reports nothing over a clean export (positive)', () => {
+      fs.writeFileSync(path.join(outDir, 'index.html'), '<html>clean</html>');
+
+      expect(scanOutDir(outDir, {})).toEqual([]);
+    });
+
+    it('reports the legacy API origin unconditionally (negative)', () => {
+      fs.writeFileSync(path.join(outDir, 'index.html'), 'fetch("https://api.vilnacrm.com")');
+
+      const hits = scanOutDir(outDir, {});
+
+      expect(hits).toEqual([
+        { filePath: path.join(outDir, 'index.html'), literal: 'api.vilnacrm.com' },
+      ]);
+    });
+
+    // Every LEAK_CHECK_ENV_VARS entry, not just one, must actually trip the
+    // detector; NEXT_PUBLIC_DEVELOPMENT_API_URL and NEXT_PUBLIC_SENTRY_DSN had no
+    // coverage at all before #550 pass 6 item 5 (both are URL-shaped, like the
+    // other leak-check vars; the sample rate uses a long decimal since a realistic
+    // short one, e.g. "0.25", is deliberately below the false-positive floor).
+    const LEAK_CHECK_FIXTURES: ReadonlyArray<{ envVar: string; value: string }> = [
+      { envVar: 'NEXT_PUBLIC_GRAPHQL_API_URL', value: 'https://leaked.example.com/graphql' },
+      { envVar: 'NEXT_PUBLIC_API_URL', value: 'https://leaked.example.com/api' },
+      { envVar: 'NEXT_PUBLIC_DEVELOPMENT_API_URL', value: 'https://leaked-dev.example.com/api' },
+      { envVar: 'NEXT_PUBLIC_SENTRY_DSN', value: 'https://examplekey@o0.ingest.sentry.io/1' },
+      { envVar: 'NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE', value: '0.123456789' },
+      { envVar: 'NEXT_PUBLIC_GA_MEASUREMENT_ID', value: 'G-ABCDEFGHIJ' },
+    ];
+
+    it('the fixtures above cover every LEAK_CHECK_ENV_VARS entry exactly once (boundary)', async () => {
+      const lintModule: LintModule =
+        (await import('../../../scripts/lint-runtime-config.mjs')) as unknown as LintModule;
+
+      expect(LEAK_CHECK_FIXTURES.map(fixture => fixture.envVar).sort()).toEqual(
+        [...lintModule.LEAK_CHECK_ENV_VARS].sort()
+      );
+    });
+
+    it.each(LEAK_CHECK_FIXTURES)(
+      'reports a leaked $envVar value only when the build env still sets it (negative, #550 pass 6 item 5)',
+      ({ envVar, value }) => {
+        fs.writeFileSync(path.join(outDir, 'chunk.js'), `var u=${JSON.stringify(value)};`);
+
+        const hits = scanOutDir(outDir, { [envVar]: value });
+
+        expect(hits).toEqual([{ filePath: path.join(outDir, 'chunk.js'), literal: value, envVar }]);
+      }
+    );
+
+    it('does not report a leak-check var when the build env does not set it (boundary)', () => {
+      fs.writeFileSync(path.join(outDir, 'chunk.js'), 'var u="https://leaked.example.com/graphql"');
+
+      expect(scanOutDir(outDir, { NEXT_PUBLIC_GRAPHQL_API_URL: '' })).toEqual([]);
+    });
+
+    it.each([['0.1'], ['1'], ['en'], ['uk']])(
+      'does not report a short scalar leak-check value %p, a near-guaranteed false positive (negative, #550 pass 4 item D)',
+      value => {
+        fs.writeFileSync(
+          path.join(outDir, 'chunk.js'),
+          `var n=${JSON.stringify(value)}; /* unrelated numeric literal */`
+        );
+
+        expect(scanOutDir(outDir, { NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE: value })).toEqual([]);
+      }
+    );
+
+    it('still reports a long host-like leak-check value with no scheme (positive, #550 pass 4 item D)', () => {
+      fs.writeFileSync(path.join(outDir, 'chunk.js'), 'var u="leaked.example.com"');
+
+      const hits = scanOutDir(outDir, { NEXT_PUBLIC_API_URL: 'leaked.example.com' });
+
+      expect(hits).toEqual([
+        {
+          filePath: path.join(outDir, 'chunk.js'),
+          literal: 'leaked.example.com',
+          envVar: 'NEXT_PUBLIC_API_URL',
+        },
+      ]);
+    });
+
+    it('still reports a long non-URL scalar leak-check value at least 8 chars (positive, #550 pass 4 item D)', () => {
+      fs.writeFileSync(path.join(outDir, 'chunk.js'), 'var id="G-ABCDEFGHIJ"');
+
+      const hits = scanOutDir(outDir, { NEXT_PUBLIC_GA_MEASUREMENT_ID: 'G-ABCDEFGHIJ' });
+
+      expect(hits).toEqual([
+        {
+          filePath: path.join(outDir, 'chunk.js'),
+          literal: 'G-ABCDEFGHIJ',
+          envVar: 'NEXT_PUBLIC_GA_MEASUREMENT_ID',
+        },
+      ]);
+    });
+  });
+
+  describe('run', () => {
+    it('exits non-zero, naming the file and literal, on a hit (negative)', () => {
+      const mockExit = jest.spyOn(process, 'exit').mockImplementation(() => {
+        throw new Error('process.exit was called');
+      });
+      const stderr = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      fs.writeFileSync(path.join(outDir, 'index.html'), 'https://api.vilnacrm.com');
+
+      const expectedMessage = `❌ ${path.join(outDir, 'index.html')}: forbidden literal ("api.vilnacrm.com")\n`;
+
+      expect(() => run(outDir)).toThrow('process.exit was called');
+      expect(stderr.mock.calls.some(call => String(call[0]) === expectedMessage)).toBe(true);
+      expect(mockExit).toHaveBeenCalledWith(1);
+    });
+
+    it('exits zero over a clean export (positive)', () => {
+      const stdout = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      fs.writeFileSync(path.join(outDir, 'index.html'), '<html>clean</html>');
+
+      expect(() => run(outDir)).not.toThrow();
+      expect(stdout.mock.calls.some(call => String(call[0]).includes('No build-time'))).toBe(true);
+    });
+
+    it('exits non-zero, naming OUT_DIR, when it does not exist (negative, #550 pass 6 item 4)', () => {
+      const mockExit = jest.spyOn(process, 'exit').mockImplementation(() => {
+        throw new Error('process.exit was called');
+      });
+      const stderr = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      const missingDir = path.join(outDir, 'missing');
+
+      expect(() => run(missingDir)).toThrow('process.exit was called');
+      expect(stderr.mock.calls.some(call => String(call[0]).includes(missingDir))).toBe(true);
+      expect(mockExit).toHaveBeenCalledWith(1);
+    });
+
+    it('exits non-zero, naming OUT_DIR, when it is a file rather than a directory (negative, #550 pass 6 item 4)', () => {
+      const mockExit = jest.spyOn(process, 'exit').mockImplementation(() => {
+        throw new Error('process.exit was called');
+      });
+      const stderr = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      const fileNotDir = path.join(outDir, 'not-a-directory');
+      fs.writeFileSync(fileNotDir, 'not a directory');
+
+      expect(() => run(fileNotDir)).toThrow('process.exit was called');
+      expect(stderr.mock.calls.some(call => String(call[0]).includes(fileNotDir))).toBe(true);
+      expect(mockExit).toHaveBeenCalledWith(1);
+    });
+  });
+});

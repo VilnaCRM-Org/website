@@ -17,13 +17,50 @@ FORBIDDEN_PATTERN='localhost:4000|yourserver\.io|G-XYZ'
   [ "$status" -ne 0 ]
 }
 
-@test ".env.production defines the production API endpoints the bundle consumes" {
-  local env_prod="$PROJECT_ROOT/.env.production"
-  [ -f "$env_prod" ]
+@test ".env, .env.example and .env.production no longer bake the runtime-config endpoints (S19.1, docs/runtime-config.md, #550 pass 6 item 10)" {
+  # The GraphQL endpoint, Sentry DSN/sample-rate and analytics id are read at
+  # container start from RUNTIME_*, never baked into the static export — a
+  # value for any of their former NEXT_PUBLIC_* names in ANY of these three
+  # files would mean a build bakes in whatever that file happened to declare.
+  # .env and .env.example feed local dev/test builds the same way
+  # .env.production feeds the production build, so all three are in scope, not
+  # just the one Next.js reads for `NODE_ENV=production`.
+  local env_file
+  for env_file in "$PROJECT_ROOT/.env" "$PROJECT_ROOT/.env.example" "$PROJECT_ROOT/.env.production"; do
+    [ -f "$env_file" ]
 
-  run grep -E '^NEXT_PUBLIC_GRAPHQL_API_URL=https://' "$env_prod"
-  [ "$status" -eq 0 ]
-  run grep -E '^NEXT_PUBLIC_API_URL=https://' "$env_prod"
+    run grep -E '^NEXT_PUBLIC_GRAPHQL_API_URL=' "$env_file"
+    [ "$status" -ne 0 ]
+    run grep -E '^NEXT_PUBLIC_API_URL=' "$env_file"
+    [ "$status" -ne 0 ]
+    run grep -E '^NEXT_PUBLIC_DEVELOPMENT_API_URL=' "$env_file"
+    [ "$status" -ne 0 ]
+    run grep -E '^NEXT_PUBLIC_SENTRY_DSN=' "$env_file"
+    [ "$status" -ne 0 ]
+    run grep -E '^NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=' "$env_file"
+    [ "$status" -ne 0 ]
+    run grep -E '^NEXT_PUBLIC_GA_MEASUREMENT_ID=' "$env_file"
+    [ "$status" -ne 0 ]
+  done
+}
+
+@test ".env and .env.example declare the required RUNTIME_GRAPHQL_API_URL (S19.1, docs/runtime-config.md)" {
+  local env_file
+  for env_file in "$PROJECT_ROOT/.env" "$PROJECT_ROOT/.env.example"; do
+    [ -f "$env_file" ]
+    run grep -E '^RUNTIME_GRAPHQL_API_URL=' "$env_file"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test ".env's RUNTIME_GRAPHQL_API_URL is a non-empty, non-whitespace value (S19.1, docs/runtime-config.md, #550 pass 6 item 10)" {
+  local env_file="$PROJECT_ROOT/.env"
+  [ -f "$env_file" ]
+
+  local value
+  value="$(grep -E '^RUNTIME_GRAPHQL_API_URL=' "$env_file" | head -n1 | cut -d= -f2-)"
+
+  run grep -E '[^[:space:]]' <<<"$value"
   [ "$status" -eq 0 ]
 }
 

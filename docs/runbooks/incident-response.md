@@ -69,42 +69,37 @@ diagnosis.
 
 ## 3. Check what changed
 
-Production changes in exactly one way: a push to `main` triggers
-[`deploy.yml`](../../.github/workflows/deploy.yml), which starts the
-`ci-cd-website-prod-pipeline` CodePipeline; the pipeline builds the export and publishes
-it to S3 asynchronously.
+This repository's CI no longer publishes production: `deploy.yml`, which used to trigger
+the `ci-cd-website-prod-pipeline` CodePipeline on every push to `main`, was retired on
+2026-12-11 when the AWS accounts it deployed through were emptied. Whatever currently
+owns a production publish is outside this repository.
 
-- **The last deploy.** Open the most recent `website` run in the Actions tab. Its
-  `post-deploy smoke test` job is currently skipped on every run (see the
-  [monitoring runbook](monitoring.md#the-post-deploy-smoke-test-wired-currently-skipped)),
-  so a green `website` run only proves the pipeline was **triggered**.
 - **The ledger.** The `Release and bot-push audit log` issue (label `release-audit`,
   #451 — closed on purpose, so search closed issues too) records every push to `main`
   with its commit, author and actor — the fastest way to see whether anything landed
   since the site was last known good, and whether it was a human or the release bot.
-- **The pipeline and the edge.** The CodePipeline execution history, the S3 bucket
-  contents, the CloudFront distribution status and its function associations all live in
-  the AWS account, managed from the infrastructure repository, not from here. Somebody
-  with access to that account checks: did the last execution succeed; does the bucket
-  hold the objects the export should contain (`index.html`, `swagger.html`, `_next/`);
-  are `cloudfront_routing.js` and `cloudfront_security_headers.js` still associated with
-  the default cache behaviour ([security headers](../security-headers.md) lists the
-  expected association); and is the distribution enabled and deployed. CloudWatch holds
-  the pipeline logs — see
-  [Monitoring and Logging Recommendations](../../.github/website_deployment.md#monitoring-and-logging-recommendations).
+- **The pipeline and the edge**, if a CloudFront distribution is still live. The
+  CodePipeline execution history, the S3 bucket contents, the CloudFront distribution
+  status and its function associations all live in the AWS account, managed from the
+  infrastructure repository, not from here. Somebody with access to that account checks:
+  did the last execution succeed; does the bucket hold the objects the export should
+  contain (`index.html`, `swagger.html`, `_next/`); are `cloudfront_routing.js` and
+  `cloudfront_security_headers.js` still associated with the default cache behaviour
+  ([security headers](../security-headers.md) lists the expected association); and is the
+  distribution enabled and deployed.
 
 ## 4. Mitigate
 
 Pick the smallest action that restores service; diagnosis can continue afterwards.
 
 - **A bad deploy** (the site broke after the last push to `main`) — roll back by
-  reverting on `main`, which redeploys the previous state through the normal pipeline.
-  `make rollback-info` prints the last commit the pipeline was handed. The exact
-  commands and the alternative of re-running the pipeline against the last good
-  revision are in the
-  [rollback procedure](../deployment-runbook.md#rollback-procedure).
-- **A failed or partial publish** (nothing changed in this repository) — re-run the
-  pipeline from the AWS console against the last successful source revision, per the same
+  reverting on `main`, then republishing through whatever mechanism currently owns that.
+  `make rollback-info` prints the last commit recorded in the GitHub Deployments API
+  (nothing populates it since `deploy.yml` was retired). The exact commands and the
+  alternative of republishing against the last good revision without a code change are in
+  the [rollback procedure](../deployment-runbook.md#rollback-procedure).
+- **A failed or partial publish** (nothing changed in this repository) — re-run whatever
+  currently publishes the site against the last successful source revision, per the same
   section.
 - **An edge-function fault** — the functions are committed here, so a regression is a code
   change to revert; an unassociated function is an infrastructure change to restore.
@@ -128,8 +123,8 @@ first run where both probes pass, with a `Recovered` comment linking the run. Do
 close it by hand while the check is still red: the workflow only ever looks at **open**
 issues, so the next red run would file a second one and the history would split.
 
-If `PRODUCTION_SITE_URL` has been set since, the next push to `main` also runs the
-post-deploy smoke, which is the same three checks plus the security-header policy.
+`make smoke-prod SITE_URL=…` runs the same three checks plus the security-header policy
+by hand — there is no automated post-deploy trigger for it any more.
 
 ## 6. Record and follow up
 

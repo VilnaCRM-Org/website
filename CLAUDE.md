@@ -328,7 +328,8 @@ with `make check-node-version`, which checks the _running_ Node against `engines
 `lint-headers` executes the checked-in CloudFront edge functions against representative
 page, asset, and 404 responses and fails if any header in `config/security-headers.json`
 is missing or weakened (issue #377). Live responses — and whether the functions are
-actually associated with the distribution — are verified by the post-deploy smoke test.
+actually associated with the distribution — are verified by a manual `make smoke-prod`
+run; there is no automated post-deploy trigger for it since `deploy.yml` was retired.
 The static export makes Next's `headers()` a no-op, so the edge is the only
 enforcement point — see [`docs/security-headers.md`](docs/security-headers.md). Never
 drop or weaken a header to make the gate pass. The policy carries a `Permissions-Policy`
@@ -631,20 +632,21 @@ Production-facing invariants that no other gate watches. Extend them; never rela
 - **The deployed edge is smoke-tested on the negative path**
   (`scripts/ci/smoke-response-shape.sh`, issue #363). `make lint-headers` and the `edge`
   Jest layer prove the checked-in handler's contract; nothing in the repository can
-  observe whether CloudFront actually associates it. So the post-deploy job — and the
-  sandbox post-create job, once `SANDBOX_SITE_URL_TEMPLATE` is set — probes a path that
-  does not exist and **blocks** on the response shape: status 404 (not the 500 of #226
-  and #229), a non-empty body (#249), and `content-type: text/html` (#235, the missing
-  header that made Safari download 404s). The security-header and sandbox-`noindex`
-  assertions on that same response **warn** rather than block, because the response-
-  headers policy lives in the infra repository; they promote to blocking once it is
+  observe whether CloudFront actually associates it. `make smoke-prod`, run by hand
+  (there is no automated post-deploy trigger for it since `deploy.yml` was retired),
+  probes a path that does not exist and **blocks** on the response shape: status 404
+  (not the 500 of #226 and #229), a non-empty body (#249), and `content-type: text/html`
+  (#235, the missing header that made Safari download 404s). The security-header
+  assertion on that same response **warns** rather than blocks, because the response-
+  headers policy lives in the infra repository; it promotes to blocking once it is
   confirmed to reach the synthetic 404. `tests/bats/smoke_response_shape.bats` replays
   each of those four incidents against a real HTTP origin, so the gate is proved red on
-  every one of them at PR time rather than on a deploy. Since issue #329 the post-deploy
-  job runs it as `make smoke-prod`, which also **blocks** on the branded edge 404
-  (`--require-branded`, `SMOKE_404_MARKER`, default `Page not found - VilnaCRM`) and on
-  `/` and `/swagger` through `scripts/ci/uptime-check.sh`; the sandbox job and the
-  scheduled uptime check only warn on the brand.
+  every one of them at PR time rather than on a deploy. Since issue #329 `make smoke-prod`
+  also **blocks** on the branded edge 404 (`--require-branded`, `SMOKE_404_MARKER`,
+  default `Page not found - VilnaCRM`) and on `/` and `/swagger` through
+  `scripts/ci/uptime-check.sh`; the scheduled uptime check only warns on the brand. The
+  script's `--expect-noindex` flag warns when a probed origin is not noindexed, for a
+  future caller that targets a non-production host.
 - **RFC 9116 disclosure** (`public/.well-known/security.txt`). Published straight through
   the static export. `Expires` is a hard expiry, so `make lint-security-txt` fails once
   **fewer than 60 days remain** — while there is still time to merge a refresh — and also
@@ -667,26 +669,22 @@ Production-facing invariants that no other gate watches. Extend them; never rela
   one it cannot read) in a workflow reachable from any trigger other than `pull_request`
   must declare `environment:` — a string, or a mapping with `name` — so the environment's
   protection rules stand in front of the role. `pull_request` alone is exempt, and only
-  because of the OIDC-subject trap: naming an environment changes the minted subject to
-  `repo:VilnaCRM-Org/website:environment:<name>`, and the deployed sandbox role's trust
-  policy rejects that subject, so the key fails `sts:AssumeRoleWithWebIdentity` on every
-  PR. Widening those trust policies is the prerequisite for lifting the exemption —
-  `.github/sandbox_workflows.md` records the required order and the evidence — and
-  `pull_request_target`, `merge_group`, `push`, `schedule`, `workflow_dispatch` and
-  `workflow_run` are never exempt. The sandbox roles are not the only ones: no role's
-  committed Terraform accepts an environment subject, `website-deploy-trigger-role`
-  included. The production role accepted `repo:VilnaCRM-Org/website:environment:production`
-  only through out-of-band drift, most likely reverted by the prod apply that followed
-  website-infrastructure #124's merge (2026-09-19, the only infra `main` commit between
-  the last green and the first red deploy; the apply itself leaves no GitHub-visible
-  run), so every push-to-`main` `deploy` run has failed at that step since 2026-09-22
-  (issue #494). The fix is the role's trust policy, landed
-  in the infrastructure repository's Terraform and applied by its pipeline — never a
-  console edit, which the next apply reverts, and never dropping
-  `environment: production`, which this assertion requires. **F — mask before write:**
-  a `run:` step that appends a variable named like a credential (`TOKEN`, `SECRET`,
-  `PASSWORD`, `PRIVATE_KEY`, `CREDENTIAL`) to `$GITHUB_ENV` or `$GITHUB_OUTPUT` must
-  print `::add-mask::` for **that value** earlier in the same step — a mask of some
+  because of the OIDC-subject trap: naming an environment changes the minted subject from
+  `repo:<org>/<repo>:pull_request` to `repo:<org>/<repo>:environment:<name>`, and the
+  role's trust policy has to accept that exact subject or the key fails
+  `sts:AssumeRoleWithWebIdentity` on every run; widening the trust policy is the
+  prerequisite for lifting the exemption. `pull_request_target`, `merge_group`, `push`,
+  `schedule`, `workflow_dispatch` and `workflow_run` are never exempt. No workflow in this
+  repository currently assumes an AWS role — `deploy.yml` and the
+  sandbox-creation/sandbox-deletion pair were retired on 2026-12-11 when the AWS accounts
+  they deployed through were emptied, along with the `G` sandbox-lifecycle assertion this
+  gate used to hold (issue #380 F2), which existed only to audit those two workflows'
+  CodePipeline triggers and would fail unconditionally with nothing left to find them —
+  so this assertion is dormant rather than deleted, ready to catch a future workflow that
+  reintroduces an AWS role without an environment in front of it. **F — mask before
+  write:** a `run:` step that appends a variable named like a credential (`TOKEN`,
+  `SECRET`, `PASSWORD`, `PRIVATE_KEY`, `CREDENTIAL`) to `$GITHUB_ENV` or `$GITHUB_OUTPUT`
+  must print `::add-mask::` for **that value** earlier in the same step — a mask of some
   other value covers nothing — and a
   write whose variable or value the gate cannot read is reported rather than guessed. Only
   a write counts (`>>`, `>`, `tee`, PowerShell's `Out-File`/`Add-Content`, cmd's
@@ -694,21 +692,6 @@ Production-facing invariants that no other gate watches. Extend them; never rela
   text, so a key or a mask that survives only in a comment does not count. `make
 lint-workflows` (zizmor) audits `.github/actions/` alongside `.github/workflows/` for the
   same reason: the composite is where a mutable action tag could otherwise hide.
-  **G — the sandbox lifecycle is symmetric** (issue #380 F2): the workflow that starts the
-  `sandbox-creation` CodePipeline must trigger on `pull_request` and nothing else, and never
-  on the `closed` type (that is the deleter's event — a creator listing it would provision
-  the sandbox again as it is torn down), and the
-  workflow that starts `sandbox-deletion` must trigger on `pull_request` with `closed` as
-  its only `types` entry and on nothing else — an extra type such as `opened` would tear a
-  sandbox down while its pull request is still open. Only a pull request closing ever
-  reaches the teardown pipeline, so a
-  sandbox provisioned from a bare branch push, a `workflow_dispatch` or a `schedule` is
-  billed with nothing to reclaim it — which is what `push: branches-ignore: [main]` did
-  before #375 removed it. The two workflows are found by the pipeline they start, never by
-  filename, and the assertion fails closed when it cannot find either half. A scheduled
-  reaper for sandboxes whose pipeline run failed, and a cap on concurrent sandboxes, live
-  in the infrastructure repository that owns the pipelines; this gate only holds the
-  in-repo half of the lifecycle.
 - **CodeQL findings are gated and routed.** `scripts/ci/code-scanning-gate.sh` fails the
   run on _new_ high/critical alerts (PRs subtract the default-branch baseline, so
   inherited debt does not block), and a failed scan reaches the `ci-alert` issue. The
@@ -745,11 +728,10 @@ is the same differential-on-PR, absolute-on-a-schedule split the dependency-CVE 
 A red weekly run is not silent — `secrets scanning` is listed in `ci-health-alerts.yml`.
 
 **A third leg reads job logs (#375 F4).** A token a privileged workflow fetches at run time
-(the Secrets Manager GitHub token in the sandbox pair, the release App token) is never a
-registered secret, so GitHub never masks it, and neither scan above can see a log. After
-every completed run of `website`, `Generate Changelog and Create Release`, `sandbox` and
-`Trigger Sandbox Deletion`, `job-log-secrets-scan.yml` (a `workflow_run`, a weekly backstop
-over the last eight days of those four workflows' runs, and `workflow_dispatch -f
+(the release App token) is never a registered secret, so GitHub never masks it, and
+neither scan above can see a log. After every completed run of
+`Generate Changelog and Create Release`, `job-log-secrets-scan.yml` (a `workflow_run`, a
+weekly backstop over the last eight days of that workflow's runs, and `workflow_dispatch -f
 run_id=<id>`) downloads the logs with `scripts/ci/fetch-run-logs.sh` into one directory per
 run and runs `make scan-secrets-logs LOG_DIR=<dir>` (`SECRETS_MODE=logs`: the same image and
 config, `--no-git`, the directory mounted read-only). The fetch reads each run's jobs first:
@@ -762,8 +744,8 @@ cannot read, keeps fetching the rest, scans what it fetched and then fails namin
 unreadable run, so one 5xx never leaves the week unscanned; it alone treats an HTTP 404 or 410
 from the logs endpoint as logs already deleted or expired and skips that run, because deleting
 them is the documented response to a finding. It only reads the logs as
-data and never checks out or executes the scanned run's code, which is what makes following
-the pull-request sandbox runs safe. It holds `actions: read` and `contents: read`, never
+data and never checks out or executes the scanned run's code. It holds `actions: read` and
+`contents: read`, never
 `issues: write` (a workflow that grants it and lists workflows under `workflow_run` counts as
 their alert coverage in `lint-prod-guardrails` assertion A), and has no `pull_request`
 trigger, so the ruleset need not classify it. A scan that is not clean is filed by
@@ -933,9 +915,8 @@ orchestration-only — every check still runs on every PR at the same thresholds
 tiered off, weakened, or removed.
 
 - **Concurrency.** Every workflow sets a `concurrency` group keyed on the PR/ref. PR checks
-  use `cancel-in-progress: true` (a new push cancels the superseded run); the deploy,
-  release, and sandbox workflows use `false` so a production trigger is never aborted
-  mid-run.
+  use `cancel-in-progress: true` (a new push cancels the superseded run); the release
+  workflow uses `false` so a release trigger is never aborted mid-run.
 - **Container-always execution (issue #399).** The lint and test jobs no longer provision a
   host toolchain. Each one checks out, runs the `./.github/actions/dev-container` composite
   action — which builds or restores the `base` image through the BuildKit layer cache and

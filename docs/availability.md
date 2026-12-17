@@ -7,9 +7,16 @@ and the detection window below is the honest ceiling on every recovery time.
 
 ## Topology
 
-The site is a static export ([ADR 0001](adr/0001-static-export-s3-cloudfront.md)):
+The site is a static export ([ADR 0001](adr/0001-static-export-s3-cloudfront.md)). The
+AWS accounts this topology deployed through were emptied on 2026-12-11, and this
+repository's CI no longer triggers a production deployment build or publish — `deploy.yml`,
+the workflow that used to do that, was retired with them. Other workflows still build the
+same static export for their own purposes — `release-provenance.yml`'s `out/version.json`
+attestation and `build-artifact.yml`'s edge-allowlist check both run `make build-out` on
+every push/PR — they just never publish what they build to production:
 
 ```text
+(historical, retired 2026-12-11)
 push to main ──▶ deploy.yml ──▶ CodePipeline (AWS) ──▶ S3 bucket ◀── CloudFront ◀── viewer
                 (triggers only)  build + publish         origin       + 2 edge functions
 ```
@@ -21,11 +28,17 @@ push to main ──▶ deploy.yml ──▶ CodePipeline (AWS) ──▶ S3 buck
   `scripts/cloudfront_security_headers.js` (the policy in `config/security-headers.json`).
 - **S3** holds exactly one export at a time. There is no origin server, no runtime, no
   database, and no session state anywhere in the serving path.
-- **CodePipeline** builds the export from `main` and publishes it. `deploy.yml` only
-  triggers the execution; the build and publish run asynchronously in the AWS account.
+- **CodePipeline**, when it existed, built the export from `main` and published it.
+  `deploy.yml` only triggered the execution; the build and publish ran asynchronously in
+  the AWS account. Both are retired now that the account is empty.
 - **The sign-up form** is the one dynamic dependency: it posts to the user-service
-  GraphQL endpoint (`NEXT_PUBLIC_GRAPHQL_API_URL`). Its availability is the user-service's
-  posture, not this one's; the site renders fully without it.
+  GraphQL endpoint, read from a runtime-config data block (`RUNTIME_GRAPHQL_API_URL`,
+  [`docs/runtime-config.md`](runtime-config.md)) rather than webpack-inlined. The init step
+  that rewrites that block with a real endpoint is not wired into this deploy path yet
+  (S19.3/S7.8) — until it is, the published export still carries the neutral `.invalid`
+  placeholder, exactly as `pages/_document.tsx` always embeds it. Once wired, the
+  endpoint's availability is the user-service's posture, not this one's; the site renders
+  fully without it either way.
 
 ### What lives outside this repository
 
@@ -34,12 +47,9 @@ push to main ──▶ deploy.yml ──▶ CodePipeline (AWS) ──▶ S3 buck
   the routing function from `main` at apply time, so a merged change to it is live only
   after an infra apply — [`docs/edge-routing.md`](edge-routing.md) records what that
   cost us once. It declares no resource for the headers function at all.
-- Pipeline and build logs are in CloudWatch in the AWS account, not in GitHub — see
-  [`.github/website_deployment.md`](../.github/website_deployment.md).
-- Environment protection on the `production` GitHub Environment, the
-  `PRODUCTION_SITE_URL` variable that arms the post-deploy smoke, and the `main` ruleset
-  are repository settings; the [deployment runbook](deployment-runbook.md) lists what
-  each one unblocks.
+- The `PRODUCTION_SITE_URL` variable, which the scheduled uptime check reads, and the
+  `main` ruleset are repository settings; the [deployment runbook](deployment-runbook.md)
+  lists what each one unblocks.
 
 ## Failure modes
 
@@ -58,15 +68,18 @@ certificate, DNS.
 **The export is wrong** — a bad deploy broke a page, a route or a header.
 
 - Detected by the same check for the three probed paths, by a human report for anything
-  else, and by `post-deploy-smoke` once it is armed.
+  else, and by `make smoke-prod` run by hand.
 - Recovered by the [rollback procedure](deployment-runbook.md#rollback-procedure): a
-  `git revert` on `main` re-publishes the previous state.
+  `git revert` on `main`, then a republish through whatever mechanism currently owns
+  that — this repository's CI no longer does.
 
 **The deploy that should have replaced it did not happen.**
 
-- Detected by `ci-health-alerts.yml` on a failed `website` or release run (`ci-alert`);
-  `make rollback-info` shows what was last handed to the pipeline.
-- Recovered by re-running `deploy.yml`, or the pipeline from the AWS console, against the
+- Not detected by anything in this repository: `ci-health-alerts.yml` no longer watches a
+  deploy workflow, because there is none. `make rollback-info` shows what was last
+  recorded in the GitHub Deployments API, which nothing populates since `deploy.yml` was
+  retired.
+- Recovered by re-running whatever mechanism currently publishes the site against the
   last successful revision.
 
 **An edge function misbehaves.**
@@ -87,12 +100,12 @@ in a handler degrades to "origin behaviour, no headers", never to a site-wide 50
 
 ## Recovery targets
 
-- **Detection, any failure — at most 30 minutes.** The uptime check's cadence. It is the
-  ceiling until the post-deploy smoke is armed, which closes the window for the "export
-  is wrong" case to the deploy itself.
-- **RTO, bad deploy — at most one hour from detection.** One `git revert` and one
-  pipeline execution; there is no data to restore and no cache to warm. Measure the first
-  real rollback and tighten this.
+- **Detection, any failure — at most 30 minutes.** The uptime check's cadence; there is no
+  automated post-deploy smoke any more to close that window for the "export is wrong"
+  case.
+- **RTO, bad deploy — depends on whatever republishes it.** One `git revert`, then a
+  republish through whichever mechanism currently owns that; there is no data to restore
+  and no cache to warm. Measure the first real rollback and tighten this.
 - **RTO, CDN or origin outage — owned by infrastructure.** Restoration is an apply in
   `website-infrastructure`; this repository can only detect it and file the issue.
 - **RPO — zero.** The only state is the export, which is a pure function of `main`. Any
@@ -100,9 +113,9 @@ in a handler degrades to "origin behaviour, no headers", never to a site-wide 50
 
 The targets are commitments about the procedure, not measured service levels: no
 error-rate or latency SLO is defined, and the synthetic check is the only availability
-signal. The gaps that keep it that way — no post-deploy verification until
-`PRODUCTION_SITE_URL` is set, no production error telemetry until a Sentry DSN is
-committed, no way for a probe to tell an old build from a new one — are listed in the
+signal. The gaps that keep it that way — no automated post-deploy verification now that
+`deploy.yml` is retired, no production error telemetry until a Sentry DSN is committed,
+no way for a probe to tell an old build from a new one — are listed in the
 [monitoring runbook](runbooks/monitoring.md#known-gaps).
 
 ## Redundancy

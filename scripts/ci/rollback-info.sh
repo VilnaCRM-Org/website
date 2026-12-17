@@ -2,18 +2,21 @@
 # Print the last SUCCESSFUL production deployment: commit SHA, ref, timestamp
 # and the run that performed it (issue #329). Run by `make rollback-info`.
 #
-# SOURCE OF TRUTH -- the GitHub Deployments API. deploy.yml's `deploy` job runs
-# inside the `production` GitHub Environment, so every push to main records a
-# Deployment (sha + ref) whose statuses GitHub writes as the job runs:
-# `in_progress`, then `success` or `failure`. It is the only per-commit deploy
-# record this repository produces, and it needs no AWS access to read.
+# SOURCE OF TRUTH -- the GitHub Deployments API. `deploy.yml`'s `deploy` job
+# used to run inside the `production` GitHub Environment, so every push to
+# main recorded a Deployment (sha + ref) whose statuses GitHub wrote as the
+# job ran: `in_progress`, then `success` or `failure`. That workflow was
+# retired on 2026-12-11 when the AWS accounts it deployed through were
+# emptied, so this now reads only deployments recorded before that date,
+# until some other mechanism starts recording new ones. It is read-only and
+# needs no AWS access.
 #
-# HONEST LIMIT -- `success` here means the deploy JOB succeeded, i.e. the
-# CodePipeline execution was TRIGGERED: the job does not wait for the pipeline
-# (ADR 0001, "deploys are fire-and-forget"), and the post-deploy smoke job is
-# skipped until PRODUCTION_SITE_URL is set. So this is "the last commit handed
-# to the pipeline", not "the last commit proved live". The runbook says the
-# same; do not read more into the output than that.
+# HONEST LIMIT -- `success` here historically meant the deploy JOB succeeded,
+# i.e. the CodePipeline execution was TRIGGERED (ADR 0001,
+# "deploys are fire-and-forget"), not that the pipeline had finished or that
+# the build was live. So this is "the last commit handed to the pipeline", not
+# "the last commit proved live". The runbook says the same; do not read more
+# into the output than that.
 #
 # Read-only by construction: the only calls are `gh auth status` and `gh api`
 # GETs. Exit codes are distinct so a caller can tell the cases apart:
@@ -59,7 +62,7 @@ fi
 
 count="$(printf '%s' "$deployments" | jq 'length')"
 if [ "$count" -eq 0 ]; then
-  fail 4 "no deployment is recorded for environment '${ENVIRONMENT}'; deploy.yml records one per push to main once it has run"
+  fail 4 "no deployment is recorded for environment '${ENVIRONMENT}'"
 fi
 
 # Deployments arrive newest first; the first one carrying a `success` status is
@@ -88,4 +91,4 @@ while IFS=$'\t' read -r id sha ref; do
   exit 0
 done < <(printf '%s' "$deployments" | jq -r '.[] | "\(.id)\t\(.sha)\t\(.ref)"')
 
-fail 4 "none of the ${count} most recent '${ENVIRONMENT}' deployment(s) reached state success; widen ROLLBACK_DEPLOYMENTS_LIMIT or check the deploy workflow"
+fail 4 "none of the ${count} most recent '${ENVIRONMENT}' deployment(s) reached state success; widen ROLLBACK_DEPLOYMENTS_LIMIT"

@@ -1,9 +1,14 @@
 # ADR 0001: Ship a static export to S3 + CloudFront, deployed by CodePipeline
 
-- **Status:** Accepted
+- **Status:** Deprecated (retired 2026-12-11)
 - **Date:** 2026-09-09 (backfilled; the decision predates this log)
 - **Deciders:** website maintainers
 - **Related:** issues #341, #377, #363, #383
+
+**Retired (2026-12-11):** the AWS accounts this topology deployed through were emptied,
+and `deploy.yml` — the workflow this record describes triggering CodePipeline — was
+retired with them. The record below is left as written for history; it no longer
+describes how (or whether) the site is currently deployed.
 
 ## Context
 
@@ -24,7 +29,7 @@ We build the site as a fully static export and serve it from S3 through CloudFro
 
 - `next.config.js` sets `output: 'export'`, wrapped in `next-export-optimize-images`;
   `make build-out` produces the artifact in `./out`.
-- Every push to `main` runs [`deploy.yml`](../../.github/workflows/deploy.yml), which
+- Every push to `main` runs `deploy.yml` (retired 2026-12-11), which
   assumes an AWS role via OIDC and calls
   `aws codepipeline start-pipeline-execution --name ci-cd-website-prod-pipeline`.
   CodePipeline builds and publishes **asynchronously**; the GitHub job finishes when the

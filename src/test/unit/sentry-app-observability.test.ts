@@ -392,16 +392,16 @@ describe('Sentry release/environment/error-boundary contract in pages/_app.tsx',
   it('enables the SDK only when the DSN it is initialised with is non-empty', () => {
     const contract = readAppObservabilityContract(readFile(APP_PATH));
 
-    expect(contract.dsn).toBe('env.NEXT_PUBLIC_SENTRY_DSN');
+    expect(contract.dsn).toBe('runtimeConfig.sentryDsn');
     expect(contract.enabledGuard).toBe(contract.dsn);
   });
 
-  it('reads tracesSampleRate from the environment through the shared resolver', () => {
+  it('reads tracesSampleRate from the runtime config through the shared resolver', () => {
     const contract = readAppObservabilityContract(readFile(APP_PATH));
 
     expect(contract.tracesSampleRate).toBe(
       '@/lib/telemetry/traces-sample-rate#resolveTracesSampleRate' +
-        '(env.NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE, APP_ENVIRONMENT)'
+        '(runtimeConfig.sentryTracesSampleRate, APP_ENVIRONMENT)'
     );
   });
 

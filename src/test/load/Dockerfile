@@ -6,6 +6,13 @@ ENV CGO_ENABLED 0
 
 RUN go install go.k6.io/xk6/cmd/xk6@v0.11.0
 
+# xk6's dependency resolver can pull a module (e.g. github.com/onsi/gomega) whose go.mod
+# declares a `go` directive newer than the digest-pinned toolchain above; GOTOOLCHAIN=local
+# (the image's default) then refuses to build instead of fetching the newer toolchain.
+# GOTOOLCHAIN=auto lets the Go command download and use that newer toolchain for the
+# build, without changing the pinned base image itself.
+ENV GOTOOLCHAIN auto
+
 RUN xk6 build \
     --with github.com/szkiba/xk6-faker@v0.3.0  \
     --with github.com/mstoykov/xk6-counter@v0.0.1  \

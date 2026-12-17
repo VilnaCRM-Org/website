@@ -705,7 +705,7 @@ generate-routes: ## Regenerate config/routes.json from pages/ (issue #333) — h
 generate-sitemap: ## Regenerate public/sitemap.xml from config/routes.json (issue #339) — host-only; SITEMAP_CHECK=1 verifies instead of writing
 	@node scripts/ci/generate-sitemap.mjs $(if $(filter 1 true TRUE,$(SITEMAP_CHECK)),--check)
 
-.PHONY: lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins
+.PHONY: lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config
 
 # The user-service inventory invariant (issue #381, F4): every consumer of the
 # upstream contracts — the GraphQL schema behind the Apollo mock and the OpenAPI
@@ -780,8 +780,46 @@ lint-security-txt: ## Validate the published RFC 9116 security.txt (fields + Exp
 lint-placeholders: ## Fail on template placeholder tokens in the shipped sources, env files and README (issue #327)
 	@bash scripts/ci/check-placeholders.sh
 
-lint-prod-guardrails: ## Enforce the production-safety invariants (privileged-workflow alerting, fail-closed edge routing, no source maps, symmetric sandbox lifecycle)
+lint-prod-guardrails: ## Enforce the production-safety invariants (privileged-workflow alerting, fail-closed edge routing, no source maps, masked credentials)
 	$(DEV_READY) $(PM_EXEC) node scripts/ci/lint-prod-guardrails.mjs
+
+# S19.1 runtime-config seam (docs/runtime-config.md). Scans `out/` BEFORE
+# render-runtime-config.mjs runs for the literal legacy API origin and for any
+# migrated NEXT_PUBLIC_* value still leaking into the static export. Not yet
+# folded into the `lint`/CI_LINT_TARGETS aggregates documented in CLAUDE.md —
+# that is a deliberate, separately-reviewed follow-up, not an oversight.
+OUT_DIR ?= out
+
+# The six leak-check vars are injected with `env` INSIDE the executor, exactly like
+# MUTATION_SHARD_INDEX above: `docker compose exec` does not inherit the host's own
+# environment, so in the default container EXEC_MODE a `VAR=v` prefix in front of
+# $(PM_EXEC) would bind the variable to the host docker CLI process and never reach the
+# script, leaving it unable to see a value this gate exists to catch.
+lint-runtime-config: ## Fail if a build-time env value or the legacy API origin leaked into out/ (S19.1)
+	$(DEV_READY) $(PM_EXEC_ENV) \
+		NEXT_PUBLIC_GRAPHQL_API_URL="$(NEXT_PUBLIC_GRAPHQL_API_URL)" \
+		NEXT_PUBLIC_API_URL="$(NEXT_PUBLIC_API_URL)" \
+		NEXT_PUBLIC_DEVELOPMENT_API_URL="$(NEXT_PUBLIC_DEVELOPMENT_API_URL)" \
+		NEXT_PUBLIC_SENTRY_DSN="$(NEXT_PUBLIC_SENTRY_DSN)" \
+		NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE="$(NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE)" \
+		NEXT_PUBLIC_GA_MEASUREMENT_ID="$(NEXT_PUBLIC_GA_MEASUREMENT_ID)" \
+		node scripts/lint-runtime-config.mjs "$(OUT_DIR)"
+
+# Container-start init step (T19.1.5): copies OUT_DIR into RUNTIME_CONFIG_TARGET_DIR
+# and rewrites the runtime-config data block in every document from RUNTIME_*.
+# Not part of any Docker build; this is the command the production container
+# entrypoint runs, exposed here for local/dev convenience. Same $(PM_EXEC_ENV) reasoning
+# as lint-runtime-config above: in container mode the six RUNTIME_* values .env sets
+# must be forwarded explicitly, or render-runtime-config.mjs sees them all unset.
+render-runtime-config: ## Render the runtime-config data block into RUNTIME_CONFIG_TARGET_DIR from RUNTIME_* (S19.1)
+	$(DEV_READY) $(PM_EXEC_ENV) \
+		RUNTIME_GRAPHQL_API_URL="$(RUNTIME_GRAPHQL_API_URL)" \
+		RUNTIME_SENTRY_DSN="$(RUNTIME_SENTRY_DSN)" \
+		RUNTIME_SENTRY_TRACES_SAMPLE_RATE="$(RUNTIME_SENTRY_TRACES_SAMPLE_RATE)" \
+		RUNTIME_ANALYTICS_ID="$(RUNTIME_ANALYTICS_ID)" \
+		RUNTIME_TRACE_PROPAGATION_TARGETS="$(RUNTIME_TRACE_PROPAGATION_TARGETS)" \
+		RUNTIME_ENVIRONMENT="$(RUNTIME_ENVIRONMENT)" \
+		node scripts/render-runtime-config.mjs "$(OUT_DIR)" "$(RUNTIME_CONFIG_TARGET_DIR)"
 
 # SEQUENTIAL, as the help string says: generate-localization must lead so eslint
 # and tsc don't resolve a module that isn't written yet (it's also a lint-deps
@@ -898,19 +936,22 @@ release-audit-dry-run: ## Dry-run the release audit against the live repo (host-
 
 # Host-only and OUTSIDE `lint` for the same reason as release-audit-dry-run:
 # it reads the GitHub Deployments API through `gh`, which the `production`
-# environment on deploy.yml populates on every push to main. Read-only by
-# construction; see docs/deployment-runbook.md, "Rollback procedure" (issue
-# #329). The script exits non-zero, with a distinct message, when gh is
-# missing, unauthenticated, or no successful production deployment exists.
+# environment on deploy.yml used to populate on every push to main until that
+# workflow was retired on 2026-12-11, so it now reports only deployments
+# recorded before that date. Read-only by construction; see
+# docs/deployment-runbook.md, "Rollback procedure" (issue #329). The script
+# exits non-zero, with a distinct message, when gh is missing, unauthenticated,
+# or no successful production deployment exists.
 rollback-info: ## Print the last successful production deployment (commit, ref, time, run URL) from the GitHub Deployments API (host-only, needs gh)
 	@bash scripts/ci/rollback-info.sh
 
 # Host-only, exactly like lint-docker-policy and rollback-info above: both
 # scripts are self-contained bash+curl+jq probes against a live origin (issues
 # #336, #363), need no node_modules, and the dev image they would exec into is
-# not where a production site lives. Wrapped here so deploy.yml's post-deploy
-# smoke step routes through the Makefile like every other command surface
-# (issue #331) instead of invoking the scripts by path.
+# not where a production site lives. This used to be wrapped here so
+# deploy.yml's post-deploy smoke step routed through the Makefile like every
+# other command surface (issue #331); that workflow was retired on 2026-12-11,
+# so this is now the manual entry point.
 #
 # Issue #329: the target fails when the homepage, /swagger OR the 404 misbehaves.
 # The positive half reuses the scheduled uptime check's script with a
@@ -922,7 +963,7 @@ rollback-info: ## Print the last successful production deployment (commit, ref, 
 # incident has been, so a homepage that hangs until the job timeout cannot keep
 # that verdict from printing. SITE_URL is required; each script's own usage
 # check is what fails a missing one (exit 2).
-smoke-prod: ## Probe SITE_URL's branded 404, homepage and /swagger after a production deploy (host-only; issues #329, #331)
+smoke-prod: ## Probe SITE_URL's branded 404, homepage and /swagger by hand (host-only; issues #329, #331)
 	rc=0; \
 	./scripts/ci/smoke-response-shape.sh "$(SITE_URL)" --require-branded || rc=$$?; \
 	UPTIME_ATTEMPTS="$${SMOKE_PROD_ATTEMPTS:-24}" UPTIME_DELAY="$${SMOKE_PROD_DELAY:-15}" \
@@ -1014,6 +1055,15 @@ test-e2e-shard: start-prod ## Start production and run one E2E shard (E2E_SHARD_
 	$(run-e2e-shard)
 
 test-e2e-burnin: start-prod ## Re-run E2E_BURNIN_SPECS E2E_BURNIN_REPEATS times with retries off to expose flaky specs (#359)
+	$(run-e2e-burnin)
+
+# Same shape as ci-test-e2e-shard (`start-prod` is a phony prerequisite, so Make would
+# otherwise re-run its full recipe — regenerating localization and re-invoking `docker
+# compose up`/`wait-for-prod-health` — on every burn-in invocation even though the
+# e2e-testing.yml burn-in job already brought the stack up itself, with its own retry
+# loop, a step earlier). `ci-test-e2e-shard` already had this split; burn-in did not
+# (#550 pass 7 item 5).
+ci-test-e2e-burnin: ## Re-run E2E_BURNIN_SPECS E2E_BURNIN_REPEATS times with retries off, assuming the prod environment is already up
 	$(run-e2e-burnin)
 
 check-e2e-flakes: ## Grade a Playwright JSON report for flakes, host-only (FLAKE_MODE=retry-pass|burn-in|census, FLAKE_CHANGED_SPECS=<specs>, FLAKE_CENSUS_VERDICT_FILE=<path>)

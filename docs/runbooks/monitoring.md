@@ -50,9 +50,9 @@ every thirty minutes and on `workflow_dispatch`. It probes the origin named by t
 `PRODUCTION_SITE_URL` repository variable when one is set, and otherwise the committed
 canonical origin `https://vilnacrm.com` — the one
 [`public/.well-known/security.txt`](../../public/.well-known/security.txt) publishes as
-`Canonical`. That fallback is deliberate: the post-deploy smoke below reads the same
-variable, and because the variable was never set the smoke has skipped on every deploy so
-far. The uptime check is live without any repository configuration.
+`Canonical`. The uptime check is live without any repository configuration, and —
+since the AWS-triggered deploy workflow was retired on 2026-12-11 (see below) — it is
+now the only automated probe of production this repository runs.
 
 Two scripts run, and both always report:
 
@@ -62,15 +62,15 @@ Two scripts run, and both always report:
   that matches the path's marker: `__next` or `<title` for the homepage, `swagger` for
   `/swagger`, so a `/swagger` rewritten to the homepage document is caught. A `200` with
   an `application/xml` body is an S3 error document, not the site, which is why the status
-  alone is not trusted. `make smoke-prod` runs the same script after a deploy with a
-  longer retry budget.
+  alone is not trusted. `make smoke-prod` runs the same script by hand with a longer
+  retry budget.
 - **Negative path** —
   [`scripts/ci/smoke-response-shape.sh`](../../scripts/ci/smoke-response-shape.sh), the
-  same script the deploy smoke runs. An unknown URI must produce the site's own `404`
+  same script `make smoke-prod` runs. An unknown URI must produce the site's own `404`
   with a body and `text/html` — every production incident this site has had was on that
   path (#226, #229, #235, #249). A well-formed `404` that is not the branded edge document
   is only a `::warning::` here and files no incident; `make smoke-prod` passes
-  `--require-branded`, so after a deploy the same condition fails.
+  `--require-branded`, so the same condition fails there.
 
 Each script retries four times, fifteen seconds apart, so one dropped connection is not
 an outage and a real outage is not hidden until the next run. On any failure the workflow
@@ -92,35 +92,29 @@ UPTIME_ATTEMPTS=1 ./scripts/ci/uptime-check.sh https://vilnacrm.com
 SMOKE_ATTEMPTS=1 ./scripts/ci/smoke-response-shape.sh https://vilnacrm.com
 ```
 
-### The post-deploy smoke test (wired, currently skipped)
+### The deploy and sandbox smoke tests (retired)
 
-[`deploy.yml`](../../.github/workflows/deploy.yml)'s `post-deploy-smoke` job probes the
-live site after every push to `main` — the same positive markers, the full
-security-header policy on a page and an asset, and the negative path. The
-[deployment runbook](../deployment-runbook.md#post-deploy-smoke-test) describes every
-assertion.
-
-It is gated on `vars.PRODUCTION_SITE_URL != ''`, and that variable has never been set (the
-repository's only variables are `NODE_VERSION` and `PROD_BUCKET_NAME`), so **the job has
-skipped on every production deploy to date**. Nothing verifies that what shipped works
-until the next scheduled uptime run, up to thirty minutes later. The sandbox twin in
-`sandbox-creating.yml` is gated on `SANDBOX_SITE_URL_TEMPLATE` and is skipped for the same
-reason.
-
-To arm it, follow
-[the one-time setup](../deployment-runbook.md#one-time-setup) in the deployment runbook.
-A failed smoke then reaches the `ci-alert` label through `ci-health-alerts.yml`, which
-lists the `website` workflow (see the next section).
+The AWS accounts this site deployed through were emptied on 2026-12-11.
+`deploy.yml` (whose `post-deploy-smoke` job used to probe the live site after
+every push to `main` — the same positive markers, the full security-header
+policy on a page and an asset, and the negative path) and the
+`sandbox-creating.yml` / `sandbox-deleting.yml` pair were retired with it, along
+with the `PRODUCTION_SITE_URL`-gated and `SANDBOX_SITE_URL_TEMPLATE`-gated post-deploy
+and post-create smoke jobs they ran. The same assertions remain available as a
+manual tool — `make smoke-prod SITE_URL=…`, described in the
+[deployment runbook](../deployment-runbook.md#smoke-test) — but nothing in this
+repository's CI runs it automatically any more. The scheduled uptime check
+above is the only automated probe of production left.
 
 ## CI health and the release ledger
 
 ### `ci-health-alerts.yml`
 
-Listens through `workflow_run` to the deploy (`website`), release, CodeQL, secrets-scan
-and dev-container workflows, files or refreshes a `ci-alert` issue when one of them fails
-on `main`, closes it on recovery, and sweeps `main` daily at 06:00 UTC for a red
-default branch. `make lint-prod-guardrails` fails a pull request if a privileged workflow
-runs on a non-pull-request trigger without being listed there.
+Listens through `workflow_run` to the release, CodeQL, secrets-scan and dev-container
+workflows, files or refreshes a `ci-alert` issue when one of them fails on `main`,
+closes it on recovery, and sweeps `main` daily at 06:00 UTC for a red default branch.
+`make lint-prod-guardrails` fails a pull request if a privileged workflow runs on a
+non-pull-request trigger without being listed there.
 
 Until issue #325 it had never delivered: the workflow had no checkout step and set no
 `GH_REPO`, so every `gh issue list` in it failed with
@@ -145,38 +139,41 @@ anomalies — a deleted release, an unexpected bot, a force-push — onto `ci-al
 [what the ledger cannot prove](../release-audit.md#what-the-ledger-cannot-prove) before
 treating a record as evidence.
 
-### Logs outside this repository
-
-The GitHub Actions log of a `website` run shows only that CodePipeline was **triggered**.
-The build and the publish to S3 happen in the AWS account, asynchronously, and their logs
-are in CloudWatch under the pipeline's log groups — see
-[Monitoring and Logging Recommendations](../../.github/website_deployment.md#monitoring-and-logging-recommendations)
-in the deployment notes. Access to that account is held by the infrastructure
-maintainers, not granted by this repository.
-
 ## Application telemetry — wired, currently sending nothing
 
-The browser bundle carries the instrumentation; production has no keys for it to send to.
+The browser bundle carries the instrumentation; by default, no container sets the
+`RUNTIME_*` values it would need to send anything.
+
+Since S19.1 ([`docs/runtime-config.md`](../runtime-config.md)) the Sentry DSN/sample-rate,
+the GA measurement id, and the Sentry trace-propagation targets are **runtime config**,
+not build-time `NEXT_PUBLIC_*` variables baked into the static export — they are read once
+at module load via `readRuntimeConfig()` (`src/config/runtime/source.ts`) from the single
+inline data block `scripts/render-runtime-config.mjs` rewrites from `RUNTIME_*` when a
+container starts, so the same built image serves every environment.
 
 - **Sentry.** [`pages/_app.tsx`](../../pages/_app.tsx) calls `Sentry.init` from
-  `@sentry/react` with `dsn: env.NEXT_PUBLIC_SENTRY_DSN`, read through the zod-validated
-  schema in [`src/config/env.ts`](../../src/config/env.ts) (default `''`),
-  `enabled: Boolean(env.NEXT_PUBLIC_SENTRY_DSN)` so an empty DSN switches the SDK off
+  `@sentry/react` with `dsn: runtimeConfig.sentryDsn` (default `''`),
+  `enabled: Boolean(runtimeConfig.sentryDsn)` so an empty DSN switches the SDK off
   explicitly rather than by the SDK's implicit no-DSN behaviour, `sendDefaultPii: false`,
   session replay pinned to mask all inputs, text and media, trace propagation only to the
-  configured API origins, `release`/`environment` sourced from
-  [`src/config/app-version.ts`](../../src/config/app-version.ts) (the `package.json`
-  version and `isProductionBuild()`), and sampling of `replaysSessionSampleRate: 0.1` and
-  `replaysOnErrorSampleRate: 1.0`. `tracesSampleRate` comes from
-  `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`, a number from 0 to 1 validated in `env.ts` (a
-  value outside that range, or not a number, fails the build). Every committed env file
-  leaves it empty, which selects the default in
+  configured API origins (`runtimeConfig.tracePropagationTargets`), `release`/`environment`
+  sourced from [`src/config/app-version.ts`](../../src/config/app-version.ts) (the
+  `package.json` version and `isProductionBuild()`), and sampling of
+  `replaysSessionSampleRate: 0.1` and `replaysOnErrorSampleRate: 1.0`. `tracesSampleRate`
+  comes from `RUNTIME_SENTRY_TRACES_SAMPLE_RATE`, a number from 0 to 1 validated by
+  `validateRuntimeConfig` (`src/config/runtime/schema.ts`) when the container starts (a
+  value outside that range, or not a number, fails that init step, naming the field).
+  Leaving it unset selects the default in
   [`src/lib/telemetry/traces-sample-rate.ts`](../../src/lib/telemetry/traces-sample-rate.ts):
-  **`0.1` in a production build**, `1.0` in development. To change the production rate,
-  set the variable in `.env.production` (or the build environment) and redeploy; `0`
+  **`0.1` in a production build**, `1.0` in development. To change the production rate, set
+  `RUNTIME_SENTRY_TRACES_SAMPLE_RATE` in the container's environment and restart it; `0`
   switches tracing off. Errors are never sampled.
-  [`.env.production`](../../.env.production) commits `NEXT_PUBLIC_SENTRY_DSN=` **empty**,
-  so the production bundle builds the SDK with `enabled: false` and it sends nothing.
+  No container sets `RUNTIME_SENTRY_DSN` today, and — more fundamentally — the init step
+  that would rewrite the document with it is not wired into this repository's `production`
+  Dockerfile stage or its deploy path at all yet (S19.3/S7.8, `docs/runtime-config.md`), so
+  the exported document still carries `NEUTRAL_RUNTIME_CONFIG`'s empty placeholder
+  (`src/config/runtime/defaults.ts`) everywhere, and the SDK builds with `enabled: false`
+  and sends nothing.
   Handled errors — the sign-up path, a caught Apollo GraphQL/network error
   (`src/features/landing/api/graphql/apollo.ts`'s `ErrorLink`, which
   only reports and never retries) and an uncaught render crash — carry the same static
@@ -209,16 +206,25 @@ The browser bundle carries the instrumentation; production has no keys for it to
   `Sentry.setMeasurement`. It runs in production today and reaches nobody, for the two
   reasons above and below.
 - **Google Analytics.** `<GoogleAnalytics>` renders only when
-  `NEXT_PUBLIC_GA_MEASUREMENT_ID` is non-empty; `.env.production` commits it empty.
+  `runtimeConfig.analyticsId` (from `RUNTIME_ANALYTICS_ID`) is non-empty; no container sets
+  it today.
 - **Console.** `compiler.removeConsole` in [`next.config.js`](../../next.config.js) strips
   `console.log`/`debug` from the production bundle but keeps `console.error` and
   `console.warn`, so the browser console is still a diagnostic channel on a live page.
 
-What unblocks each: a maintainer supplies the real Sentry DSN and GA measurement id. Both
-are public client-side keys, and `.env.production` is where every other `NEXT_PUBLIC_*`
-production value is committed — see the comments in
-[`.env.example`](../../.env.example). `src/test/unit/client-env-contract.test.ts` requires
-both keys, and the trace sample rate, to stay declared in `.env` and `.env.production`.
+What unblocks each, once S19.3/S7.8 wires an init step into a path that actually runs it:
+a maintainer sets `RUNTIME_SENTRY_DSN` and `RUNTIME_ANALYTICS_ID` in the container's
+environment at start time. Both are public client-side keys; unlike the old
+`NEXT_PUBLIC_*` shape, they are never baked into the static export or committed to an
+`.env*` file — see [`docs/runtime-config.md`](../runtime-config.md). `make lint-runtime-config`
+scans a built `out/` for the current build environment's VALUE of each of the six migrated
+`NEXT_PUBLIC_*` names (skipping any left unset, the normal case now that nothing sets
+them), so it catches a value actually left in the bundle — not, by itself, an
+application-code read of `process.env.NEXT_PUBLIC_*` that a build leaving the variable
+unset would give it nothing to find. It only checks a variable's VALUE when that value is
+shaped like a URL/host or is at least 8 characters long; a short scalar such as
+`NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=0.1` is below that floor and is not detectable by
+this gate (`docs/runtime-config.md`, T19.1.6).
 
 ## Known gaps
 
@@ -228,8 +234,8 @@ both keys, and the trace sample rate, to stay declared in `.env` and `.env.produ
 - **One vantage point.** The uptime check runs on a GitHub-hosted runner. A regional CDN
   fault it cannot see, a GitHub Actions outage, or a delayed schedule (GitHub does not
   guarantee cron timing under load) each read as silence rather than as an alert.
-- **Thirty-minute detection window** at best, and no post-deploy verification at all until
-  `PRODUCTION_SITE_URL` is set.
+- **Thirty-minute detection window** at best, and no automated post-deploy verification at
+  all now that `deploy.yml` is retired — `make smoke-prod` has to be run by hand.
 - **No production error telemetry** until the Sentry DSN is committed. The error
   boundary, the Apollo `ErrorLink` and the PII scrubbers are wired and tested, but they
   report nowhere without it.

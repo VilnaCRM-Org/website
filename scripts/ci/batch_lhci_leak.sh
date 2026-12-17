@@ -43,9 +43,6 @@ run_memory_leak_tests_dind() {
 
     make start-prod
 
-    export NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER_NAME=no-aws-header-name
-    export NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER_VALUE=no-aws-header-value
-
     if ! make memory-leak-dind; then
         docker compose -p memleak -f docker-compose.memory-leak.yml logs --tail=30 memory-leak || true
         exit 1

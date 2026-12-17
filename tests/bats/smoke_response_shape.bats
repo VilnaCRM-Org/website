@@ -150,8 +150,7 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
 }
 
 @test "only warns about an unbranded 404 when the brand is not required" {
-  # The sandbox and the scheduled uptime check call the script without the flag:
-  # the sandbox is a bare S3 website bucket that never serves the edge document.
+  # The scheduled uptime check calls the script without the flag.
   start_origin <<< "$UNBRANDED_404"
   run_smoke
   [ "$status" -eq 0 ]
@@ -417,16 +416,16 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
   assert_output_contains 'skipped the header advisory'
 }
 
-# --- Advisory: sandbox origins must not be indexable --------------------------------
+# --- Advisory: --expect-noindex origins must not be indexable -----------------
 
-@test "warns when a sandbox origin is not noindexed" {
+@test "warns when an --expect-noindex origin is not noindexed" {
   start_origin <<< "$GOOD_404"
   run_smoke --expect-noindex
   [ "$status" -eq 0 ]
   assert_output_contains 'is not noindexed'
 }
 
-@test "accepts a sandbox origin that sets X-Robots-Tag: noindex" {
+@test "accepts an --expect-noindex origin that sets X-Robots-Tag: noindex" {
   start_origin <<< '{"status":404,"headers":{"content-type":"text/html","x-robots-tag":"noindex, nofollow"},"body":"<html>404</html>"}'
   run_smoke --expect-noindex
   [ "$status" -eq 0 ]
@@ -442,7 +441,7 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
 }
 
 @test "does not accept a directive that merely contains noindex" {
-  # `noindexing` is not `noindex`, and a substring test would call the sandbox
+  # `noindexing` is not `noindex`, and a substring test would call the origin
   # protected when it is indexable.
   start_origin <<< '{"status":404,"headers":{"content-type":"text/html","x-robots-tag":"noindexing"},"body":"<html>404</html>"}'
   run_smoke --expect-noindex

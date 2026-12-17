@@ -493,10 +493,10 @@ run_fetch() {
   create_logs_gh_stub
   build_log_archive
   mkdir -p "$BATS_TEST_TMPDIR/runs" "$BATS_TEST_TMPDIR/jobs"
-  printf '101\n102\n' >"$BATS_TEST_TMPDIR/runs/deploy.yml"
-  printf '201\n' >"$BATS_TEST_TMPDIR/runs/sandbox-creating.yml"
+  printf '101\n102\n' >"$BATS_TEST_TMPDIR/runs/autorelease.yml"
+  printf '201\n' >"$BATS_TEST_TMPDIR/runs/release-audit.yml"
   printf '0\n' >"$BATS_TEST_TMPDIR/jobs/102"
-  RUN_ID='' BACKSTOP_WORKFLOWS='deploy.yml sandbox-creating.yml' \
+  RUN_ID='' BACKSTOP_WORKFLOWS='autorelease.yml release-audit.yml' \
     FAKE_RUNS_DIR="$BATS_TEST_TMPDIR/runs" FAKE_JOBS_DIR="$BATS_TEST_TMPDIR/jobs" run_fetch
   assert_success
   [[ "$output" == *"backstop: 2 of 3 run(s) had logs"* ]]
@@ -506,13 +506,13 @@ run_fetch() {
   [ "$(cat "$BATS_TEST_TMPDIR/gh-output")" = "$(printf 'logs=present\nunreadable=')" ]
   local since
   since="$(date -u -d '8 days ago' +%Y-%m-%d)"
-  assert_log_contains "repos/VilnaCRM-Org/website/actions/workflows/deploy.yml/runs?status=completed&created=%3E%3D${since}&per_page=100"
-  assert_log_contains "repos/VilnaCRM-Org/website/actions/workflows/sandbox-creating.yml/runs?status=completed&created=%3E%3D${since}&per_page=100"
+  assert_log_contains "repos/VilnaCRM-Org/website/actions/workflows/autorelease.yml/runs?status=completed&created=%3E%3D${since}&per_page=100"
+  assert_log_contains "repos/VilnaCRM-Org/website/actions/workflows/release-audit.yml/runs?status=completed&created=%3E%3D${since}&per_page=100"
 }
 
 @test "the backstop reports logs=none for a week with no run to read" {
   create_logs_gh_stub
-  RUN_ID='' BACKSTOP_WORKFLOWS='deploy.yml' BACKSTOP_DAYS=3 run_fetch
+  RUN_ID='' BACKSTOP_WORKFLOWS='autorelease.yml' BACKSTOP_DAYS=3 run_fetch
   assert_success
   [ "$(cat "$BATS_TEST_TMPDIR/gh-output")" = "$(printf 'logs=none\nunreadable=')" ]
   assert_log_contains "created=%3E%3D$(date -u -d '3 days ago' +%Y-%m-%d)"
@@ -520,16 +520,16 @@ run_fetch() {
 
 @test "the backstop refuses bad input before calling gh" {
   create_logs_gh_stub
-  BACKSTOP_WORKFLOWS='deploy.yml' run_fetch
+  BACKSTOP_WORKFLOWS='autorelease.yml' run_fetch
   [ "$status" -eq 1 ]
   [[ "$output" == *"not both"* ]]
-  for bad in '../deploy.yml' 'deploy' 'deploy.yml?x=1'; do
+  for bad in '../autorelease.yml' 'deploy' 'autorelease.yml?x=1'; do
     RUN_ID='' BACKSTOP_WORKFLOWS="$bad" run_fetch
     [ "$status" -eq 1 ]
     [[ "$output" == *"must list workflow file names"* ]]
   done
   for bad in 0 -1 x '1 2'; do
-    RUN_ID='' BACKSTOP_WORKFLOWS='deploy.yml' BACKSTOP_DAYS="$bad" run_fetch
+    RUN_ID='' BACKSTOP_WORKFLOWS='autorelease.yml' BACKSTOP_DAYS="$bad" run_fetch
     [ "$status" -eq 1 ]
     [[ "$output" == *"BACKSTOP_DAYS must be a positive number"* ]]
   done
@@ -540,10 +540,10 @@ run_fetch() {
   create_logs_gh_stub
   build_log_archive
   mkdir -p "$BATS_TEST_TMPDIR/runs" "$BATS_TEST_TMPDIR/jobs" "$BATS_TEST_TMPDIR/status"
-  printf '101\n102\n103\n' >"$BATS_TEST_TMPDIR/runs/deploy.yml"
+  printf '101\n102\n103\n' >"$BATS_TEST_TMPDIR/runs/autorelease.yml"
   printf '502\n' >"$BATS_TEST_TMPDIR/status/101"
   printf 'null\n' >"$BATS_TEST_TMPDIR/jobs/102"
-  RUN_ID='' BACKSTOP_WORKFLOWS='deploy.yml' FAKE_RUNS_DIR="$BATS_TEST_TMPDIR/runs" \
+  RUN_ID='' BACKSTOP_WORKFLOWS='autorelease.yml' FAKE_RUNS_DIR="$BATS_TEST_TMPDIR/runs" \
     FAKE_JOBS_DIR="$BATS_TEST_TMPDIR/jobs" FAKE_LOGS_STATUS_DIR="$BATS_TEST_TMPDIR/status" run_fetch
   [ "$status" -eq 1 ]
   [[ "$output" == *"could not download the logs of run 101"* ]]
@@ -558,8 +558,8 @@ run_fetch() {
   create_logs_gh_stub
   build_log_archive
   mkdir -p "$BATS_TEST_TMPDIR/runs"
-  printf '101\n' >"$BATS_TEST_TMPDIR/runs/deploy.yml"
-  RUN_ID='' BACKSTOP_WORKFLOWS='deploy.yml' FAKE_RUNS_DIR="$BATS_TEST_TMPDIR/runs" FAKE_GH_EXIT=1 run_fetch
+  printf '101\n' >"$BATS_TEST_TMPDIR/runs/autorelease.yml"
+  RUN_ID='' BACKSTOP_WORKFLOWS='autorelease.yml' FAKE_RUNS_DIR="$BATS_TEST_TMPDIR/runs" FAKE_GH_EXIT=1 run_fetch
   [ "$status" -eq 1 ]
   [[ "$output" == *"could not read the logs of run(s) 101"* ]]
   [ "$(cat "$BATS_TEST_TMPDIR/gh-output")" = "$(printf 'logs=none\nunreadable=101')" ]
@@ -569,10 +569,10 @@ run_fetch() {
   create_logs_gh_stub
   build_log_archive
   mkdir -p "$BATS_TEST_TMPDIR/runs" "$BATS_TEST_TMPDIR/status"
-  printf '101\n102\n103\n' >"$BATS_TEST_TMPDIR/runs/deploy.yml"
+  printf '101\n102\n103\n' >"$BATS_TEST_TMPDIR/runs/autorelease.yml"
   printf '404\n' >"$BATS_TEST_TMPDIR/status/101"
   printf '410\n' >"$BATS_TEST_TMPDIR/status/102"
-  RUN_ID='' BACKSTOP_WORKFLOWS='deploy.yml' FAKE_RUNS_DIR="$BATS_TEST_TMPDIR/runs" \
+  RUN_ID='' BACKSTOP_WORKFLOWS='autorelease.yml' FAKE_RUNS_DIR="$BATS_TEST_TMPDIR/runs" \
     FAKE_LOGS_STATUS_DIR="$BATS_TEST_TMPDIR/status" run_fetch
   assert_success
   [[ "$output" == *"run 101: its logs are gone"* ]]
@@ -585,11 +585,11 @@ run_fetch() {
   create_logs_gh_stub
   build_log_archive
   mkdir -p "$BATS_TEST_TMPDIR/runs" "$BATS_TEST_TMPDIR/status"
-  printf '101\n' >"$BATS_TEST_TMPDIR/runs/deploy.yml"
+  printf '101\n' >"$BATS_TEST_TMPDIR/runs/autorelease.yml"
   for code in 4040 1404 403 500; do
     rm -rf "$BATS_TEST_TMPDIR/run-logs"
     printf '%s\n' "$code" >"$BATS_TEST_TMPDIR/status/101"
-    RUN_ID='' BACKSTOP_WORKFLOWS='deploy.yml' FAKE_RUNS_DIR="$BATS_TEST_TMPDIR/runs" \
+    RUN_ID='' BACKSTOP_WORKFLOWS='autorelease.yml' FAKE_RUNS_DIR="$BATS_TEST_TMPDIR/runs" \
       FAKE_LOGS_STATUS_DIR="$BATS_TEST_TMPDIR/status" run_fetch
     [ "$status" -eq 1 ]
     [[ "$output" == *"could not read the logs of run(s) 101"* ]]
@@ -607,9 +607,9 @@ run_fetch() {
 @test "the backstop refuses a listed run id that is not a number" {
   create_logs_gh_stub
   mkdir -p "$BATS_TEST_TMPDIR/runs"
-  printf '101\n../x\n' >"$BATS_TEST_TMPDIR/runs/deploy.yml"
+  printf '101\n../x\n' >"$BATS_TEST_TMPDIR/runs/autorelease.yml"
   build_log_archive
-  RUN_ID='' BACKSTOP_WORKFLOWS='deploy.yml' FAKE_RUNS_DIR="$BATS_TEST_TMPDIR/runs" run_fetch
+  RUN_ID='' BACKSTOP_WORKFLOWS='autorelease.yml' FAKE_RUNS_DIR="$BATS_TEST_TMPDIR/runs" run_fetch
   [ "$status" -eq 1 ]
   [[ "$output" == *"unexpected run id '../x'"* ]]
 }
@@ -748,7 +748,7 @@ workflow_fact() {
 
 @test "the log-scan workflow follows every privileged workflow by its exact name" {
   run workflow_fact 'wf.on.workflow_run.workflows.join("|")'
-  [ "$output" = "website|Generate Changelog and Create Release|sandbox|Trigger Sandbox Deletion" ]
+  [ "$output" = "Generate Changelog and Create Release" ]
   run workflow_fact 'wf.on.workflow_run.types.join(",")'
   [ "$output" = "completed" ]
   # A listed name no workflow carries is a silently dead trigger.
@@ -757,7 +757,7 @@ workflow_fact() {
   [ -z "$output" ]
 }
 
-@test "the weekly backstop reads the same four workflows the per-run scan follows" {
+@test "the weekly backstop reads the same workflow the per-run scan follows" {
   run workflow_fact 'steps.find((s) => s.id === "fetch").env.BACKSTOP_WORKFLOWS.match(/\x27([^\x27]*\.yml[^\x27]*)\x27/)[1].split(" ").map((f) => byFile[f]).sort().join("|")'
   [ "$status" -eq 0 ]
   [ "$output" = "$(workflow_fact 'wf.on.workflow_run.workflows.slice().sort().join("|")')" ]
@@ -887,15 +887,18 @@ run_real_logs_scan() {
 }
 
 # A realistic step log: timestamps, a masked registered secret, a commit SHA and
-# an image digest -- the shapes every real log carries and none may trip.
+# an image digest -- the shapes every real log carries and none may trip. Named
+# after autorelease.yml's `build` job and its `Generate token` step, the F4
+# shape job-log-secrets-scan.yml exists to catch: a GitHub App token fetched at
+# run time, never registered as a secret and so never masked by GitHub itself.
 write_clean_step_log() {
-  mkdir -p "$BATS_TEST_TMPDIR/run-logs/check-tokens"
+  mkdir -p "$BATS_TEST_TMPDIR/run-logs/build"
   {
-    printf '2026-09-24T09:07:40.1234567Z ##[group]Run aws secretsmanager get-secret-value\n'
+    printf '2026-09-24T09:07:40.1234567Z ##[group]Run actions/create-github-app-token\n'
     printf '2026-09-24T09:07:40.1234568Z   GITHUB_TOKEN: ***\n'
     printf '2026-09-24T09:07:41.0000000Z HEAD is now at 3e289d80b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6\n'
     printf '2026-09-24T09:07:42.0000000Z Digest: sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\n'
-  } >"$BATS_TEST_TMPDIR/run-logs/check-tokens/6_Determine Prod Rotation.txt"
+  } >"$BATS_TEST_TMPDIR/run-logs/build/2_Generate token.txt"
 }
 
 @test "real gitleaks: an installation token printed into a job log turns the logs scan red" {
@@ -906,7 +909,7 @@ write_clean_step_log() {
   # for the same reason as the fixture above.
   local token="ghs_$(printf '%s' 'Q7mZ2kRt9WvXb4NcLp8YhJd3FsGa6EuTq1Ko')"
   printf '2026-09-24T09:07:43.0000000Z + GITHUB_TOKEN=%s\n' "$token" \
-    >>"$BATS_TEST_TMPDIR/run-logs/check-tokens/6_Determine Prod Rotation.txt"
+    >>"$BATS_TEST_TMPDIR/run-logs/build/2_Generate token.txt"
   run_real_logs_scan
   [ "$status" -eq 1 ]
   # The scanner's verdict, not one of the script's own exit-1 refusals.

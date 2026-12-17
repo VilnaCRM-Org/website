@@ -1,18 +1,23 @@
 #!/usr/bin/env bats
 #
-# Coverage for scripts/ci/lint-prod-guardrails.mjs (issues #383, #375 and #380).
+# Coverage for scripts/ci/lint-prod-guardrails.mjs (issues #383 and #375).
 #
-# The seven invariants this gate protects only ever hold in production, where no
+# The six invariants this gate protects only ever hold in production, where no
 # other PR check watches them: a privileged workflow whose failure nobody is told
 # about, an edge handler that quietly reverts to passing every path to the S3
 # origin, browser source maps published to the CDN, a CloudFront Function source
 # too large for the service to publish, a role-assuming job with no environment
-# protection in front of it, a credential persisted to $GITHUB_ENV before it
-# is masked out of the log, and a sandbox provisioned by an event that no
-# teardown ever pairs with. A gate for that class of
+# protection in front of it, and a credential persisted to $GITHUB_ENV before it
+# is masked out of the log. A gate for that class of
 # regression is only worth having if it is red on the exact regression, so every
 # case below copies the REAL repository files into a fixture and mutates exactly
 # one invariant.
+#
+# A seventh invariant -- that the workflows starting the AWS "sandbox-creation" and
+# "sandbox-deletion" CodePipelines had a symmetric lifecycle -- was removed along
+# with `sandbox-creating.yml` and `sandbox-deleting.yml` when the AWS accounts they
+# ran in were emptied on 2026-12-11; a check that some workflow starts those
+# pipelines would now fail on every run instead of catching a regression.
 
 load './test_helper.bash'
 
@@ -60,17 +65,33 @@ run_guardrails() {
 
 # --- Assertion A: privileged workflows must be alerted on ----------------------
 
+# A privileged push-triggered workflow fixture. $1 is its `name:`.
+write_push_aws_workflow() {
+  local name="$1"
+  cat >"$FIXTURE/.github/workflows/example-deploy.yml" <<YAML
+name: $name
+on:
+  push:
+    branches:
+      - main
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::1234:role/example
+YAML
+}
+
 @test "fails when a privileged workflow drops out of the alert list" {
-  # deploy.yml assumes the production AWS role on push to main. Removing its
-  # `name:` from ci-health-alerts.yml's workflow_run list is exactly the drift
-  # that leaves a broken production deploy unreported.
-  local alerts="$FIXTURE/.github/workflows/ci-health-alerts.yml"
-  grep -q '^      - website$' "$alerts"
-  sed -i '/^      - website$/d' "$alerts"
+  # A privileged push-triggered workflow with no entry anywhere in
+  # ci-health-alerts.yml's workflow_run list leaves a broken deploy unreported.
+  write_push_aws_workflow "example deploy"
 
   run_guardrails
   [ "$status" -eq 1 ]
-  assert_output_contains 'deploy.yml'
+  assert_output_contains 'example-deploy.yml'
   assert_output_contains 'assumes an AWS role'
   assert_output_contains 'on.workflow_run.workflows'
 }
@@ -78,16 +99,25 @@ run_guardrails() {
 @test "fails when a privileged workflow is renamed without updating the alert list" {
   # The coupling that surprises contributors: `name:` is load-bearing, because
   # workflow_run matches on it.
-  sed -i '0,/^name: website$/s//name: website deploy/' "$FIXTURE/.github/workflows/deploy.yml"
+  write_push_aws_workflow "example deploy"
+  sed -i 's/^      - Generate Changelog and Create Release$/      - Generate Changelog and Create Release\n      - example deploy/' \
+    "$FIXTURE/.github/workflows/ci-health-alerts.yml"
+  sed -i '0,/^name: example deploy$/s//name: example deploy renamed/' \
+    "$FIXTURE/.github/workflows/example-deploy.yml"
 
   run_guardrails
   [ "$status" -eq 1 ]
-  assert_output_contains 'website deploy'
+  assert_output_contains 'example deploy renamed'
 }
 
 @test "accepts a new privileged workflow once it is added to the alert list" {
-  sed -i '0,/^name: website$/s//name: website deploy/' "$FIXTURE/.github/workflows/deploy.yml"
-  sed -i 's/^      - website$/      - website deploy/' "$FIXTURE/.github/workflows/ci-health-alerts.yml"
+  write_push_aws_workflow "example deploy"
+  # An environment too, so assertion E has nothing to add: this test is about
+  # assertion A alone.
+  sed -i 's/^    runs-on: ubuntu-latest$/    runs-on: ubuntu-latest\n    environment: production/' \
+    "$FIXTURE/.github/workflows/example-deploy.yml"
+  sed -i 's/^      - Generate Changelog and Create Release$/      - Generate Changelog and Create Release\n      - example deploy/' \
+    "$FIXTURE/.github/workflows/ci-health-alerts.yml"
 
   run_guardrails
   [ "$status" -eq 0 ]
@@ -95,7 +125,7 @@ run_guardrails() {
 
 @test "exempts a privileged workflow that only runs on pull requests" {
   # A PR-scoped failure is already visible as a red check on the pull request,
-  # so it needs no separate alert. sandbox-creating.yml relies on this.
+  # so it needs no separate alert.
   cat >"$FIXTURE/.github/workflows/pr-only-privileged.yml" <<'YAML'
 name: pr only privileged
 on:
@@ -208,13 +238,13 @@ YAML
 @test "a workflow that cannot reach a human does not count as alert coverage" {
   # Listing a name under workflow_run is not enough: without issues: write the
   # listener can file nothing, so nobody is told.
-  sed -i '/^      - website$/d' "$FIXTURE/.github/workflows/ci-health-alerts.yml"
+  write_push_aws_workflow "example deploy"
   cat >"$FIXTURE/.github/workflows/fake-listener.yml" <<'YAML'
 name: fake listener
 on:
   workflow_run:
     workflows:
-      - website
+      - example deploy
     types:
       - completed
 jobs:
@@ -228,7 +258,7 @@ YAML
 
   run_guardrails
   [ "$status" -eq 1 ]
-  assert_output_contains 'deploy.yml'
+  assert_output_contains 'example-deploy.yml'
 }
 
 @test "detects a role assumed through the AWS CLI rather than the action" {
@@ -326,60 +356,52 @@ PY
 
 # --- Assertion D: role-assuming jobs off pull_request need an environment ------
 
-@test "fails when deploy.yml drops its environment key" {
-  # deploy.yml is the one job that assumes a role on a non-pull_request trigger
-  # (push to main) and the one that declares an environment. Losing the key is
-  # the #375 F2 regression: the production trigger runs with no reviewer, wait
-  # timer or deployment-branch rule in front of it.
-  local deploy="$FIXTURE/.github/workflows/deploy.yml"
-  grep -q '^    environment:$' "$deploy"
-  sed -i '/^    environment:$/,/^      url: /d' "$deploy"
-  ! grep -q 'environment' "$deploy"
+# A privileged push-triggered workflow fixture, standing in for the now-deleted
+# deploy.yml (the one job that used to assume a role on a non-pull_request
+# trigger and declare an environment). $1, when given, is injected verbatim
+# after `steps:` -- the shape the environment-key tests below mutate.
+write_privileged_push_workflow() {
+  local environment_block="${1-}"
+  {
+    printf 'name: privileged push\non:\n  push:\n    branches:\n      - main\njobs:\n'
+    printf '  deploy:\n    runs-on: ubuntu-latest\n'
+    [ -n "$environment_block" ] && printf '%s\n' "$environment_block"
+    printf '    steps:\n'
+    printf '      - uses: aws-actions/configure-aws-credentials@v6\n'
+    printf '        with:\n          role-to-assume: arn:aws:iam::1234:role/example\n'
+  } >"$FIXTURE/.github/workflows/privileged-push.yml"
+  sed -i 's/^      - Generate Changelog and Create Release$/      - Generate Changelog and Create Release\n      - privileged push/' \
+    "$FIXTURE/.github/workflows/ci-health-alerts.yml"
+}
+
+@test "fails when a privileged push-triggered job declares no environment" {
+  # Losing the key is the #375 F2 regression: the production trigger runs with
+  # no reviewer, wait timer or deployment-branch rule in front of it.
+  write_privileged_push_workflow
 
   run_guardrails
   [ "$status" -eq 1 ]
   assert_output_contains '[E]'
-  assert_output_contains 'deploy.yml job "deploy"'
+  assert_output_contains 'privileged-push.yml job "deploy"'
   assert_output_contains 'reachable from push'
   assert_output_contains 'declares no environment'
   # The remedy names the trap that bit PR #464, not just the missing key.
   assert_output_contains 'sts:AssumeRoleWithWebIdentity'
 }
 
-@test "fails when a sandbox workflow regains a push trigger" {
-  # The #375 F1 regression: `push: branches-ignore: [main]` reached the
-  # production account from any branch push. The sandbox jobs are exempt only
-  # while pull_request is their sole trigger.
-  local sandbox="$FIXTURE/.github/workflows/sandbox-creating.yml"
-  sed -i '0,/^on:$/s//on:\n  push:\n    branches-ignore:\n      - main/' "$sandbox"
-  grep -q '^  push:$' "$sandbox"
-
-  run_guardrails
-  [ "$status" -eq 1 ]
-  assert_output_contains '[E]'
-  assert_output_contains 'sandbox-creating.yml job "check-tokens"'
-  assert_output_contains 'sandbox-creating.yml job "deploy"'
-  assert_output_contains 'reachable from push'
-}
-
 @test "an environment key that survives only in a comment does not count" {
   # The parser never sees a comment, so commenting the block out is the same
   # regression as deleting it -- and the one a substring search would miss.
-  local deploy="$FIXTURE/.github/workflows/deploy.yml"
-  sed -i '/^    environment:$/,/^      url: /s/^/# /' "$deploy"
-  grep -q '^#     environment:$' "$deploy"
+  write_privileged_push_workflow $'    # environment:\n    #   name: production'
 
   run_guardrails
   [ "$status" -eq 1 ]
   assert_output_contains '[E]'
-  assert_output_contains 'deploy.yml job "deploy"'
+  assert_output_contains 'privileged-push.yml job "deploy"'
 }
 
 @test "accepts an environment given as a plain string" {
-  local deploy="$FIXTURE/.github/workflows/deploy.yml"
-  sed -i '/^    environment:$/,/^      url: /d' "$deploy"
-  sed -i '0,/^    steps:$/s//    environment: production\n    steps:/' "$deploy"
-  grep -q '^    environment: production$' "$deploy"
+  write_privileged_push_workflow '    environment: production'
 
   run_guardrails
   [ "$status" -eq 0 ]
@@ -389,15 +411,12 @@ PY
   # `environment: { url: ... }` is a label with nothing to attach protection
   # rules to. GitHub itself rejects it, but the gate must not wait for a run
   # on main to say so.
-  local deploy="$FIXTURE/.github/workflows/deploy.yml"
-  sed -i '/^      name: production$/d' "$deploy"
-  grep -q '^    environment:$' "$deploy"
-  ! grep -q 'name: production' "$deploy"
+  write_privileged_push_workflow $'    environment:\n      url: https://example.test'
 
   run_guardrails
   [ "$status" -eq 1 ]
   assert_output_contains '[E]'
-  assert_output_contains 'deploy.yml job "deploy"'
+  assert_output_contains 'privileged-push.yml job "deploy"'
 }
 
 @test "pull_request_target is not exempt from the environment gate" {
@@ -452,7 +471,7 @@ jobs:
       - uses: ./.github/actions/aws-login
       - run: aws s3 sync out/ s3://bucket
 YAML
-  sed -i 's/^      - website$/      - website\n      - nightly sync/' \
+  sed -i 's/^      - Generate Changelog and Create Release$/      - Generate Changelog and Create Release\n      - nightly sync/' \
     "$FIXTURE/.github/workflows/ci-health-alerts.yml"
 
   run_guardrails
@@ -922,183 +941,13 @@ PY
   [ "$status" -eq 0 ]
 }
 
-# --- Assertion G: the sandbox lifecycle is symmetric ---------------------------
-
-@test "fails when the sandbox creator provisions on a bare branch push" {
-  # The #380 F2 finding: `push: branches-ignore: [main]` provisioned a billed
-  # AWS environment for every branch, and only a pull request closing ever
-  # reaches the deletion pipeline, so a branch that never opened one leaked
-  # its sandbox indefinitely. Assertion E reports the same trigger for the
-  # missing environment; G names the orphaning on its own.
-  local sandbox="$FIXTURE/.github/workflows/sandbox-creating.yml"
-  sed -i '0,/^on:$/s//on:\n  push:\n    branches-ignore:\n      - main/' "$sandbox"
-  grep -q '^  push:$' "$sandbox"
-
-  run_guardrails
-  [ "$status" -eq 1 ]
-  assert_output_contains '[G]'
-  assert_output_contains 'sandbox-creating.yml starts the "sandbox-creation" pipeline on push'
-  assert_output_contains 'no closed event to tear it down'
-}
-
-@test "a manual dispatch of the sandbox creator is orphaning too" {
-  # workflow_dispatch has no pull request behind it either, so the same
-  # environment is created with nothing to close it.
-  local sandbox="$FIXTURE/.github/workflows/sandbox-creating.yml"
-  sed -i '0,/^on:$/s//on:\n  workflow_dispatch:/' "$sandbox"
-
-  run_guardrails
-  [ "$status" -eq 1 ]
-  assert_output_contains '[G]'
-  assert_output_contains 'pipeline on workflow_dispatch'
-}
-
-@test "fails when the sandbox creator has no trigger at all" {
-  # Review finding on #482: an empty `on:` mapping produced no "extra" trigger,
-  # so the located provisioner passed while never being able to run for a pull
-  # request. A missing `on:` reaches the parser the same way.
-  local sandbox="$FIXTURE/.github/workflows/sandbox-creating.yml"
-  sed -i '/^on:$/,/^    types: \[opened, reopened, synchronize\]$/c\on: {}' "$sandbox"
-  grep -q '^on: {}$' "$sandbox"
-
-  run_guardrails
-  [ "$status" -eq 1 ]
-  assert_output_contains '[G]'
-  assert_output_contains 'sandbox-creating.yml starts the "sandbox-creation" pipeline'
-  assert_output_contains 'no pull_request trigger at all'
-}
-
-@test "fails when the sandbox creator also provisions on the closed type" {
-  # Review finding on #482: `closed` is the deleter's event. A creator listing it
-  # would start the creation pipeline while the deletion pipeline runs, leaving
-  # a freshly provisioned sandbox with no pull request left to close.
-  local sandbox="$FIXTURE/.github/workflows/sandbox-creating.yml"
-  sed -i 's/^    types: \[opened, reopened, synchronize\]$/    types: [opened, reopened, synchronize, closed]/' "$sandbox"
-  grep -q 'synchronize, closed\]' "$sandbox"
-
-  run_guardrails
-  [ "$status" -eq 1 ]
-  assert_output_contains '[G]'
-  assert_output_contains 'sandbox-creating.yml starts the "sandbox-creation" pipeline on pull_request type "closed"'
-  assert_output_contains 'provisioned again as it is torn down'
-}
-
-@test "fails when the sandbox creator is triggered by push instead of pull_request" {
-  local sandbox="$FIXTURE/.github/workflows/sandbox-creating.yml"
-  sed -i 's/^  pull_request:$/  push:/' "$sandbox"
-  grep -q '^  push:$' "$sandbox"
-
-  run_guardrails
-  [ "$status" -eq 1 ]
-  assert_output_contains '[G]'
-  assert_output_contains 'pipeline on push'
-}
-
-@test "fails when the sandbox deleter drops closed from its pull_request types" {
-  local deleter="$FIXTURE/.github/workflows/sandbox-deleting.yml"
-  sed -i 's/^      - closed$/      - reopened/' "$deleter"
-  grep -q '^      - reopened$' "$deleter"
-
-  run_guardrails
-  [ "$status" -eq 1 ]
-  assert_output_contains '[G]'
-  assert_output_contains 'sandbox-deleting.yml starts the "sandbox-deletion" pipeline'
-  assert_output_contains '"closed" as its only type'
-}
-
-@test "fails when the sandbox deleter adds a second pull_request type beside closed" {
-  # Review finding on #482: `types: [closed, opened]` still contains `closed`,
-  # but the `opened` event starts the deletion pipeline against the sandbox the
-  # creation workflow is provisioning for that same pull request.
-  local deleter="$FIXTURE/.github/workflows/sandbox-deleting.yml"
-  sed -i 's/^      - closed$/      - closed\n      - opened/' "$deleter"
-  grep -q '^      - opened$' "$deleter"
-
-  run_guardrails
-  [ "$status" -eq 1 ]
-  assert_output_contains '[G]'
-  assert_output_contains 'sandbox-deleting.yml starts the "sandbox-deletion" pipeline'
-  assert_output_contains 'no other trigger'
-}
-
-@test "fails when the sandbox deleter gains a trigger beside pull_request" {
-  # A workflow_dispatch run has no pull request number to hand the pipeline;
-  # a push run would tear down the sandbox of whichever pull request the branch
-  # belongs to on every commit.
-  local deleter="$FIXTURE/.github/workflows/sandbox-deleting.yml"
-  sed -i '0,/^on:$/s//on:\n  workflow_dispatch:/' "$deleter"
-  grep -q '^  workflow_dispatch:$' "$deleter"
-
-  run_guardrails
-  [ "$status" -eq 1 ]
-  assert_output_contains '[G]'
-  assert_output_contains 'sandbox-deleting.yml starts the "sandbox-deletion" pipeline'
-}
-
-@test "a bare pull_request trigger on the deleter does not count as closed" {
-  # Without an explicit types list GitHub runs on opened/synchronize/reopened
-  # only, so the workflow would fire on every push to the PR and never on the
-  # close that reclaims the sandbox.
-  local deleter="$FIXTURE/.github/workflows/sandbox-deleting.yml"
-  sed -i '/^on:$/,/^      - closed$/c\on: [pull_request]' "$deleter"
-  grep -q '^on: \[pull_request\]$' "$deleter"
-
-  run_guardrails
-  [ "$status" -eq 1 ]
-  assert_output_contains '[G]'
-  assert_output_contains '"closed" as its only type'
-}
-
-@test "fails closed when no workflow starts the sandbox-deletion pipeline" {
-  rm "$FIXTURE/.github/workflows/sandbox-deleting.yml"
-
-  run_guardrails
-  [ "$status" -eq 1 ]
-  assert_output_contains '[G]'
-  assert_output_contains 'no workflow under .github/workflows/ starts the "sandbox-deletion" pipeline'
-}
-
-@test "fails closed when no workflow starts the sandbox-creation pipeline" {
-  # A lifecycle the gate cannot see must not pass vacuously: a renamed
-  # pipeline or a provisioning step moved behind a wrapper has to be pointed
-  # at explicitly.
-  sed -i 's/--name "sandbox-creation"/--name "environment-creation"/' \
-    "$FIXTURE/.github/workflows/sandbox-creating.yml"
-
-  run_guardrails
-  [ "$status" -eq 1 ]
-  assert_output_contains '[G]'
-  assert_output_contains 'no workflow under .github/workflows/ starts the "sandbox-creation" pipeline'
-}
-
-@test "the --name= spelling and a continuation line both identify the pipeline" {
-  # The committed deleter already splits `--name` onto a continuation line; the
-  # creator is rewritten to the `--name=` form so both spellings are proved.
-  sed -i 's/--name "sandbox-creation"/--name=sandbox-creation/' \
-    "$FIXTURE/.github/workflows/sandbox-creating.yml"
-  grep -q -- '--name=sandbox-creation' "$FIXTURE/.github/workflows/sandbox-creating.yml"
-
-  run_guardrails
-  [ "$status" -eq 0 ]
-}
-
-@test "a pipeline name that merely starts with sandbox-creation does not count" {
-  sed -i 's/--name "sandbox-creation"/--name "sandbox-creation-legacy"/' \
-    "$FIXTURE/.github/workflows/sandbox-creating.yml"
-
-  run_guardrails
-  [ "$status" -eq 1 ]
-  assert_output_contains 'no workflow under .github/workflows/ starts the "sandbox-creation" pipeline'
-}
-
 # --- Reporting -----------------------------------------------------------------
 
 @test "reports every violation in a single run rather than stopping at the first" {
   local before
-  sed -i '/^      - website$/d' "$FIXTURE/.github/workflows/ci-health-alerts.yml"
-  sed -i '/^    environment:$/,/^      url: /d' "$FIXTURE/.github/workflows/deploy.yml"
+  # Unwatched and with no environment: triggers both [A] and [E] at once.
+  write_push_aws_workflow "example deploy"
   write_persisting_workflow 'echo "API_TOKEN=$t" >> "$GITHUB_ENV"'
-  sed -i '0,/^on:$/s//on:\n  workflow_dispatch:/' "$FIXTURE/.github/workflows/sandbox-creating.yml"
   sed -i 's/statusCode: 404,/statusCode: 200,/' "$FIXTURE/scripts/cloudfront_routing.js"
   sed -i "s/  output: 'export',/  output: 'export',\n  productionBrowserSourceMaps: true,/" \
     "$FIXTURE/next.config.js"
@@ -1113,7 +962,6 @@ PY
   assert_output_contains '[D]'
   assert_output_contains '[E]'
   assert_output_contains '[F]'
-  assert_output_contains '[G]'
 }
 
 @test "a block comment cannot hide map in the edge extension allow-list" {

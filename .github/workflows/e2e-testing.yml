@@ -128,6 +128,19 @@ jobs:
           echo "::error::start-prod failed five times"
           exit 1
 
+      # src/test/e2e/runtime-config.spec.ts (docs/runtime-config.md, T19.1.7) renders
+      # the one build the "prod" container above was just built from TWICE, through
+      # scripts/render-runtime-config.mjs, with two different RUNTIME_GRAPHQL_API_URL
+      # values, and proves the sign-up form posts to each rendering's own endpoint —
+      # never the other one's, and never a baked-in build-time value. It needs a
+      # host-side ./out directory and skips (rather than fails) when none exists, so
+      # without this step it silently never runs. `docker cp` reuses the artifact the
+      # "prod" service above was already built with; it is not a second build.
+      - name: Export the static build output for the runtime-config spec
+        run: |
+          docker cp website-prod:/app/out ./out
+          sudo chown -R "$(id -u):$(id -g)" ./out
+
       - name: Run Playwright shard
         env:
           SHARD_INDEX: ${{ matrix.shardIndex }}
@@ -263,13 +276,46 @@ jobs:
           npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
           bun install --frozen-lockfile
 
+      # Builds and starts the same "website-prod" container the shard job above does,
+      # with the same retry-on-pull-failure loop, so the export below runs against a
+      # container that is actually up. The burn-in step further down calls
+      # `ci-test-e2e-burnin` rather than `test-e2e-burnin` precisely so it does not carry
+      # `start-prod` as a Make prerequisite — that target is phony, so Make would
+      # otherwise re-run its full recipe (regenerating localization, re-invoking `docker
+      # compose up`/`wait-for-prod-health`) a second, unretried time between this step
+      # and Playwright, same as `ci-test-e2e-shard` already avoids for the shard job.
+      - name: Start the production stack
+        run: |
+          set -uo pipefail
+          for attempt in 1 2 3 4 5; do
+            mode=probe
+            [ "$attempt" -eq 1 ] || mode=always
+            if make start-prod ECR_MIRROR="$mode"; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 5 ]; then
+              echo "::warning::start-prod attempt $attempt failed; retrying after a pause"
+              sleep $((attempt * 30))
+            fi
+          done
+          echo "::error::start-prod failed five times"
+          exit 1
+
+      # Without this, src/test/e2e/runtime-config.spec.ts sees no host-side ./out and
+      # skips itself — silently dropping it from burn-in on the one run where a change to
+      # it would otherwise be caught. Mirrors the shard job's step above verbatim.
+      - name: Export the static build output for the runtime-config spec
+        run: |
+          docker cp website-prod:/app/out ./out
+          sudo chown -R "$(id -u):$(id -g)" ./out
+
       - name: Repeat the changed specs with retries off
         # A partial failure is the signal, so the run's own exit code is not the verdict —
         # the verdict step below grades the report and owns the outcome.
         continue-on-error: true
         env:
           CHANGED_SPECS: ${{ needs.changed-specs.outputs.specs }}
-        run: make test-e2e-burnin E2E_BURNIN_SPECS="$CHANGED_SPECS"
+        run: make ci-test-e2e-burnin E2E_BURNIN_SPECS="$CHANGED_SPECS"
 
       - name: Grade the burn-in
         env:
