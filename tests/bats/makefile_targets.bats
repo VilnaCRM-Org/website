@@ -1894,7 +1894,7 @@ JSON
   [ "$status" -ne 0 ]
 }
 
-@test "start-serving brings the stack up and waits on /health of the server and the edge" {
+@test "start-serving brings the stack up and waits on /health of the server and on a real page of the edge" {
   mkdir -p "$MAKEFILE_SANDBOX/.serving/site"
   reset_command_log
 
@@ -1904,7 +1904,7 @@ JSON
   assert_log_contains 'docker compose -f docker-compose.serving.yml up -d --force-recreate'
   # Every probe is bounded, so a listener that accepts and never answers cannot hang the wait.
   assert_log_contains 'curl -fsS --connect-timeout 5 --max-time 10 http://127.0.0.1:18080/health'
-  assert_log_contains 'curl -fsS --connect-timeout 5 --max-time 10 http://127.0.0.1:18081/health'
+  assert_log_contains 'curl -fsS --connect-timeout 5 --max-time 10 http://127.0.0.1:18081/robots.txt'
   # The stack creates no network, so no network target may sit in front of it.
   run grep -E 'network' "$COMMAND_LOG"
   [ "$status" -ne 0 ]
@@ -1944,7 +1944,7 @@ STUB
   assert_log_contains "up -d --force-recreate SITE=$MAKEFILE_SANDBOX/custom/site DIRECT=19080 EDGE=19081"
   ! grep -q -- 'SITE=custom/site' "$COMMAND_LOG"
   assert_log_contains 'http://127.0.0.1:19080/health'
-  assert_log_contains 'http://127.0.0.1:19081/health'
+  assert_log_contains 'http://127.0.0.1:19081/robots.txt'
 
   # The defaults reach compose too, so the file's own `:-` fallbacks are never the only source.
   reset_command_log
@@ -1961,6 +1961,15 @@ STUB
     make -C "$MAKEFILE_SANDBOX" --eval 'show-env: ; @env' show-env
   [ "$status" -eq 0 ]
   run grep -E '^SERVING_(RELEASE|RELEASE_DATE|DIRECT_URL|EDGE_URL)=' <<<"$output"
+  [ "$status" -ne 0 ]
+
+  # The host ports and the absolute site path reach compose on its own command line, never
+  # through the environment of a nested make, whether they come from the environment or from
+  # the command line.
+  run env SERVING_DIRECT_PORT=19000 SERVING_EDGE_PORT=19001 \
+    make -C "$MAKEFILE_SANDBOX" --eval 'show-env: ; @env' show-env SERVING_SITE=custom/site
+  [ "$status" -eq 0 ]
+  run grep -E '^SERVING_(DIRECT_PORT|EDGE_PORT|SITE_ABS|SITE)=' <<<"$output"
   [ "$status" -ne 0 ]
 
   # The URLs are derived from the ports, whatever the environment says.

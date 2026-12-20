@@ -114,10 +114,7 @@ export interface CliEnvironment {
 /** The usage line of the CLI. */
 export const USAGE: string;
 
-export declare const Annotation: {
-  /** A GitHub `::error::` workflow command with the message escaped. */
-  error(message: string): string;
-};
+export { Annotation } from './serving-config.mjs';
 
 export declare const UriPath: {
   isSafe(value: unknown): boolean;

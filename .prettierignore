@@ -35,3 +35,5 @@ yarn-error.log
 
 # Auto-generated changelog
 /CHANGELOG.md
+# Generated static-server root (make build-served-root): a full copy of the site.
+.serving

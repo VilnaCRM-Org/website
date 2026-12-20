@@ -24,6 +24,8 @@ export const ERROR_PATH_PAGE = '/__errors/404-page';
 export const ERROR_PATH_STATIC = '/__errors/404-static';
 /** Destination of the deny rewrites: a path that never exists, so the answer is the 404. */
 export const UNROUTED_PATH = '/__unrouted';
+/** The server's own liveness probe: answered on the direct port only, hidden at the edge. */
+export const HEALTH_PATH = '/health';
 /** Routes exported by the build that must never be rewritten to a file (like sitemap.mjs). */
 export const UNMAPPED_ROUTES = Object.freeze(['/offline']);
 /** The only security headers the generated `**` rule may carry. */
@@ -54,6 +56,14 @@ export const GENERATED_NOTICE =
   'config/routes.json and config/security-headers.json. Do not edit; ' +
   'run `make generate-serving-config`.';
 
+/** GitHub workflow-command escaping, so a hostile file name cannot inject a command. */
+export class Annotation {
+  static error(message) {
+    const escaped = message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+    return `::error::${escaped}`;
+  }
+}
+
 const POLICY_KEYS = Object.freeze([
   'cacheClasses',
   'directories',
@@ -67,6 +77,7 @@ const HTML_ROOT_FILE = /^\/[^/]+\.html$/;
 const PATH_CHARACTERS = /^[A-Za-z0-9._~/-]+$/;
 const SEGMENT_NAME = /^[A-Za-z0-9_-]+$/;
 const EXTENSION_NAME = /^[a-z0-9]+$/;
+const HTML_CONTENT_TYPE = /^text\/html; charset=([A-Za-z0-9_-]+)$/;
 const COLOUR = /^#[0-9A-Fa-f]{3,8}$/;
 const IMMUTABLE_SOURCE = /^\/[A-Za-z0-9_/-]+\/\*\*$/;
 const REVALIDATE_SOURCE = '**';
@@ -236,9 +247,19 @@ function readNotFound(value) {
     throw new Error('policy.notFound.status must be 404');
   }
   const text = key => requireText(notFound[key], `policy.notFound.${key}`);
+  const contentType = text('contentType');
+  // The document declares the charset the response header announces; the header itself is the
+  // server's, so the policy value is the one place the two are tied together.
+  const charset = HTML_CONTENT_TYPE.exec(contentType)?.[1];
+  if (charset === undefined) {
+    throw new Error(
+      `policy.notFound.contentType must be "text/html; charset=<name>": ${contentType}`
+    );
+  }
   return Object.freeze({
     status: 404,
-    contentType: text('contentType'),
+    contentType,
+    charset,
     cacheControl: text('cacheControl'),
     hashedMissCacheControl: text('hashedMissCacheControl'),
     title: text('title'),
@@ -471,9 +492,10 @@ export class NotFoundDocument {
   }
 
   render() {
-    const { title, heading, message, linkText, linkHref, background, foreground } = this.notFound;
+    const { title, heading, message, linkText, linkHref, background, foreground, charset } =
+      this.notFound;
     const head =
-      '<html lang="en"><head><meta charset="utf-8">' +
+      `<html lang="en"><head><meta charset="${escapeHtml(charset)}">` +
       '<meta name="viewport" content="width=device-width, initial-scale=1">' +
       `<meta name="robots" content="noindex"><title>${escapeHtml(title)}</title></head>`;
     const body =
@@ -541,12 +563,12 @@ export class EdgeConfig {
   }
 
   value() {
-    const router = (rule, priority, middleware) => ({
+    const router = (rule, priority, ...middlewares) => ({
       rule,
       entryPoints: ['web'],
       priority,
       service: 'sws',
-      middlewares: ['security-headers', middleware],
+      middlewares: ['security-headers', ...middlewares],
     });
     const notFound = query => ({ errors: { status: ['404'], service: 'sws', query } });
     return {
@@ -558,6 +580,10 @@ export class EdgeConfig {
             10,
             'not-found-static'
           ),
+          // The server's `/health` is for the direct port only: through the edge, `PathPrefix(/)`
+          // would answer it 200 to the public. The request is sent to the unrouted path and the
+          // 404 page replaces the answer, exactly as for any other unknown path.
+          'hide-health': router(`Path(\`${HEALTH_PATH}\`)`, 900, 'not-found-page', 'unrouted'),
           'deny-methods': router('!Method(`GET`) && !Method(`HEAD`)', 1000, 'deny-all'),
         },
         middlewares: {
@@ -566,6 +592,7 @@ export class EdgeConfig {
           },
           'not-found-page': notFound(ERROR_PATH_PAGE),
           'not-found-static': notFound(ERROR_PATH_STATIC),
+          unrouted: { replacePath: { path: UNROUTED_PATH } },
           // A documentation-range address allows nothing: 403 for every client.
           'deny-all': { ipAllowList: { sourceRange: ['192.0.2.1/32'] } },
         },
@@ -670,12 +697,24 @@ export class ComposeContract {
   static #VOLUME = /^(.+):(\/[^:]+):ro$/;
   static #PORT = /(?:^|:)(\d+)$/;
 
-  /** Returns one message per disagreement between the compose text and `server`. */
-  static problems(composeText, server) {
-    let document;
+  /** Loads js-yaml once; a missing install is reported as such, never as bad YAML. */
+  static #loadYaml() {
     try {
       ComposeContract.#yaml ??= createRequire(import.meta.url)('js-yaml');
-      document = ComposeContract.#yaml.load(composeText);
+    } catch (error) {
+      throw new Error(
+        `js-yaml is needed to verify ${SERVING_COMPOSE}; install the dependencies: ${error.message}`
+      );
+    }
+    return ComposeContract.#yaml;
+  }
+
+  /** Returns one message per disagreement between the compose text and `server`. */
+  static problems(composeText, server) {
+    const yaml = ComposeContract.#loadYaml();
+    let document;
+    try {
+      document = yaml.load(composeText);
     } catch (error) {
       return [`${SERVING_COMPOSE} is not valid YAML: ${error.reason}`];
     }
@@ -735,10 +774,10 @@ export function runServingConfig({ root, check = false }) {
       readText(root, SERVING_COMPOSE),
       generator.policy.server
     )) {
-      errors.push(`::error::serving-config: ${problem}`);
+      errors.push(Annotation.error(`serving-config: ${problem}`));
     }
   } catch (error) {
-    return { ok: false, notes, errors: [`::error::serving-config: ${error.message}`] };
+    return { ok: false, notes, errors: [Annotation.error(`serving-config: ${error.message}`)] };
   }
   for (const [kind, relativePath] of Object.entries(SERVING_OUTPUTS)) {
     const absolute = path.join(root, relativePath);
@@ -747,8 +786,10 @@ export function runServingConfig({ root, check = false }) {
       notes.push(`serving-config: ${relativePath} already up to date`);
     } else if (check) {
       errors.push(
-        `::error::serving-config: ${relativePath} is stale; ` +
-          'run `make generate-serving-config` and commit the result'
+        Annotation.error(
+          `serving-config: ${relativePath} is stale; ` +
+            'run `make generate-serving-config` and commit the result'
+        )
       );
     } else {
       try {
@@ -756,7 +797,9 @@ export function runServingConfig({ root, check = false }) {
         fs.writeFileSync(absolute, generated[kind]);
         notes.push(`serving-config: wrote ${relativePath}`);
       } catch (error) {
-        errors.push(`::error::serving-config: could not write ${relativePath}: ${error.message}`);
+        errors.push(
+          Annotation.error(`serving-config: could not write ${relativePath}: ${error.message}`)
+        );
       }
     }
   }

@@ -13,6 +13,7 @@
  * It reads its subjects from disk and imports nothing from `src/`, so it adds no files to
  * the client coverage denominator.
  */
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,7 +37,10 @@ import type {
   RetentionEntry,
   RetentionManifestDocument,
 } from '../../../../scripts/ci/served-root.mjs';
-import { UNMAPPED_ROUTES } from '../../../../scripts/ci/serving-config.mjs';
+import {
+  Annotation as ServingConfigAnnotation,
+  UNMAPPED_ROUTES,
+} from '../../../../scripts/ci/serving-config.mjs';
 
 const REPO_ROOT: string = path.resolve(__dirname, '../../../..');
 
@@ -203,6 +207,10 @@ describe('Timestamp', () => {
 });
 
 describe('Annotation', () => {
+  test('is the one shared with the serving-config generator', () => {
+    expect(Annotation).toBe(ServingConfigAnnotation);
+  });
+
   test('escapes the characters that would let a file name inject a workflow command', () => {
     expect(Annotation.error('a%b\r\nc::warning::x')).toBe('::error::a%25b%0D%0Ac::warning::x');
   });
@@ -1524,6 +1532,144 @@ describe('ServedRootBuilder', () => {
       expect(fs.existsSync(dest)).toBe(false);
       expect(fs.readdirSync(path.dirname(manifestPath))).toEqual([]);
       expect(stagingLeftovers(dest)).toEqual([]);
+    });
+
+    test('a failed manifest publication puts a pre-existing empty root back as it was', () => {
+      const base = tmp();
+      const dest = path.join(base, 'site');
+      fs.mkdirSync(dest);
+      fs.chmodSync(dest, 0o750);
+      const real = fs.renameSync;
+      let renames = 0;
+      const spy = jest.spyOn(fs, 'renameSync').mockImplementation((...args) => {
+        renames += 1;
+        if (renames === 2) {
+          throw new Error('manifest rename refused');
+        }
+        return real(...args);
+      });
+      try {
+        expect(() =>
+          build({ out: makeOut('r1'), dest, manifestPath: path.join(base, 'meta', 'm.json') })
+        ).toThrow('manifest rename refused');
+      } finally {
+        spy.mockRestore();
+      }
+      expect(fs.lstatSync(dest).isDirectory()).toBe(true);
+      expect(fs.readdirSync(dest)).toEqual([]);
+      expect(fs.lstatSync(dest).mode.toString(8).slice(-3)).toBe('750');
+      expect(stagingLeftovers(dest)).toEqual([]);
+    });
+
+    test('a failed publication of the manifest leaves an absent root absent', () => {
+      const base = tmp();
+      const dest = path.join(base, 'site');
+      const real = fs.renameSync;
+      let renames = 0;
+      const spy = jest.spyOn(fs, 'renameSync').mockImplementation((...args) => {
+        renames += 1;
+        if (renames === 2) {
+          throw new Error('manifest rename refused');
+        }
+        return real(...args);
+      });
+      try {
+        expect(() =>
+          build({ out: makeOut('r1'), dest, manifestPath: path.join(base, 'meta', 'm.json') })
+        ).toThrow('manifest rename refused');
+      } finally {
+        spy.mockRestore();
+      }
+      expect(fs.existsSync(dest)).toBe(false);
+    });
+
+    test('names its staging directory after its own pid', () => {
+      const base = tmp();
+      const dest = path.join(base, 'site');
+      const real = fs.mkdtempSync;
+      const prefixes: string[] = [];
+      const spy = jest.spyOn(fs, 'mkdtempSync').mockImplementation(((prefix: string) => {
+        prefixes.push(prefix);
+        return real(prefix);
+      }) as typeof fs.mkdtempSync);
+      try {
+        expect(build({ out: makeOut('r1'), dest }).errors).toEqual([]);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(prefixes.filter(prefix => prefix.startsWith(dest))).toEqual([
+        `${dest}.staging-${process.pid}-`,
+      ]);
+    });
+
+    describe('sweeping staging directories by owner', () => {
+      function stagingNamed(base: string, name: string): string {
+        const directory = path.join(base, name);
+        fs.mkdirSync(path.join(directory, 'deep'), { recursive: true });
+        fs.writeFileSync(path.join(directory, 'deep', 'a.js'), 'x');
+        return directory;
+      }
+
+      function deadPid(): number {
+        const child = spawnSync(process.execPath, ['-e', '']);
+        return child.pid;
+      }
+
+      test('keeps the directory of a running build and removes that of a finished one', () => {
+        const base = tmp();
+        const dest = path.join(base, 'site');
+        const running = stagingNamed(base, `site.staging-${process.pid}-live`);
+        const finished = stagingNamed(base, `site.staging-${deadPid()}-gone`);
+        expect(build({ out: makeOut('r1'), dest }).errors).toEqual([]);
+        expect(fs.existsSync(running)).toBe(true);
+        expect(fs.existsSync(finished)).toBe(false);
+      });
+
+      test('treats a process it may not signal as running', () => {
+        const base = tmp();
+        const dest = path.join(base, 'site');
+        const foreign = stagingNamed(base, 'site.staging-4242-other');
+        const spy = jest.spyOn(process, 'kill').mockImplementation(() => {
+          throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
+        });
+        try {
+          expect(build({ out: makeOut('r1'), dest }).errors).toEqual([]);
+          expect(spy).toHaveBeenCalledWith(4242, 0);
+        } finally {
+          spy.mockRestore();
+        }
+        expect(fs.existsSync(foreign)).toBe(true);
+      });
+
+      test('treats any other signalling failure as a finished build', () => {
+        const base = tmp();
+        const dest = path.join(base, 'site');
+        const gone = stagingNamed(base, 'site.staging-4242-gone');
+        const spy = jest.spyOn(process, 'kill').mockImplementation(() => {
+          throw Object.assign(new Error('no such process'), { code: 'ESRCH' });
+        });
+        try {
+          expect(build({ out: makeOut('r1'), dest }).errors).toEqual([]);
+        } finally {
+          spy.mockRestore();
+        }
+        expect(fs.existsSync(gone)).toBe(false);
+      });
+
+      test('removes a directory whose name carries no usable pid', () => {
+        const base = tmp();
+        const dest = path.join(base, 'site');
+        const names = [
+          'site.staging-0-zero',
+          'site.staging-007-padded',
+          'site.staging-abc-text',
+          `site.staging-${process.pid}`,
+          'site.staging-',
+        ];
+        const stale = names.map(name => stagingNamed(base, name));
+        expect(build({ out: makeOut('r1'), dest }).errors).toEqual([]);
+        expect(stale.map(item => fs.existsSync(item))).toEqual(names.map(() => false));
+      });
     });
 
     test('a pre-existing empty served root survives a failed build as it was', () => {

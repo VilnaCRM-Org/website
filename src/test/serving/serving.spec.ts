@@ -35,7 +35,7 @@ import { headerValue, rawRequest, type RawResponse } from './raw-http';
  * Spike Q3 selected the edge fallback: the server decodes `/%73w.js` to
  * `/sw.js`. So the direct rows of the hostile table are RECORDED, never required
  * (only "never 5xx" is asserted), and the edge rows are required, apart from the
- * two RFC 3986 equivalents of `/sw.js` that Traefik normalises before routing; see
+ * three RFC 3986 equivalents of `/sw.js` that Traefik normalises before routing; see
  * `docs/serving.md`. Every observed answer goes to
  * `test-results/serving-observed.json`.
  */
@@ -84,6 +84,8 @@ const HOSTILE_ROWS: readonly HostileRow[] = [
   { path: '/x.map' },
   { path: '/offline' },
   { path: '/index' },
+  // The server's liveness probe answers 200 on the direct port only; the edge hides it.
+  { path: '/health' },
   { path: '/%2Eenv' },
   { path: '/%2e%2e/etc/passwd' },
   { path: '/_next/../secret.json' },
@@ -119,18 +121,18 @@ const READY_WAIT_MS: number = 60_000;
 /** Headroom the readiness hook gets beyond the polling deadline. */
 const HOOK_HEADROOM_MS: number = 30_000;
 
-async function waitFor(base: string): Promise<void> {
+async function waitFor(base: string, probe: string): Promise<void> {
   const deadline: number = Date.now() + READY_WAIT_MS;
   let lastError: unknown;
 
   while (Date.now() < deadline) {
     try {
-      const health: RawResponse = await rawRequest(base, '/health');
+      const answer: RawResponse = await rawRequest(base, probe);
 
-      if (health.status === 200) {
+      if (answer.status === 200) {
         return;
       }
-      lastError = new Error(`/health answered ${health.status}`);
+      lastError = new Error(`${probe} answered ${answer.status}`);
     } catch (error) {
       lastError = error;
     }
@@ -157,7 +159,9 @@ test.describe('serving stack', () => {
   test.beforeAll(async () => {
     // The hook's own timeout (30 s by default) would cut the 60 s readiness wait short.
     test.setTimeout(READY_WAIT_MS + HOOK_HEADROOM_MS);
-    await Promise.all([waitFor(DIRECT_URL), waitFor(EDGE_URL)]);
+    // /health is the server's own probe, answered on the direct port only (the edge hides it
+    // as a 404); the edge is proven by a real page.
+    await Promise.all([waitFor(DIRECT_URL, '/health'), waitFor(EDGE_URL, '/robots.txt')]);
   });
 
   for (const layer of LAYERS) {
@@ -194,6 +198,17 @@ test.describe('serving stack', () => {
         });
       }
     }
+  });
+
+  test('direct: the cache-control of a missing hashed asset is recorded', async () => {
+    // Documented static-web-server limit (docs/serving.md Q1): the server's own 404 for a
+    // path under /_next/static/ inherits the immutable rule; only the edge errors fallback
+    // answers `no-store`. The value is recorded so a server upgrade that changes it shows.
+    const response: RawResponse = await rawRequest(DIRECT_URL, '/_next/static/missing.js');
+
+    recorder.record('direct.hashedMiss', '/_next/static/missing.js', summary(response));
+
+    expect(response.status).toBe(404);
   });
 
   test.describe('hostile paths: edge (the 404 shape is required)', () => {
@@ -233,6 +248,7 @@ test.describe('serving stack', () => {
 
         if (row.swEquivalent === true && response.status === 200) {
           expectSixHeaders(response);
+          expect(headerValue(response.headers, 'cache-control')).toBe(CLASS_2_CACHE);
           expect(response.body.length).toBe(0);
 
           return;
