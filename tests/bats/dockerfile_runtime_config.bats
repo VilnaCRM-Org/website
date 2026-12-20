@@ -136,6 +136,28 @@ HTML
 }
 
 # ---------------------------------------------------------------------------
+# Pass 18 (issue #571 item 1): RUNTIME_ENVIRONMENT=production is now the image
+# default, so the render script's production loopback guard (assertNoProductionLoopback)
+# is on for every container started from this image without any operator action. A
+# test/staging deploy must override RUNTIME_ENVIRONMENT to anything else, together with
+# its own RUNTIME_GRAPHQL_API_URL.
+# ---------------------------------------------------------------------------
+
+@test "production stage defaults RUNTIME_ENVIRONMENT to production" {
+  run grep -F 'ENV RUNTIME_ENVIRONMENT=production' "$DOCKERFILE"
+  [ "$status" -eq 0 ]
+}
+
+@test "the production stage's ENV RUNTIME_ENVIRONMENT line sits before the CMD" {
+  local env_line cmd_line
+  env_line="$(grep -n '^ENV RUNTIME_ENVIRONMENT=production' "$DOCKERFILE" | cut -d: -f1)"
+  cmd_line="$(grep -n '^CMD ' "$DOCKERFILE" | cut -d: -f1)"
+  [ -n "$env_line" ]
+  [ -n "$cmd_line" ]
+  [ "$env_line" -lt "$cmd_line" ]
+}
+
+# ---------------------------------------------------------------------------
 # Behavioral: run the real extracted CMD script with a stub `serve`
 # ---------------------------------------------------------------------------
 #
@@ -230,6 +252,64 @@ HTML
 }
 
 # ---------------------------------------------------------------------------
+# Pass 18 (issue #571 item 1): the image's own ENV RUNTIME_ENVIRONMENT=production
+# default turns on assertNoProductionLoopback for every container started from this
+# image, unless a deploy overrides it. The extracted CMD script itself carries no
+# RUNTIME_ENVIRONMENT reference (the default lives in the separate Dockerfile `ENV`
+# instruction, which the real container's shell environment already carries before
+# CMD ever runs), so these two tests set it explicitly, the same way `docker run`
+# would inherit it from the image.
+# ---------------------------------------------------------------------------
+
+@test "image default RUNTIME_ENVIRONMENT=production refuses a loopback RUNTIME_GRAPHQL_API_URL and never starts serve" {
+  build_production_stage_fixture
+  setup_stub_dir
+  create_generic_stub serve
+
+  local raw_script safe_script target_dir
+  raw_script="$(extract_cmd_script)"
+  target_dir="$BATS_TEST_TMPDIR/rendered-site"
+  safe_script="${raw_script//\/tmp\/site/$target_dir}"
+
+  run env -C "$FIXTURE_ROOT" \
+    PATH="$STUB_BIN_DIR:$PATH" \
+    COMMAND_LOG="$COMMAND_LOG" \
+    RUNTIME_ENVIRONMENT="production" \
+    RUNTIME_GRAPHQL_API_URL="http://localhost:4000/graphql" \
+    sh -c "$safe_script"
+
+  [ "$status" -ne 0 ]
+  run grep -F 'serve' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+  [ ! -f "$target_dir/index.html" ]
+}
+
+@test "RUNTIME_ENVIRONMENT=test allows a loopback RUNTIME_GRAPHQL_API_URL to render and serve" {
+  build_production_stage_fixture
+  setup_stub_dir
+  create_generic_stub serve
+
+  local raw_script safe_script target_dir
+  raw_script="$(extract_cmd_script)"
+  target_dir="$BATS_TEST_TMPDIR/rendered-site"
+  safe_script="${raw_script//\/tmp\/site/$target_dir}"
+
+  run env -C "$FIXTURE_ROOT" \
+    PATH="$STUB_BIN_DIR:$PATH" \
+    COMMAND_LOG="$COMMAND_LOG" \
+    RUNTIME_ENVIRONMENT="test" \
+    RUNTIME_GRAPHQL_API_URL="http://localhost:4000/graphql" \
+    sh -c "$safe_script"
+
+  [ "$status" -eq 0 ]
+  assert_log_contains "serve $target_dir -p 3001"
+
+  [ -f "$target_dir/index.html" ]
+  run cat "$target_dir/index.html"
+  [[ "$output" == *'"graphqlApiUrl":"http://localhost:4000/graphql"'* ]]
+}
+
+# ---------------------------------------------------------------------------
 # docker-compose.test.yml's "prod" service must set RUNTIME_GRAPHQL_API_URL itself
 # ---------------------------------------------------------------------------
 #
@@ -274,4 +354,26 @@ HTML
   [[ "$output" == *'${WEBSITE_DOMAIN}'* ]]
   [[ "$output" == *'${GRAPHQL_PORT}'* ]]
   [[ "$output" == *'${GRAPHQL_API_PATH}'* ]]
+}
+
+# Pass 18 (issue #571 item 1): the Dockerfile now defaults RUNTIME_ENVIRONMENT to
+# "production", which turns on assertNoProductionLoopback -- and the
+# RUNTIME_GRAPHQL_API_URL above is loopback. This service must override
+# RUNTIME_ENVIRONMENT to anything other than "production" or its own render step
+# would refuse to start.
+@test "docker-compose.test.yml's prod service overrides RUNTIME_ENVIRONMENT away from the image's production default" {
+  run node -e "
+    const yaml = require('$PROJECT_ROOT/node_modules/js-yaml');
+    const fs = require('fs');
+    const doc = yaml.load(fs.readFileSync('$PROJECT_ROOT/docker-compose.test.yml', 'utf8'));
+    const value = doc.services.prod.environment && doc.services.prod.environment.RUNTIME_ENVIRONMENT;
+    if (!value) {
+      console.error('prod service has no RUNTIME_ENVIRONMENT in its environment');
+      process.exit(1);
+    }
+    process.stdout.write(String(value));
+  "
+  [ "$status" -eq 0 ]
+  [ -n "$output" ]
+  [[ "$output" != 'production' ]]
 }

@@ -65,6 +65,15 @@ COPY --from=base /app/node_modules/zod ./node_modules/zod
 
 EXPOSE 3001
 
+# Defaults the render script's production loopback guard (assertNoProductionLoopback,
+# scripts/render-runtime-config.mjs) ON for every container started from this image,
+# without any operator action. A test or staging deploy that needs a loopback
+# RUNTIME_GRAPHQL_API_URL (the Apollo mock) MUST override this to any other value —
+# "test", for instance — alongside its own RUNTIME_GRAPHQL_API_URL;
+# docker-compose.test.yml's "prod" service does exactly that (see that file's comment
+# on the service).
+ENV RUNTIME_ENVIRONMENT=production
+
 # Always render the runtime-config data block from RUNTIME_* into /tmp/site (never
 # into out/, per the comment above) and serve that — there is no "serve out/
 # unrendered" fallback any more. An unset or empty RUNTIME_GRAPHQL_API_URL defaults

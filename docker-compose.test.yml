@@ -28,7 +28,16 @@ services:
       # `GRAPHQL_PORT` and `GRAPHQL_API_PATH` variables the sibling `apollo`
       # service's healthcheck below already uses, this is byte-for-byte what
       # `.env`'s own (unclobbered) `RUNTIME_GRAPHQL_API_URL` assignment resolves to.
+      # (Info, keep the value.) Byte-for-byte what the pre-PR build-time
+      # NEXT_PUBLIC_GRAPHQL_API_URL resolved to for this stack — the networking is
+      # unchanged, only the mechanism that delivers it moved from build time to
+      # container start (issue #571).
       RUNTIME_GRAPHQL_API_URL: http://${WEBSITE_DOMAIN}:${GRAPHQL_PORT}/${GRAPHQL_API_PATH}
+      # The Dockerfile now defaults RUNTIME_ENVIRONMENT to "production" (issue #571
+      # pass 18 item 1), which turns on the render script's production loopback guard
+      # — and the endpoint above is loopback. Override to anything other than
+      # "production" so this service's render step keeps accepting it.
+      RUNTIME_ENVIRONMENT: test
     healthcheck:
       test: ['CMD', 'curl', '-f', 'http://${WEBSITE_DOMAIN}:${NEXT_PUBLIC_PROD_PORT}']
     networks:

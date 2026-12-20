@@ -46,9 +46,14 @@ push to main ──▶ deploy.yml ──▶ CodePipeline (AWS) ──▶ S3 buck
   `pages/_document.tsx` always embeds it, regardless of the Docker image's own
   capability. This is also why pass 17 checked the same production value into
   `.env.production` as a `RUNTIME_GRAPHQL_API_URL` default: a future static-export
-  pipeline that runs `node scripts/render-runtime-config.mjs` directly against an export
-  (closer in shape to the retired CodePipeline than to a Docker/Compose deploy) now has a
-  working default too, rather than failing outright. A future deploy path that runs the
+  pipeline that runs `make render-runtime-config` (which loads `.env.production` through
+  this repository's own Makefile include chain) now has a working default checked in
+  rather than failing outright. A pipeline that instead runs
+  `node scripts/render-runtime-config.mjs` directly against an export (closer in shape to
+  the retired CodePipeline than to a Docker/Compose deploy) reads only `process.env` and
+  never `.env.production`, so it gets none of that default — it must export
+  `RUNTIME_GRAPHQL_API_URL` itself, or the render step still fails outright
+  (`docs/runtime-config.md`'s T19.1.5 section). A future deploy path that runs the
   `production` image itself (or the Kubernetes init-container + `emptyDir` shape,
   S19.3/S7.8) would pick up the real init step as shipped; the endpoint's availability
   would then be the user-service's posture, not this one's — the site renders fully

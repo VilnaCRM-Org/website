@@ -84,8 +84,14 @@ environment variable is actually set to a checkable value (see `docs/runtime-con
   rejected, which is the safe direction. The host alternatives are anchored by an optional
   port and then a path, query, fragment or end of string, so `localhost.example.com`
   cannot pass as loopback while `http://localhost:4000?trace=1` still can.
-- **Only `RUNTIME_GRAPHQL_API_URL` is required.** A missing value fails
-  `scripts/render-runtime-config.mjs` at container start, naming the field, instead of
+- **Only `RUNTIME_GRAPHQL_API_URL` is required — but the production image's own `CMD`
+  never fails on it being unset.** The `production` Dockerfile stage's `CMD` defaults an
+  unset or empty value to the real production endpoint, `https://api.vilnacrm.com/graphql`,
+  before invoking the renderer, warning on stderr that it did so (issue #571 item 1, pass
+  17; `docs/runtime-config.md`'s "Pass 17" section) — that `CMD` itself no longer fails
+  fast on a missing value. A missing value only fails `scripts/render-runtime-config.mjs`
+  when the renderer is invoked **directly** (or through `make render-runtime-config` with
+  no `.env.production` default resolved), naming the field, instead of
   shipping a silent production no-op (the dev GraphQL endpoint, a placeholder GA id). Every
   other field is optional: an empty value disables the feature (Sentry no-ops, Google
   Analytics is not rendered) rather than failing. `RUNTIME_SENTRY_TRACES_SAMPLE_RATE` is

@@ -231,7 +231,8 @@ tooling in this repository that actually sets `RUNTIME_SENTRY_DSN` / `RUNTIME_AN
 on a deployed container, and the Kubernetes init-container + `emptyDir` wiring a future
 orchestrated deployment would use (S19.3/S7.8) remains deferred. Both `RUNTIME_SENTRY_DSN`
 and `RUNTIME_ANALYTICS_ID` are public client-side keys; unlike the old `NEXT_PUBLIC_*`
-shape, they are never baked into the static export or committed to an `.env*` file —
+shape, they are never baked into the static export, and no **non-empty** value for either
+is committed to an `.env*` file — `.env` and `.env.example` declare both empty —
 `RUNTIME_GRAPHQL_API_URL` is the one exception, now checked into `.env.production` as its
 production default for exactly the reason above — see
 [`docs/runtime-config.md`](../runtime-config.md).
