@@ -1322,6 +1322,47 @@ STUB
   assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
 }
 
+# Issue #571 pass 19 item 1: before the fix above, a shell `export RUNTIME_*=...` had no
+# effect on `make render-runtime-config` at all -- `.env.production`'s own plain `=`
+# assignment (origin `file`) silently won over the shell's `environment`-origin value, the
+# opposite of what the CLAUDE.md-documented workaround promised. These four cases cover
+# the fixed precedence end to end, each one against the real Makefile in MAKEFILE_SANDBOX
+# (which carries a real, unmodified copy of `.env.production`).
+@test "a shell-exported RUNTIME_GRAPHQL_API_URL beats the .env.production default" {
+  reset_command_log
+  export RUNTIME_GRAPHQL_API_URL='https://staging.example/graphql'
+
+  run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
+  [ "$status" -eq 0 ]
+  assert_log_contains 'RUNTIME_GRAPHQL_API_URL=https://staging.example/graphql'
+  run grep -F 'RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "make RUNTIME_GRAPHQL_API_URL=... on the command line beats a shell export" {
+  reset_command_log
+  export RUNTIME_GRAPHQL_API_URL='https://staging.example/graphql'
+
+  run_make_target render-runtime-config \
+    RUNTIME_CONFIG_TARGET_DIR=/srv/rendered \
+    RUNTIME_GRAPHQL_API_URL=https://cli.example/graphql
+  [ "$status" -eq 0 ]
+  assert_log_contains 'RUNTIME_GRAPHQL_API_URL=https://cli.example/graphql'
+  run grep -F 'RUNTIME_GRAPHQL_API_URL=https://staging.example/graphql' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "an explicitly empty exported RUNTIME_GRAPHQL_API_URL is preserved, not re-defaulted" {
+  reset_command_log
+  export RUNTIME_GRAPHQL_API_URL=''
+
+  run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
+  [ "$status" -eq 0 ]
+  assert_log_contains 'RUNTIME_GRAPHQL_API_URL= '
+  run grep -F 'RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
 # #550 pass 7 item 7: every forwarded env assignment in lint-runtime-config and
 # render-runtime-config is quoted in the Makefile so a value containing shell-meaningful
 # characters (a comma-separated list with spaces, a URL with query characters) reaches
@@ -1343,6 +1384,27 @@ STUB
   [ "$status" -eq 0 ]
   [ "$(grep -cx 'RUNTIME_TRACE_PROPAGATION_TARGETS=https://a.example.com, https://b.example.com' "$ARGV_SEEN")" -eq 1 ]
   [ "$(grep -cx 'https://b.example.com' "$ARGV_SEEN")" -eq 0 ]
+  [ "$(grep -cx 'node' "$ARGV_SEEN")" -eq 1 ]
+}
+
+# Issue #571 pass 19 item 2: forwarding used to be `NAME="$(RUNTIME_SENTRY_DSN)"`, which
+# has MAKE substitute the value into the recipe's command line textually, so the
+# recipe's own shell then re-parses whatever that value contains -- a DSN carrying a
+# literal `"` loses it there (the shell reads the embedded quote as closing the
+# assignment's own quoting, not as a character inside the value). The fix forwards as
+# `NAME="$$NAME"` instead: Make writes a literal `$NAME` into the recipe text, and the
+# shell's own parameter expansion of that (over a value the blanket `export` already
+# placed in its environment, untouched by anyone's parsing) never reinterprets the
+# characters it substitutes.
+@test "render-runtime-config forwards a value containing double quotes byte-for-byte" {
+  reset_command_log
+  create_argv_recording_docker_stub
+
+  run_make_target render-runtime-config \
+    RUNTIME_CONFIG_TARGET_DIR=/srv/rendered \
+    RUNTIME_SENTRY_DSN='https://key@sentry.example/1?tag="blue"'
+  [ "$status" -eq 0 ]
+  [ "$(grep -cx 'RUNTIME_SENTRY_DSN=https://key@sentry.example/1?tag="blue"' "$ARGV_SEEN")" -eq 1 ]
   [ "$(grep -cx 'node' "$ARGV_SEEN")" -eq 1 ]
 }
 
@@ -1532,7 +1594,11 @@ JSON
   assert_log_contains 'node scripts/patchSwaggerServer.mjs'
   assert_log_contains 'next build --webpack'
   assert_log_contains 'next-export-optimize-images'
-  assert_log_contains_eventually 'serve -l 3001 out'
+  # The container-start init step, run on the host build instead (issue #571 pass 19
+  # item 3): rendered into a SEPARATE directory, and THAT directory -- never `out`
+  # itself -- is what gets served.
+  assert_log_contains_eventually 'scripts/render-runtime-config.mjs out .host-stack/out-rendered'
+  assert_log_contains_eventually 'serve -l 3001 .host-stack/out-rendered'
   assert_log_contains 'playwright test ./src/test/e2e'
 
   # The whole point of host mode: nothing may reach for a Docker daemon, not even

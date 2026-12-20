@@ -516,6 +516,76 @@ YAML
   assert_output_contains '[G]'
 }
 
+@test "follows a local composite action nested a directory deeper than the top level" {
+  # loadLocalActions must discover an action under .github/actions/<group>/<name>,
+  # not only .github/actions/<name> -- issue #571 pass 19 item 4. The job runs on
+  # `push`, never `pull_request`, so a composite the gate failed to resolve would
+  # show up here as "cannot prove the job assumes no AWS role" instead of as E/G.
+  mkdir -p "$FIXTURE/.github/actions/group/aws-login"
+  cat >"$FIXTURE/.github/actions/group/aws-login/action.yml" <<'YAML'
+name: nested aws login
+runs:
+  using: composite
+  steps:
+    - uses: aws-actions/configure-aws-credentials@v6
+      with:
+        role-to-assume: arn:aws:iam::1234:role/example
+YAML
+  cat >"$FIXTURE/.github/workflows/nightly-sync-nested.yml" <<'YAML'
+name: nightly sync nested
+on:
+  schedule:
+    - cron: '0 3 * * *'
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/group/aws-login
+      - run: aws s3 sync out/ s3://bucket
+YAML
+  sed -i 's/^      - Generate Changelog and Create Release$/      - Generate Changelog and Create Release\n      - nightly sync nested/' \
+    "$FIXTURE/.github/workflows/ci-health-alerts.yml"
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  refute_output_contains '[A]'
+  refute_output_contains 'no readable action.yml'
+  assert_output_contains '[E]'
+  assert_output_contains '[G]'
+  assert_output_contains 'nightly-sync-nested.yml job "sync"'
+  assert_output_contains 'group/aws-login/action.yml'
+}
+
+@test "discovers a clean nested composite action with no false positive" {
+  # The negative of the test above: recursion must not report a nested action
+  # that calls no AWS SDK at all, and the OK summary's local-action count must
+  # include it, proving it was actually walked rather than skipped.
+  mkdir -p "$FIXTURE/.github/actions/group/echo-hello"
+  cat >"$FIXTURE/.github/actions/group/echo-hello/action.yml" <<'YAML'
+name: echo hello
+runs:
+  using: composite
+  steps:
+    - run: echo hello
+      shell: bash
+YAML
+  cat >"$FIXTURE/.github/workflows/pr-nested-clean.yml" <<'YAML'
+name: pr nested clean
+on:
+  pull_request:
+jobs:
+  example:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/group/echo-hello
+YAML
+
+  run_guardrails
+  [ "$status" -eq 0 ]
+  assert_output_contains 'prod-guardrails: OK'
+  assert_output_contains '2 local composite actions followed'
+}
+
 @test "fails closed on a local action it cannot read" {
   # A `uses: ./...` with no action.yml behind it would otherwise be a job the
   # gate has silently declared role-free.

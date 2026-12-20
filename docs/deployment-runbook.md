@@ -23,12 +23,22 @@ whatever is currently serving production.
 and fails if it does not serve valid content. It grades three documents
 and always reports all three, so one red verdict never hides another:
 
-- `HEAD /` and `HEAD /favicon.svg` — expect every header in
-  `config/security-headers.json` (see
-  [the security-headers guide](security-headers.md)). The in-repo
-  `make lint-headers` gate only proves the CloudFront functions themselves are
-  correct; this is the check that can catch them being unassociated from the
-  distribution.
+- `HEAD /` and `HEAD /favicon.svg` against every header in
+  `config/security-headers.json` — the check that can catch the
+  response-headers policy, or the viewer-response function, being
+  unassociated from the distribution, since the in-repo `make lint-headers`
+  gate only proves the committed CloudFront functions themselves are
+  correct. **This is a separate manual step, not part of `make smoke-prod`.**
+  `make smoke-prod`'s own header read (`scripts/ci/smoke-response-shape.sh`)
+  only probes the synthetic 404 — whose headers come from the inline table in
+  `scripts/cloudfront_routing.js`, never from the response-headers policy a
+  real page or asset carries — and even there it only checks that each
+  policy header's NAME is present, as an advisory `::warning::`, never its
+  value; `scripts/ci/uptime-check.sh` (the `/` and `/swagger` leg) reads no
+  headers at all. Run the `curl -fsSI` commands in
+  [the security-headers guide](security-headers.md#verifying-by-hand)
+  yourself after every deploy and whenever the policy changes — passing
+  `make smoke-prod`, or reviewing its advisory warnings, is not a substitute.
 - `GET /smoke-nonexistent-…`, the **negative** path, through
   `scripts/ci/smoke-response-shape.sh --require-branded` (issue #363). Blocks on
   four assertions. Three are production incidents this site has already had: the

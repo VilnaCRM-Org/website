@@ -45,8 +45,11 @@ Two consequences follow:
 
 The same module declares no resource for `scripts/cloudfront_security_headers.js` as of
 September 2026, so the viewer-response association described in
-[`security-headers.md`](security-headers.md) is a target state until a manual
-`make smoke-prod` header probe confirms it. `docs/deployment-runbook.md` carries the
+[`security-headers.md`](security-headers.md) is a target state until the separate manual
+`HEAD`/`curl` check in that guide's ["Verifying by hand"](security-headers.md#verifying-by-hand)
+section confirms it on a real page and asset. `make smoke-prod`'s own header read never
+reaches `/` or an asset at all — it only reads the synthetic 404's inline headers, and
+only as an advisory, presence-only check. `docs/deployment-runbook.md` carries the
 operator-facing version of this.
 
 ## Fail-closed by construction (issue #383)

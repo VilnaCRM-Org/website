@@ -29,6 +29,13 @@ BIN_DIR="${BIN_DIR:-./node_modules/.bin}"
 # value instead of whatever NEXT_PUBLIC_API_BASE_URL the shell carries.
 SWAGGER_SERVER_URL="${SWAGGER_SERVER_URL:-http://mockoon:8080}"
 
+# The Makefile always forwards its own computed mock endpoint (the
+# compose-equivalent GraphQL mock, never the production default
+# `.env.production` resolves to -- see HOST_STACK_GRAPHQL_URL there); this
+# default only covers a direct invocation outside `make` (issue #571 pass 19
+# item 3).
+RUNTIME_GRAPHQL_API_URL="${RUNTIME_GRAPHQL_API_URL:-http://${WEBSITE_DOMAIN}:4000/graphql}"
+
 SITE_URL="http://${WEBSITE_DOMAIN}:${PORT}"
 
 # Gitignored scratch dir: the pid lets `stop` be idempotent, the recorded start
@@ -39,9 +46,18 @@ PID_FILE="${STATE_DIR}/serve.pid"
 CMD_FILE="${STATE_DIR}/serve.cmd"
 LOG_FILE="${STATE_DIR}/serve.log"
 
+# `next build`'s own output, left immutable: `render-runtime-config.mjs` copies it into
+# BUILT_OUTPUT_DIR below rather than rewriting it in place, the same split the production
+# container's init step keeps between its build output and its emptyDir mount.
+BUILD_OUTPUT_DIR="out"
+RENDERED_OUTPUT_DIR="${STATE_DIR}/out-rendered"
+
 # The one invocation this script ever starts, written to CMD_FILE at `start` and
-# compared against the live process at `stop`.
-SERVE_COMMAND="${BIN_DIR}/serve -l ${PORT} out"
+# compared against the live process at `stop`. Serves RENDERED_OUTPUT_DIR, never
+# BUILD_OUTPUT_DIR directly: `out/` still carries the build-time placeholder
+# `RUNTIME_CONFIG_TARGET_DIR` rewrites, and serving it unrendered would send the browser
+# suites `http://runtime-config-not-rendered.invalid/graphql` (issue #571 pass 19 item 3).
+SERVE_COMMAND="${BIN_DIR}/serve -l ${PORT} ${RENDERED_OUTPUT_DIR}"
 
 # Same budget as the Makefile's wait-for-prod-health target: 30 attempts x 2s.
 READY_ATTEMPTS=30
@@ -204,12 +220,20 @@ cmd_start() {
   "$BIN_DIR/next" build --webpack
   "$BIN_DIR/next-export-optimize-images"
 
+  # Container-start init step (T19.1.5), run on the host build instead of in the
+  # production container: copies BUILD_OUTPUT_DIR into RENDERED_OUTPUT_DIR and rewrites
+  # the runtime-config data block in every document from RUNTIME_*, leaving
+  # BUILD_OUTPUT_DIR untouched. RUNTIME_GRAPHQL_API_URL is already in this script's own
+  # environment -- the Makefile's `env` wrapper set it, or the default above did -- so
+  # render-runtime-config.mjs inherits it with no further forwarding.
+  node scripts/render-runtime-config.mjs "$BUILD_OUTPUT_DIR" "$RENDERED_OUTPUT_DIR"
+
   # Recorded before the launch, never after: a crash between the two writes must
   # leave `stop` unable to prove the pid is ours rather than free to guess.
   printf '%s\n' "$SERVE_COMMAND" >"$CMD_FILE"
 
   # nohup so the server outlives the parent Make process that started it.
-  nohup "$BIN_DIR/serve" -l "$PORT" out >"$LOG_FILE" 2>&1 &
+  nohup "$BIN_DIR/serve" -l "$PORT" "$RENDERED_OUTPUT_DIR" >"$LOG_FILE" 2>&1 &
   serve_pid=$!
   printf '%s\n' "$serve_pid" >"$PID_FILE"
 

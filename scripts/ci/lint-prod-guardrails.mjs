@@ -182,37 +182,46 @@ function loadWorkflows() {
 }
 
 // The local composite actions, keyed by the `uses:` spelling that reaches
-// them (`./.github/actions/<name>`). Assertion E follows their steps and
+// them (`./.github/actions/<name>`, at any depth under ACTIONS_DIR -- a
+// `uses: ./.github/actions/group/aws-login` is as real a composite as a
+// top-level one, and loadLocalActions must find it unprompted, not only when
+// some workflow already calls it). Assertion E follows their steps and
 // assertion F audits their run bodies, so a login or a persisted credential
-// moved into a composite stays inside the gate.
+// moved into a composite -- at any depth -- stays inside the gate.
+function loadLocalActionAt(repoRoot, relativeDir, actions) {
+  const file = ['action.yml', 'action.yaml']
+    .map(name => `${relativeDir}/${name}`)
+    .find(relative => fs.existsSync(path.join(repoRoot, relative)));
+  // A directory with no action metadata is not an action; a `uses:` that
+  // points at it stays unresolved and fails closed in assertion E. Its
+  // subdirectories are still walked below -- a nested action can sit beside
+  // ordinary helper files.
+  if (file) {
+    let doc;
+    try {
+      doc = yaml.load(fs.readFileSync(path.join(repoRoot, file), 'utf8')) ?? {};
+      const steps = Array.isArray(doc?.runs?.steps) ? doc.runs.steps : [];
+      actions.set(`./${relativeDir}`, { file, steps });
+    } catch (error) {
+      fail(
+        'E',
+        `${file} is not valid YAML, so the jobs that call it cannot be audited: ` +
+          `${error.message.split('\n')[0]}`
+      );
+    }
+  }
+  fs.readdirSync(path.join(repoRoot, relativeDir), { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .forEach(entry => loadLocalActionAt(repoRoot, `${relativeDir}/${entry.name}`, actions));
+}
+
 function loadLocalActions() {
   const dir = path.join(root, ACTIONS_DIR);
   const actions = new Map();
   if (!fs.existsSync(dir)) return actions;
   fs.readdirSync(dir, { withFileTypes: true })
     .filter(entry => entry.isDirectory())
-    .forEach(entry => {
-      const relativeDir = `${ACTIONS_DIR}/${entry.name}`;
-      const file = ['action.yml', 'action.yaml']
-        .map(name => `${relativeDir}/${name}`)
-        .find(relative => fs.existsSync(path.join(root, relative)));
-      // A directory with no action metadata is not an action; a `uses:` that
-      // points at it stays unresolved and fails closed in assertion E.
-      if (!file) return;
-      let doc;
-      try {
-        doc = yaml.load(fs.readFileSync(path.join(root, file), 'utf8')) ?? {};
-      } catch (error) {
-        fail(
-          'E',
-          `${file} is not valid YAML, so the jobs that call it cannot be audited: ` +
-            `${error.message.split('\n')[0]}`
-        );
-        return;
-      }
-      const steps = Array.isArray(doc?.runs?.steps) ? doc.runs.steps : [];
-      actions.set(`./${relativeDir}`, { file, steps });
-    });
+    .forEach(entry => loadLocalActionAt(root, `${ACTIONS_DIR}/${entry.name}`, actions));
   return actions;
 }
 

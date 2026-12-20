@@ -175,6 +175,7 @@ run_host_stack() {
     PORT=3001 \
     WEBSITE_DOMAIN=localhost \
     SWAGGER_SERVER_URL=http://mockoon:8080 \
+    RUNTIME_GRAPHQL_API_URL=http://mockoon-graphql:4000/graphql \
     "$PROJECT_ROOT/scripts/ci/host-stack.sh" "$@"
 }
 
@@ -231,11 +232,45 @@ STUB
   assert_log_contains 'node NEXT_PUBLIC_API_BASE_URL=http://mockoon:8080 scripts/patchSwaggerServer.mjs'
   assert_log_contains 'next build --webpack'
   assert_log_contains 'next-export-optimize-images'
-  assert_log_contains_eventually 'serve -l 3001 out'
+  # The container-start init step, run on the host build instead (issue #571 pass 19
+  # item 3): rendered into a SEPARATE directory, never `out` itself, and THAT directory
+  # -- not `out` -- is what gets served.
+  assert_log_contains_eventually 'scripts/render-runtime-config.mjs out .host-stack/out-rendered'
+  assert_log_contains_eventually 'serve -l 3001 .host-stack/out-rendered'
 
   # Same static site the prod container serves — and nothing else.
   run grep -F 'docker' "$COMMAND_LOG"
   [ "$status" -ne 0 ]
+
+  run_host_stack stop
+}
+
+@test "host-stack.sh start renders runtime config from the environment into a separate directory and leaves out/ untouched" {
+  create_curl_stub
+  create_generic_stub next
+  create_generic_stub next-export-optimize-images
+  create_generic_stub node
+  create_long_running_serve_stub
+
+  # `out/` stands in for a real build's export. host-stack.sh itself must never read,
+  # write or delete anything under it directly -- only the (here stubbed) real
+  # render-runtime-config.mjs copies out of it, into RENDERED_OUTPUT_DIR.
+  mkdir -p "$SCRIPT_SANDBOX/out"
+  printf 'sentinel\n' > "$SCRIPT_SANDBOX/out/sentinel.html"
+
+  run_host_stack start
+  assert_success
+
+  assert_log_contains_eventually 'scripts/render-runtime-config.mjs out .host-stack/out-rendered'
+  assert_log_contains_eventually 'serve -l 3001 .host-stack/out-rendered'
+
+  # Never `serve -l 3001 out`: a host build that skips the render step must not be
+  # servable at all, let alone silently serve the unrendered placeholder
+  # (http://runtime-config-not-rendered.invalid/graphql).
+  run grep -F 'serve -l 3001 out' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+
+  [ "$(cat "$SCRIPT_SANDBOX/out/sentinel.html")" = 'sentinel' ]
 
   run_host_stack stop
 }

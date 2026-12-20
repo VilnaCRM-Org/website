@@ -100,11 +100,16 @@ every push to `main` — the same positive markers, the full security-header
 policy on a page and an asset, and the negative path) and the
 `sandbox-creating.yml` / `sandbox-deleting.yml` pair were retired with it, along
 with the `PRODUCTION_SITE_URL`-gated and `SANDBOX_SITE_URL_TEMPLATE`-gated post-deploy
-and post-create smoke jobs they ran. The same assertions remain available as a
-manual tool — `make smoke-prod SITE_URL=…`, described in the
+and post-create smoke jobs they ran. The positive and negative shape assertions remain
+available as a manual tool — `make smoke-prod SITE_URL=…`, described in the
 [deployment runbook](../deployment-runbook.md#smoke-test) — but nothing in this
-repository's CI runs it automatically any more. The scheduled uptime check
-above is the only automated probe of production left.
+repository's CI runs it automatically any more. The full security-header policy leg does
+not: `make smoke-prod`'s own header read is advisory, presence-only, and limited to the
+synthetic 404, never a real page or asset. That leg is now the separate manual
+`HEAD`/`curl` check in
+[the security-headers guide](../security-headers.md#verifying-by-hand), which nothing in
+this repository's CI runs automatically either. The scheduled uptime check above is the
+only automated probe of production left, and it checks neither leg's headers.
 
 ## CI health and the release ledger
 
@@ -256,6 +261,11 @@ this gate (`docs/runtime-config.md`, T19.1.6).
   guarantee cron timing under load) each read as silence rather than as an alert.
 - **Thirty-minute detection window** at best, and no automated post-deploy verification at
   all now that `deploy.yml` is retired — `make smoke-prod` has to be run by hand.
+- **The full security-header policy on a real page or asset has no automated check at
+  all.** `make smoke-prod`'s header read is advisory, presence-only, and limited to the
+  synthetic 404; verifying the response-headers policy on `/` and `/favicon.svg` is the
+  separate manual `HEAD` check in
+  [the security-headers guide](../security-headers.md#verifying-by-hand).
 - **No production error telemetry** until the Sentry DSN is committed. The error
   boundary, the Apollo `ErrorLink` and the PII scrubbers are wired and tested, but they
   report nowhere without it.

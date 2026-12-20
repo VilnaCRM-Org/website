@@ -155,7 +155,15 @@ async function startServer(environment: RenderedEnvironment): Promise<ChildProce
   // `afterAll`, long after nothing is still awaiting this specific promise — without this,
   // that later, expected exit would surface as an unhandled rejection.
   exited.catch(() => undefined);
-  await Promise.race([pollUntilAnswering(environment.port, Date.now() + 15000), exited]);
+  try {
+    await Promise.race([pollUntilAnswering(environment.port, Date.now() + 15000), exited]);
+  } catch (error) {
+    // `exited` winning the race already means there is nothing left to kill; a `serve`
+    // that is merely slow to answer is still running, though, and without this the
+    // caller never receives the handle it would need to stop it (#571 pass 19 item 5).
+    server.kill();
+    throw error;
+  }
   return server;
 }
 

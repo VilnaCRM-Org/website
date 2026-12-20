@@ -123,8 +123,12 @@ first run where both probes pass, with a `Recovered` comment linking the run. Do
 close it by hand while the check is still red: the workflow only ever looks at **open**
 issues, so the next red run would file a second one and the history would split.
 
-`make smoke-prod SITE_URL=…` runs the same three checks plus the security-header policy
-by hand — there is no automated post-deploy trigger for it any more.
+`make smoke-prod SITE_URL=…` runs the same three checks by hand — there is no automated
+post-deploy trigger for it any more. Its own header read is advisory and presence-only,
+and only on the synthetic 404; it does not check the response-headers policy on a real
+page or asset. Run the separate `HEAD /` / `HEAD /favicon.svg` check in
+[the security-headers guide](../security-headers.md#verifying-by-hand) for that — passing
+`make smoke-prod` is not a substitute.
 
 ## 6. Record and follow up
 

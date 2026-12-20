@@ -99,10 +99,13 @@ from this repository's `main` branch and publishes it with `publish = true`. A c
 it reaches the CDN only when that stack is planned and applied against the production
 account — a website deploy alone does not update it. As of September 2026 that module
 declares no resource for the viewer-response function, so its association is the target
-state this table describes, not one the repository has observed; the post-deploy header
-probe is what confirms it. Both files are held under CloudFront's non-adjustable 10 KB
-function quota by `make lint-prod-guardrails`; see [`edge-routing.md`](edge-routing.md)
-for the incident behind that gate and the full deployment path.
+state this table describes, not one the repository has observed; only the manual `HEAD`
+check in ["Verifying by hand"](#verifying-by-hand) below confirms it — there is no
+automated post-deploy header probe any more, and `make smoke-prod`'s own header read never
+reaches a page or asset response (see below). Both files are held under CloudFront's
+non-adjustable 10 KB function quota by `make lint-prod-guardrails`; see
+[`edge-routing.md`](edge-routing.md) for the incident behind that gate and the full
+deployment path.
 
 A CloudFront **response headers policy** carrying the same values is the stronger
 enforcement point, because CloudFront also applies it to the 400-and-above origin
@@ -146,17 +149,30 @@ Behaviour is additionally pinned by the edge unit layer
 `make smoke-prod` (`scripts/ci/smoke-response-shape.sh` plus `scripts/ci/uptime-check.sh`)
 probes the live site: a path that does not exist, to grade the synthetic 404's response
 shape and branding, and `/` and `/swagger`, to grade their status, content type and
-expected content. Both legs read back the security-header values on those same responses,
-but that read is **advisory only** — it warns, it does not block — because the response-
-headers policy lives in the infra repository and a first landing that blocked risked
-reddening a deploy for a cause this repository may not own; it is promoted to blocking
-once a green deploy shows no warnings. What catches a missing function association is
-therefore the shape/content assertions, not the header check. Run it by hand after a
-deployment: it used to run automatically as the `post-deploy smoke test` job in
-`deploy.yml`, retired on 2026-12-11 along with the AWS accounts it deployed through, and
-there is no automated post-deploy trigger for it any more.
+expected content. Only the negative-path leg (`smoke-response-shape.sh`) reads back
+security headers, and only on that synthetic 404 — whose headers come from the inline
+`SECURITY_HEADERS` table in `scripts/cloudfront_routing.js`, never from the
+response-headers policy a real page or asset response carries (see "The synthetic 404" in
+[`edge-routing.md`](edge-routing.md)). Even there it only checks that each policy header's
+NAME is present, as an **advisory** `::warning::`, never its value — because the
+response-headers policy lives in the infra repository and a first landing that blocked
+risked reddening a deploy for a cause this repository may not own; it is promoted to
+blocking once a green deploy shows no warnings. `uptime-check.sh` (the `/` and `/swagger`
+leg) reads no headers at all. What catches a missing _routing_ function association is
+therefore the shape/content assertions, not the header check — and nothing in `make
+smoke-prod` checks the page/asset response-headers policy at all.
+
+The ["Verifying by hand"](#verifying-by-hand) section below is the only check of that
+policy. Run it by hand after every deployment and whenever the policy changes: passing
+`make smoke-prod`, or reading its warnings, is not a substitute. It used to run
+automatically as the `post-deploy smoke test` job in `deploy.yml`, retired on 2026-12-11
+along with the AWS accounts it deployed through, and there is no automated post-deploy
+trigger for it any more.
 
 ## Verifying by hand
+
+The only check of the full policy on a real page and asset response — `make smoke-prod`
+and the scheduled uptime check read no headers here at all (see above):
 
 ```bash
 policy='content-security-policy|x-frame-options|x-content-type-options'

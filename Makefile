@@ -1,3 +1,26 @@
+# Captured BEFORE the dotenv chain below, so a shell `export RUNTIME_*=...` is still
+# distinguishable from a dotenv-file assignment once the chain has run (issue #571 pass
+# 19 item 1). A command-line `make RUNTIME_*=...` already wins over every plain `=`
+# assignment a Makefile (or an included fragment) makes for that name -- that precedence
+# is GNU Make's own and needs no help here -- but a shell-exported value has no such
+# protection: `.env.production`'s own `RUNTIME_GRAPHQL_API_URL=...` is a plain
+# assignment too, and a plain assignment silently wins over an environment-origin value
+# of the same name. $(origin) and $(value) are captured here, before `include .env` ever
+# runs, and used below to restore the six RUNTIME_* variables when (and only when) the
+# caller's shell -- not a dotenv file -- is where the value came from.
+RUNTIME_GRAPHQL_API_URL_ORIGIN           := $(origin RUNTIME_GRAPHQL_API_URL)
+RUNTIME_GRAPHQL_API_URL_EXPORTED_VALUE   := $(value RUNTIME_GRAPHQL_API_URL)
+RUNTIME_SENTRY_DSN_ORIGIN                := $(origin RUNTIME_SENTRY_DSN)
+RUNTIME_SENTRY_DSN_EXPORTED_VALUE        := $(value RUNTIME_SENTRY_DSN)
+RUNTIME_SENTRY_TRACES_SAMPLE_RATE_ORIGIN         := $(origin RUNTIME_SENTRY_TRACES_SAMPLE_RATE)
+RUNTIME_SENTRY_TRACES_SAMPLE_RATE_EXPORTED_VALUE := $(value RUNTIME_SENTRY_TRACES_SAMPLE_RATE)
+RUNTIME_ANALYTICS_ID_ORIGIN              := $(origin RUNTIME_ANALYTICS_ID)
+RUNTIME_ANALYTICS_ID_EXPORTED_VALUE      := $(value RUNTIME_ANALYTICS_ID)
+RUNTIME_TRACE_PROPAGATION_TARGETS_ORIGIN         := $(origin RUNTIME_TRACE_PROPAGATION_TARGETS)
+RUNTIME_TRACE_PROPAGATION_TARGETS_EXPORTED_VALUE := $(value RUNTIME_TRACE_PROPAGATION_TARGETS)
+RUNTIME_ENVIRONMENT_ORIGIN               := $(origin RUNTIME_ENVIRONMENT)
+RUNTIME_ENVIRONMENT_EXPORTED_VALUE       := $(value RUNTIME_ENVIRONMENT)
+
 include .env
 -include .env.local
 -include .env.production
@@ -7,6 +30,32 @@ include .env
 -include .env.ci
 
 export
+
+# Restore an exported RUNTIME_* value the dotenv chain above just overwrote with a plain
+# `=` assignment. `environment%` matches both `environment` and the two-word
+# `environment override` origin GNU Make reports for `make -e` (same pattern the
+# lint-runtime-config/render-runtime-config forwarding below already uses for the same
+# reason). A `command line` origin is untouched here: Make itself already refuses to let
+# a plain-assignment dotenv line override a command-line variable, so there is nothing to
+# restore and doing so would be a no-op at best.
+ifneq (,$(filter environment%,$(RUNTIME_GRAPHQL_API_URL_ORIGIN)))
+RUNTIME_GRAPHQL_API_URL := $(RUNTIME_GRAPHQL_API_URL_EXPORTED_VALUE)
+endif
+ifneq (,$(filter environment%,$(RUNTIME_SENTRY_DSN_ORIGIN)))
+RUNTIME_SENTRY_DSN := $(RUNTIME_SENTRY_DSN_EXPORTED_VALUE)
+endif
+ifneq (,$(filter environment%,$(RUNTIME_SENTRY_TRACES_SAMPLE_RATE_ORIGIN)))
+RUNTIME_SENTRY_TRACES_SAMPLE_RATE := $(RUNTIME_SENTRY_TRACES_SAMPLE_RATE_EXPORTED_VALUE)
+endif
+ifneq (,$(filter environment%,$(RUNTIME_ANALYTICS_ID_ORIGIN)))
+RUNTIME_ANALYTICS_ID := $(RUNTIME_ANALYTICS_ID_EXPORTED_VALUE)
+endif
+ifneq (,$(filter environment%,$(RUNTIME_TRACE_PROPAGATION_TARGETS_ORIGIN)))
+RUNTIME_TRACE_PROPAGATION_TARGETS := $(RUNTIME_TRACE_PROPAGATION_TARGETS_EXPORTED_VALUE)
+endif
+ifneq (,$(filter environment%,$(RUNTIME_ENVIRONMENT_ORIGIN)))
+RUNTIME_ENVIRONMENT := $(RUNTIME_ENVIRONMENT_EXPORTED_VALUE)
+endif
 
 WEBSITE_DOMAIN              ?= localhost
 NEXT_PUBLIC_PROD_PORT       ?= 3001
@@ -405,9 +454,20 @@ HOST_SITE_URL               = http://$(WEBSITE_DOMAIN):$(NEXT_PUBLIC_PROD_PORT)
 # change moves the variable again; it does not override a "real production API"
 # value today, because there is none left to override.
 SWAGGER_SERVER_URL          = http://$(MOCKOON_HOST):$(MOCKOON_PORT)
+# Same reasoning as SWAGGER_SERVER_URL above, for the runtime-config GraphQL endpoint
+# host-stack.sh now renders instead of the build-time swagger one (issue #571 pass 19
+# item 3): `.env.production`'s own `RUNTIME_GRAPHQL_API_URL` assignment -- the production
+# default, docs/runtime-config.md -- wins Make's last-assignment-wins resolution of that
+# name by default, so the bare `$(RUNTIME_GRAPHQL_API_URL)` Make variable would hand the
+# host-served export the real API, which this sandboxed host has no network path to.
+# Spelled out from the same `WEBSITE_DOMAIN`/`GRAPHQL_PORT`/`GRAPHQL_API_PATH` variables
+# `.env`'s own (unclobbered) assignment resolves to -- byte-for-byte what
+# `docker-compose.test.yml`'s "prod" service deliberately hardcodes for the same reason.
+HOST_STACK_GRAPHQL_URL      = http://$(WEBSITE_DOMAIN):$(GRAPHQL_PORT)/$(GRAPHQL_API_PATH)
 HOST_STACK_CMD              = env PORT=$(NEXT_PUBLIC_PROD_PORT) \
                               WEBSITE_DOMAIN=$(WEBSITE_DOMAIN) \
                               SWAGGER_SERVER_URL=$(SWAGGER_SERVER_URL) \
+                              RUNTIME_GRAPHQL_API_URL=$(HOST_STACK_GRAPHQL_URL) \
                               BIN_DIR=$(BIN_DIR) \
                               $(HOST_STACK_SCRIPT)
 
@@ -814,14 +874,25 @@ OUT_DIR ?= out
 # forwarded; in host `EXEC_MODE` an inherited `export` the caller's shell set is forwarded
 # the same way and the script treats it as one more candidate among the ones it reads
 # itself, never as an authoritative override.
+#
+# Forwarded as `NAME="$$NAME"`, never `NAME="$(NAME)"` (issue #571 pass 19 item 2): the
+# latter has Make itself substitute the value into the recipe's command line, so the
+# recipe's own shell re-parses whatever that value contains -- a DSN carrying a literal
+# `"` loses it there. `NAME="$$NAME"` instead has Make write a literal `$NAME` into the
+# command line, which the recipe's shell then expands as an ordinary parameter expansion
+# of a variable the blanket `export` above already placed in ITS OWN environment with the
+# value untouched by any shell's parsing; a parameter expansion inside double quotes never
+# re-interprets the characters it substitutes. (Make's own expansion of a literal `$` in
+# an exported value is a separate, documented limit this does not touch: this trick only
+# protects what Make hands to the shell, not what Make itself read out of the makefile.)
 lint-runtime-config: ## Fail if a build-time env value or the legacy API origin leaked into out/ (S19.1)
 	$(DEV_READY) $(PM_EXEC_ENV) \
-		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_GRAPHQL_API_URL)),NEXT_PUBLIC_GRAPHQL_API_URL="$(NEXT_PUBLIC_GRAPHQL_API_URL)") \
-		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_API_URL)),NEXT_PUBLIC_API_URL="$(NEXT_PUBLIC_API_URL)") \
-		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_DEVELOPMENT_API_URL)),NEXT_PUBLIC_DEVELOPMENT_API_URL="$(NEXT_PUBLIC_DEVELOPMENT_API_URL)") \
-		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_SENTRY_DSN)),NEXT_PUBLIC_SENTRY_DSN="$(NEXT_PUBLIC_SENTRY_DSN)") \
-		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE)),NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE="$(NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE)") \
-		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_GA_MEASUREMENT_ID)),NEXT_PUBLIC_GA_MEASUREMENT_ID="$(NEXT_PUBLIC_GA_MEASUREMENT_ID)") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_GRAPHQL_API_URL)),NEXT_PUBLIC_GRAPHQL_API_URL="$$NEXT_PUBLIC_GRAPHQL_API_URL") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_API_URL)),NEXT_PUBLIC_API_URL="$$NEXT_PUBLIC_API_URL") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_DEVELOPMENT_API_URL)),NEXT_PUBLIC_DEVELOPMENT_API_URL="$$NEXT_PUBLIC_DEVELOPMENT_API_URL") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_SENTRY_DSN)),NEXT_PUBLIC_SENTRY_DSN="$$NEXT_PUBLIC_SENTRY_DSN") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE)),NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE="$$NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_GA_MEASUREMENT_ID)),NEXT_PUBLIC_GA_MEASUREMENT_ID="$$NEXT_PUBLIC_GA_MEASUREMENT_ID") \
 		node scripts/lint-runtime-config.mjs "$(OUT_DIR)"
 
 # Container-start init step (T19.1.5): copies OUT_DIR into RUNTIME_CONFIG_TARGET_DIR
@@ -829,15 +900,19 @@ lint-runtime-config: ## Fail if a build-time env value or the legacy API origin 
 # Not part of any Docker build; this is the command the production container
 # entrypoint runs, exposed here for local/dev convenience. Same $(PM_EXEC_ENV) reasoning
 # as lint-runtime-config above: in container mode the six RUNTIME_* values .env sets
-# must be forwarded explicitly, or render-runtime-config.mjs sees them all unset.
+# must be forwarded explicitly, or render-runtime-config.mjs sees them all unset. Same
+# `NAME="$$NAME"` reasoning as lint-runtime-config above, too -- these six are forwarded
+# unconditionally (never gated on `$(origin)`) because render-runtime-config.mjs must see
+# all six, including a genuinely unset one, rather than treating "not forwarded" the same
+# as "forwarded empty".
 render-runtime-config: ## Render the runtime-config data block into RUNTIME_CONFIG_TARGET_DIR from RUNTIME_* (S19.1)
 	$(DEV_READY) $(PM_EXEC_ENV) \
-		RUNTIME_GRAPHQL_API_URL="$(RUNTIME_GRAPHQL_API_URL)" \
-		RUNTIME_SENTRY_DSN="$(RUNTIME_SENTRY_DSN)" \
-		RUNTIME_SENTRY_TRACES_SAMPLE_RATE="$(RUNTIME_SENTRY_TRACES_SAMPLE_RATE)" \
-		RUNTIME_ANALYTICS_ID="$(RUNTIME_ANALYTICS_ID)" \
-		RUNTIME_TRACE_PROPAGATION_TARGETS="$(RUNTIME_TRACE_PROPAGATION_TARGETS)" \
-		RUNTIME_ENVIRONMENT="$(RUNTIME_ENVIRONMENT)" \
+		RUNTIME_GRAPHQL_API_URL="$$RUNTIME_GRAPHQL_API_URL" \
+		RUNTIME_SENTRY_DSN="$$RUNTIME_SENTRY_DSN" \
+		RUNTIME_SENTRY_TRACES_SAMPLE_RATE="$$RUNTIME_SENTRY_TRACES_SAMPLE_RATE" \
+		RUNTIME_ANALYTICS_ID="$$RUNTIME_ANALYTICS_ID" \
+		RUNTIME_TRACE_PROPAGATION_TARGETS="$$RUNTIME_TRACE_PROPAGATION_TARGETS" \
+		RUNTIME_ENVIRONMENT="$$RUNTIME_ENVIRONMENT" \
 		node scripts/render-runtime-config.mjs "$(OUT_DIR)" "$(RUNTIME_CONFIG_TARGET_DIR)"
 
 # SEQUENTIAL, as the help string says: generate-localization must lead so eslint
