@@ -33,8 +33,9 @@ id="runtime-config">` data block carrying neutral, non-production placeholder va
   init step, so what a deployed container actually serves depends on whether one runs
   against it at container start — the `production` Dockerfile image's own `CMD` now
   always does (issue #571 item 1, unconditionally since pass 17, below), while the
-  S3-and-CloudFront deploy path described in `docs/availability.md` runs no container at
-  all and so never invokes it, and the Kubernetes init-container shape (S19.3/S7.8)
+  retired S3-and-CloudFront deploy path described in `docs/availability.md` ran no
+  container at all and so never invoked it, and the Kubernetes init-container shape
+  (S19.3/S7.8)
   remains a separate, deferred wiring. It renders that block
   through `next/script` (`strategy="beforeInteractive"`, the serialized string passed as
   `children`) rather than a raw `<script>` with `dangerouslySetInnerHTML`: Next's own

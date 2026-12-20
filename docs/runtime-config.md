@@ -201,7 +201,10 @@ real environment snapshot are `env.ts` and the container-start script's own CLI 
 (`scripts/render-runtime-config.mjs`, outside the guard's `src/`/`pages/` scope). `.env`/
 `.env.example` set `RUNTIME_GRAPHQL_API_URL` to the local Apollo mock
 (`http://localhost:4000/graphql` by
-default) precisely so this dev path has a real, loopback-valid endpoint to resolve. Any
+default) precisely so this dev path has a real, loopback-valid endpoint to resolve (a
+direct `next dev` or the container-mode `make start`; a host-mode `make start
+EXEC_MODE=host` inherits `.env.production`'s production default through Make's `export`
+unless the caller exports `RUNTIME_GRAPHQL_API_URL`). Any
 other unrendered container (a non-development `NODE_ENV` with the init step never run) still
 gets the neutral `.invalid` placeholder, exactly as before — this is a dev-only carve-out,
 not a second way to ship a rendered production document.
