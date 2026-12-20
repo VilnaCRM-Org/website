@@ -1622,6 +1622,44 @@ JS
   refute_output_contains '[D2]'
 }
 
+@test "B2 fails closed when the generator refuses the key-reversed inputs" {
+  # The wrapper accepts the first (real) inputs and throws on the reversed re-parse, so the
+  # gate cannot prove key-order independence: B2 reports it and D2 stays quiet.
+  mkdir -p "$FIXTURE/scripts/ci"
+  cp "$PROJECT_ROOT/scripts/ci/lint-prod-guardrails.mjs" "$PROJECT_ROOT/scripts/ci/serving-config.mjs" \
+    "$FIXTURE/scripts/ci/"
+  ln -s "$PROJECT_ROOT/node_modules" "$FIXTURE/node_modules"
+  sed -i 's/^export class ServingConfigGenerator /class RealServingConfigGenerator /' \
+    "$FIXTURE/scripts/ci/serving-config.mjs"
+  cat >>"$FIXTURE/scripts/ci/serving-config.mjs" <<'JS'
+
+let firstRouteKey;
+export class ServingConfigGenerator {
+  constructor(inputs) {
+    this.inputs = inputs;
+    this.real = new RealServingConfigGenerator(inputs);
+  }
+
+  generate() {
+    const key = Object.keys(this.inputs.routes)[0];
+    firstRouteKey ??= key;
+    if (key !== firstRouteKey) {
+      throw new Error('refuses reordered inputs');
+    }
+    return this.real.generate();
+  }
+}
+JS
+
+  # A hand-edited output would trip D2 if it compared against the untrusted regeneration.
+  printf '\n# hand edit\n' >> "$FIXTURE/$(serving_output_files | head -n 1)"
+
+  run node "$FIXTURE/scripts/ci/lint-prod-guardrails.mjs" "$FIXTURE"
+  [ "$status" -eq 1 ]
+  assert_output_contains '[B2]'
+  refute_output_contains '[D2]'
+}
+
 @test "generate-serving-config --check fails when the compose file drifts from the policy server block" {
   run node "$PROJECT_ROOT/scripts/ci/generate-serving-config.mjs" --check --root "$FIXTURE"
   [ "$status" -eq 0 ]

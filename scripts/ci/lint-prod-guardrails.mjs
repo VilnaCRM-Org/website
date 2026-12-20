@@ -952,7 +952,9 @@ function assertServingConfigGenerated() {
   // Key order is not an input: the same data re-parsed with every object's keys reversed
   // must regenerate byte-identical output, or the generator depends on property order.
   const shuffled = generateServingConfig('B2', reverseKeyOrder(inputs));
-  if (shuffled !== null) {
+  if (shuffled === null) {
+    consistent = false;
+  } else {
     kinds.forEach(kind => {
       if (first[kind] !== shuffled[kind]) {
         consistent = false;
