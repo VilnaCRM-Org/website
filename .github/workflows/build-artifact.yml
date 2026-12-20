@@ -45,8 +45,10 @@ jobs:
       # baked into the export, so scripts/lint-runtime-config.mjs scans the real `out/`
       # this job just built for the legacy API origin, the removed continuous-deployment
       # header name/value and any of the six migrated NEXT_PUBLIC_* values leaking back
-      # in. That scan now runs INSIDE scripts/ci/validate-build-artifact.sh itself
-      # (issue #571), so it is not repeated as a separate step here -- a second,
-      # identical pass over the same `out/` would only cost time, not catch anything new.
+      # in -- reading .env.production/.env itself (this job sets none of the six as a
+      # shell variable) rather than only this step's own process environment. That scan
+      # now runs INSIDE scripts/ci/validate-build-artifact.sh itself (issue #571), so it
+      # is not repeated as a separate step here -- a second, identical pass over the
+      # same `out/` would only cost time, not catch anything new.
       - name: Validate the export
         run: bash scripts/ci/validate-build-artifact.sh out

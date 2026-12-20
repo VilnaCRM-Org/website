@@ -1,23 +1,28 @@
 #!/usr/bin/env bats
 #
-# Coverage for scripts/ci/lint-prod-guardrails.mjs (issues #383 and #375).
+# Coverage for scripts/ci/lint-prod-guardrails.mjs (issues #383, #375 and #380).
 #
-# The six invariants this gate protects only ever hold in production, where no
+# The seven invariants this gate protects only ever hold in production, where no
 # other PR check watches them: a privileged workflow whose failure nobody is told
 # about, an edge handler that quietly reverts to passing every path to the S3
 # origin, browser source maps published to the CDN, a CloudFront Function source
 # too large for the service to publish, a role-assuming job with no environment
-# protection in front of it, and a credential persisted to $GITHUB_ENV before it
-# is masked out of the log. A gate for that class of
+# protection in front of it, a credential persisted to $GITHUB_ENV before it is
+# masked out of the log, and -- since the AWS accounts the sandbox/deploy
+# workflows ran through were emptied on 2026-12-11 -- any workflow in this
+# repository assuming an AWS role at all, directly or through a local composite
+# action. A gate for that class of
 # regression is only worth having if it is red on the exact regression, so every
 # case below copies the REAL repository files into a fixture and mutates exactly
 # one invariant.
 #
-# A seventh invariant -- that the workflows starting the AWS "sandbox-creation" and
-# "sandbox-deletion" CodePipelines had a symmetric lifecycle -- was removed along
-# with `sandbox-creating.yml` and `sandbox-deleting.yml` when the AWS accounts they
-# ran in were emptied on 2026-12-11; a check that some workflow starts those
-# pipelines would now fail on every run instead of catching a regression.
+# An earlier seventh invariant -- that the workflows starting the AWS
+# "sandbox-creation" and "sandbox-deletion" CodePipelines had a symmetric
+# lifecycle -- was removed along with `sandbox-creating.yml` and
+# `sandbox-deleting.yml` when those AWS accounts were emptied; a check that some
+# workflow starts those pipelines would now fail on every run instead of catching
+# a regression. Assertion G below replaced it with the INVERSE check: that no
+# workflow reintroduces the retired files or an AWS role at all.
 
 load './test_helper.bash'
 
@@ -465,7 +470,9 @@ YAML
 @test "follows a local composite action that assumes the role" {
   # Moving the login step into a composite must not move it out of the audit.
   # The workflow is added to the alert list so assertion A stays quiet and the
-  # verdict here is D's alone.
+  # verdict here is E's and G's: G's AWS-retirement guard follows the composite
+  # the same way E does, so it fires on this path regardless of the job's
+  # environment.
   mkdir -p "$FIXTURE/.github/actions/aws-login"
   cat >"$FIXTURE/.github/actions/aws-login/action.yml" <<'YAML'
 name: aws login
@@ -495,14 +502,18 @@ YAML
   [ "$status" -eq 1 ]
   refute_output_contains '[A]'
   assert_output_contains '[E]'
+  assert_output_contains '[G]'
   assert_output_contains 'nightly-sync.yml job "sync"'
 
-  # The same job with an environment passes, so the composite walk is not what
-  # turned it red.
+  # The same job with an environment satisfies E, but G's "no AWS role at all"
+  # guard has no environment exemption, so it still fails -- proving the two
+  # assertions are independent and the composite walk is what turns G red.
   sed -i 's/^    runs-on: ubuntu-latest$/    runs-on: ubuntu-latest\n    environment: staging/' \
     "$FIXTURE/.github/workflows/nightly-sync.yml"
   run_guardrails
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
+  refute_output_contains '[E]'
+  assert_output_contains '[G]'
 }
 
 @test "fails closed on a local action it cannot read" {
@@ -530,7 +541,9 @@ YAML
 @test "a pull_request-only job needs no environment even through a composite" {
   # The exemption is the OIDC-subject trap and nothing else, so it must hold
   # for the composite spelling of the login too -- the sandbox jobs could be
-  # refactored that way without turning this gate red.
+  # refactored that way without turning assertion E red. Assertion G has no
+  # such exemption: it fails closed on any AWS role assumption at all, through
+  # a composite or not, on any trigger including pull_request alone.
   mkdir -p "$FIXTURE/.github/actions/aws-login"
   cat >"$FIXTURE/.github/actions/aws-login/action.yml" <<'YAML'
 name: aws login
@@ -554,7 +567,11 @@ jobs:
 YAML
 
   run_guardrails
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
+  refute_output_contains '[A]'
+  refute_output_contains '[E]'
+  assert_output_contains '[G]'
+  assert_output_contains 'pr-composite-login.yml'
 }
 
 # --- Assertion F: credentials are masked before they are persisted -------------
@@ -1138,6 +1155,63 @@ YAML
   assert_output_contains 'assumes an AWS role'
   refute_output_contains '[A]'
   refute_output_contains '[E]'
+}
+
+@test "assertion G follows a local composite action that assumes the role" {
+  # No workflow is added to the alert list and the calling job runs on
+  # pull_request alone -- the one trigger assertion A watches and assertion E
+  # exempts -- so a bare run would show only G firing if the composite walk
+  # works, proving G's own follow logic rather than riding on an E failure.
+  mkdir -p "$FIXTURE/.github/actions/aws-login"
+  cat >"$FIXTURE/.github/actions/aws-login/action.yml" <<'YAML'
+name: aws login
+runs:
+  using: composite
+  steps:
+    - uses: aws-actions/configure-aws-credentials@v6
+      with:
+        role-to-assume: arn:aws:iam::1234:role/example
+YAML
+  cat >"$FIXTURE/.github/workflows/pr-only-composite.yml" <<'YAML'
+name: pr only composite
+on:
+  pull_request:
+jobs:
+  example:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/aws-login
+YAML
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  refute_output_contains '[A]'
+  refute_output_contains '[E]'
+  assert_output_contains '[G]'
+  assert_output_contains 'pr-only-composite.yml'
+  assert_output_contains 'aws-login/action.yml'
+}
+
+@test "assertion G catches an AWS role baked into a composite action no workflow calls" {
+  # Scanning the composite's own steps directly (mirroring assertion F) means
+  # an unused action still turns the gate red -- a role moved into a composite
+  # that is not yet wired up to any job must not get a free pass.
+  mkdir -p "$FIXTURE/.github/actions/unused-aws-login"
+  cat >"$FIXTURE/.github/actions/unused-aws-login/action.yml" <<'YAML'
+name: unused aws login
+runs:
+  using: composite
+  steps:
+    - uses: aws-actions/configure-aws-credentials@v6
+      with:
+        role-to-assume: arn:aws:iam::1234:role/example
+YAML
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[G]'
+  assert_output_contains 'unused-aws-login/action.yml'
+  assert_output_contains 'assumes an AWS role'
 }
 
 @test "the committed repository reintroduces none of the retired workflows or AWS role assumption" {

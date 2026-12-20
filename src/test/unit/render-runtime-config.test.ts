@@ -459,6 +459,8 @@ describe('render-runtime-config script', () => {
         'an IPv4-mapped IPv6 in its canonical hex-group form',
         'http://[::ffff:7f00:1]:4000/graphql',
       ],
+      ['the IPv6 unspecified address [::]', 'https://[::]/graphql'],
+      ['the IPv6 unspecified address spelled [0::0]', 'https://[0::0]/'],
     ])(
       'rejects a loopback graphqlApiUrl spelled as %s, naming the key, in production (negative, #571 item 4)',
       (_label, graphqlApiUrl) => {

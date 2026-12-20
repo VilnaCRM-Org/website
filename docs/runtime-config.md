@@ -211,7 +211,9 @@ from):
 4. Runs `assertNoProductionLoopback`: when `RUNTIME_ENVIRONMENT=production`, a
    `graphqlApiUrl` or `tracePropagationTargets` entry that resolves to `localhost`
    (including a trailing-dot `localhost.`, `*.localhost`), any IPv4 address in
-   `127.0.0.0/8` (not only `127.0.0.1`), the unspecified address `0.0.0.0`, `[::1]`, or an
+   `127.0.0.0/8` (not only `127.0.0.1`), the unspecified address `0.0.0.0`, `[::1]`, its
+   IPv6 unspecified counterpart `[::]` (every all-zeros spelling, including
+   `[0:0:0:0:0:0:0:0]` and `[0::0]`, canonicalises to this one form), or an
    IPv4-mapped IPv6 literal embedding any of those IPv4 addresses (e.g.
    `[::ffff:127.0.0.1]`, which WHATWG's `URL` canonicalises to the hex-group form
    `[::ffff:7f00:1]`) exits non-zero, naming the offending key (e.g.
@@ -232,12 +234,16 @@ sandbox against a real `bun x next build` export, not estimated):
 - **Image variant.** This repository's `production` Dockerfile stage serves `out/` with
   `serve` alone and ships no `node_modules`, so the script cannot run unmodified inside
   that image (`docs/adr/0017-runtime-config-seam.md` already records this as an open
-  cost). The init step therefore needs either a bundled, dependency-free copy of the
-  script (it imports only `zod`, so bundling is a single dependency to inline) run from
-  the `production` image itself, or a separate node-capable init container/image that
-  shares the orchestrator-provided volumes with `production` — a plain `kubectl exec`
-  into the `production` container cannot work, since that image has no `node` binary
-  either.
+  cost). Its only third-party dependency is `zod`, so inlining that is one dependency to
+  bundle — but the script also imports the `.ts` sources directly from
+  `src/config/runtime/` (`from-env.ts`, `constants.ts`, `schema.ts`, `serialize.ts`) rather
+  than a pre-compiled `.js`/`.mjs` copy, so even loading it unbundled needs a runtime
+  capable of stripping or compiling those types (Node's built-in type-stripping, or an
+  equivalent transpile step) on top of whatever ships `node` itself. The init step
+  therefore needs either a bundled, dependency-free copy of the script run from the
+  `production` image itself, or a separate node-capable init container/image that shares
+  the orchestrator-provided volumes with `production` — a plain `kubectl exec` into the
+  `production` container cannot work, since that image has no `node` binary either.
 - **Copy time and size.** A real `bun x next build` export in this sandbox was
   **6,715,083 bytes (≈6.4 MiB) across 160 files**. `copyBuildOutput`'s `fs.cpSync`
   (recursive, same-filesystem) copied that export in **~6 ms** in this sandbox; a real
@@ -299,9 +305,12 @@ part of the S19.1 schema this story ships, so there is nothing yet for this gate
 for them. Widening `scripts/lint-runtime-config.mjs` to cover them is S19.8b's job.
 
 `make lint-runtime-config` is **not** folded into the `lint`/`CI_LINT_TARGETS` aggregates
-`CLAUDE.md` documents today. Adding a ninth gate to that documented composition is a
-deliberate, separately-reviewed change (`CLAUDE.md` is outside this story's change
-surface). The `make` target itself stays `EXEC_MODE=host`-friendly for local use (the
+`CLAUDE.md` documents today, and staying out of that documented composition is a
+deliberate choice this change does not revisit: adding a ninth gate to it would be its own,
+separately-reviewed change. This PR does touch `CLAUDE.md`, but only for the retired-AWS-
+workflows guard (assertion G of `make lint-prod-guardrails`) and that guard's lint-target
+help text — neither edit folds `lint-runtime-config` into the aggregate. The `make` target
+itself stays `EXEC_MODE=host`-friendly for local use (the
 script needs nothing beyond `node:fs`/`node:path`, the same reason `lint-pins` and
 `lint-placeholders` run host-only), but in CI the scan runs by calling
 `scripts/lint-runtime-config.mjs` directly (not through `make`) from

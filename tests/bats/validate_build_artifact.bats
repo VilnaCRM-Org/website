@@ -356,3 +356,20 @@ setup() {
   [ "$status" -eq 1 ]
   assert_output_contains 'NEXT_PUBLIC_GRAPHQL_API_URL value leaked into the bundle'
 }
+
+# The real `build-artifact.yml` job never sets a NEXT_PUBLIC_* shell variable at
+# all -- the value Next actually inlines at build time comes from `.env.production`
+# on disk, read from the script's working directory exactly as a real `next build`
+# would. A validator that only looked at `process.env` (the regression this test
+# guards) would report a false-positive clean pass here.
+@test "fails when the export leaks a value declared only in a fixture .env.production (issue #571)" {
+  make_valid_artifact "$ARTIFACT"
+  printf 'var u="https://leaked.example.com/graphql";' >"$ARTIFACT/_next/static/chunks/leak.js"
+  printf 'NEXT_PUBLIC_GRAPHQL_API_URL=https://leaked.example.com/graphql\n' \
+    >"$BATS_TEST_TMPDIR/.env.production"
+
+  run env -u NEXT_PUBLIC_GRAPHQL_API_URL -C "$BATS_TEST_TMPDIR" \
+    bash "$PROJECT_ROOT/$SCRIPT_REL" "$ARTIFACT"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'NEXT_PUBLIC_GRAPHQL_API_URL value leaked into the bundle'
+}

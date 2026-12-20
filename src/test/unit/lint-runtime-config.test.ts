@@ -16,13 +16,19 @@ interface LiteralHit {
 type LintModule = {
   FORBIDDEN_LITERALS: string[];
   LEAK_CHECK_ENV_VARS: string[];
+  PRODUCTION_ENV_FILES: string[];
   listFiles: (dir: string) => string[];
+  parseDotenv: (contents: string) => Record<string, string>;
+  loadProductionDotenv: (
+    cwd?: string,
+    env?: Readonly<Record<string, string | undefined>>
+  ) => Record<string, string | undefined>;
   scanOutDir: (
     outDir: string,
     env?: Readonly<Record<string, string | undefined>>,
     readFile?: (filePath: string) => string
   ) => LiteralHit[];
-  run: (outDir?: string) => void;
+  run: (outDir?: string, cwd?: string) => void;
 };
 
 function makeTempDir(prefix: string): string {
@@ -33,6 +39,9 @@ describe('lint-runtime-config script', () => {
   let scanOutDir: LintModule['scanOutDir'];
   let listFiles: LintModule['listFiles'];
   let run: LintModule['run'];
+  let parseDotenv: LintModule['parseDotenv'];
+  let loadProductionDotenv: LintModule['loadProductionDotenv'];
+  let PRODUCTION_ENV_FILES: LintModule['PRODUCTION_ENV_FILES'];
   let outDir: string;
 
   beforeAll(async () => {
@@ -42,6 +51,9 @@ describe('lint-runtime-config script', () => {
     scanOutDir = lintModule.scanOutDir;
     listFiles = lintModule.listFiles;
     run = lintModule.run;
+    parseDotenv = lintModule.parseDotenv;
+    loadProductionDotenv = lintModule.loadProductionDotenv;
+    PRODUCTION_ENV_FILES = lintModule.PRODUCTION_ENV_FILES;
   });
 
   beforeEach(() => {
@@ -193,6 +205,133 @@ describe('lint-runtime-config script', () => {
     });
   });
 
+  describe('parseDotenv', () => {
+    it('parses unquoted, single-quoted and double-quoted KEY=value lines (positive)', () => {
+      const contents = [
+        'NEXT_PUBLIC_API_URL=https://plain.example.com',
+        "NEXT_PUBLIC_GA_MEASUREMENT_ID='G-SINGLE1234'",
+        'NEXT_PUBLIC_SENTRY_DSN="https://double.example.com/dsn"',
+      ].join('\n');
+
+      expect(parseDotenv(contents)).toEqual({
+        NEXT_PUBLIC_API_URL: 'https://plain.example.com',
+        NEXT_PUBLIC_GA_MEASUREMENT_ID: 'G-SINGLE1234',
+        NEXT_PUBLIC_SENTRY_DSN: 'https://double.example.com/dsn',
+      });
+    });
+
+    it('ignores blank lines and whole-line comments (boundary)', () => {
+      const contents = '\n# a comment\n   \nNEXT_PUBLIC_API_URL=https://plain.example.com\n';
+
+      expect(parseDotenv(contents)).toEqual({ NEXT_PUBLIC_API_URL: 'https://plain.example.com' });
+    });
+
+    it('strips an inline comment from an unquoted value (positive)', () => {
+      expect(parseDotenv('NEXT_PUBLIC_API_URL=https://plain.example.com # prod')).toEqual({
+        NEXT_PUBLIC_API_URL: 'https://plain.example.com',
+      });
+    });
+
+    it('keeps a quoted value as literal, including a `#` inside it (negative)', () => {
+      expect(parseDotenv('NEXT_PUBLIC_API_URL="https://plain.example.com#fragment"')).toEqual({
+        NEXT_PUBLIC_API_URL: 'https://plain.example.com#fragment',
+      });
+    });
+
+    it('resolves \\n and \\r escapes only inside a double-quoted value (positive)', () => {
+      expect(parseDotenv('NEXT_PUBLIC_API_URL="line1\\nline2"')).toEqual({
+        NEXT_PUBLIC_API_URL: 'line1\nline2',
+      });
+    });
+
+    it('does not resolve escapes inside a single-quoted value (negative)', () => {
+      expect(parseDotenv("NEXT_PUBLIC_API_URL='line1\\nline2'")).toEqual({
+        NEXT_PUBLIC_API_URL: 'line1\\nline2',
+      });
+    });
+
+    it('resolves a leading `export` keyword (positive)', () => {
+      expect(parseDotenv('export NEXT_PUBLIC_API_URL=https://plain.example.com')).toEqual({
+        NEXT_PUBLIC_API_URL: 'https://plain.example.com',
+      });
+    });
+
+    it('skips a line with no `=` rather than guessing a key (boundary)', () => {
+      expect(parseDotenv('this is not an assignment')).toEqual({});
+    });
+  });
+
+  describe('loadProductionDotenv', () => {
+    let cwd: string;
+
+    beforeEach(() => {
+      cwd = makeTempDir('lint-runtime-config-cwd-');
+    });
+
+    afterEach(() => {
+      fs.rmSync(cwd, { recursive: true, force: true });
+    });
+
+    it('lists the real next build production precedence (boundary)', () => {
+      expect(PRODUCTION_ENV_FILES).toEqual([
+        '.env.production.local',
+        '.env.local',
+        '.env.production',
+        '.env',
+      ]);
+    });
+
+    it('reads a value declared only in .env.production (positive, #571 item 2)', () => {
+      fs.writeFileSync(
+        path.join(cwd, '.env.production'),
+        'NEXT_PUBLIC_GRAPHQL_API_URL=https://leaked.example.com/graphql\n'
+      );
+
+      expect(loadProductionDotenv(cwd, {}).NEXT_PUBLIC_GRAPHQL_API_URL).toBe(
+        'https://leaked.example.com/graphql'
+      );
+    });
+
+    it('falls back to .env when .env.production declares nothing (positive)', () => {
+      fs.writeFileSync(
+        path.join(cwd, '.env'),
+        'NEXT_PUBLIC_API_URL=https://fallback.example.com\n'
+      );
+
+      expect(loadProductionDotenv(cwd, {}).NEXT_PUBLIC_API_URL).toBe(
+        'https://fallback.example.com'
+      );
+    });
+
+    it('prefers .env.production over .env for the same key (positive)', () => {
+      fs.writeFileSync(
+        path.join(cwd, '.env.production'),
+        'NEXT_PUBLIC_API_URL=https://production.example.com\n'
+      );
+      fs.writeFileSync(path.join(cwd, '.env'), 'NEXT_PUBLIC_API_URL=https://base.example.com\n');
+
+      expect(loadProductionDotenv(cwd, {}).NEXT_PUBLIC_API_URL).toBe(
+        'https://production.example.com'
+      );
+    });
+
+    it('lets the real process environment override every dotenv file (negative)', () => {
+      fs.writeFileSync(
+        path.join(cwd, '.env.production'),
+        'NEXT_PUBLIC_API_URL=https://production.example.com\n'
+      );
+
+      expect(
+        loadProductionDotenv(cwd, { NEXT_PUBLIC_API_URL: 'https://env-wins.example.com' })
+          .NEXT_PUBLIC_API_URL
+      ).toBe('https://env-wins.example.com');
+    });
+
+    it('returns an empty merge when no dotenv file exists under cwd (boundary)', () => {
+      expect(loadProductionDotenv(cwd, {})).toEqual({});
+    });
+  });
+
   describe('run', () => {
     it('exits non-zero, naming the file and literal, on a hit (negative)', () => {
       const mockExit = jest.spyOn(process, 'exit').mockImplementation(() => {
@@ -239,6 +378,34 @@ describe('lint-runtime-config script', () => {
       expect(() => run(fileNotDir)).toThrow('process.exit was called');
       expect(stderr.mock.calls.some(call => String(call[0]).includes(fileNotDir))).toBe(true);
       expect(mockExit).toHaveBeenCalledWith(1);
+    });
+
+    it('exits non-zero on a value declared only in a fixture .env.production, not process.env (negative, #571 item 2)', () => {
+      const cwd = makeTempDir('lint-runtime-config-run-cwd-');
+      try {
+        const mockExit = jest.spyOn(process, 'exit').mockImplementation(() => {
+          throw new Error('process.exit was called');
+        });
+        const stderr = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+        fs.writeFileSync(
+          path.join(cwd, '.env.production'),
+          'NEXT_PUBLIC_GRAPHQL_API_URL=https://leaked.example.com/graphql\n'
+        );
+        fs.writeFileSync(
+          path.join(outDir, 'chunk.js'),
+          'var u="https://leaked.example.com/graphql";'
+        );
+
+        expect(() => run(outDir, cwd)).toThrow('process.exit was called');
+        expect(
+          stderr.mock.calls.some(call =>
+            String(call[0]).includes('NEXT_PUBLIC_GRAPHQL_API_URL value leaked into the bundle')
+          )
+        ).toBe(true);
+        expect(mockExit).toHaveBeenCalledWith(1);
+      } finally {
+        fs.rmSync(cwd, { recursive: true, force: true });
+      }
     });
   });
 });

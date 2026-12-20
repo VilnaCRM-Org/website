@@ -50,15 +50,18 @@
 //      fail closed rather than guess. A line that only reads the file
 //      (`test -w "$GITHUB_ENV"`) is not a write.
 //   G. `deploy.yml`, `sandbox-creating.yml` and `sandbox-deleting.yml` must stay
-//      retired, and no workflow may assume an AWS role at all. The three
-//      workflows (and the sandbox lifecycle assertion this gate used to hold
-//      for them, issue #380 F2) were removed when the AWS accounts they
-//      deployed/ran through were emptied on 2026-12-11; a check phrased the old
-//      way (that a workflow starts a retired CodePipeline) would now fail
-//      unconditionally, with nothing left to find. This is the INVERSE: since
-//      no workflow is meant to assume an AWS role any more, reintroducing any
-//      of the three files, `aws-actions/configure-aws-credentials`, a
-//      `role-to-assume` input, or `aws sts assume-role` anywhere is itself the
+//      retired, and no workflow may assume an AWS role at all -- directly or
+//      through a local composite action, followed the same way assertions A, E
+//      and F follow one. The three workflows (and the sandbox lifecycle
+//      assertion this gate used to hold for them, issue #380 F2) were removed
+//      when the AWS accounts they deployed/ran through were emptied on
+//      2026-12-11; a check phrased the old way (that a workflow starts a
+//      retired CodePipeline) would now fail unconditionally, with nothing left
+//      to find. This is the INVERSE: since no workflow is meant to assume an
+//      AWS role any more, reintroducing any of the three files,
+//      `aws-actions/configure-aws-credentials`, a `role-to-assume` input, or
+//      `aws sts assume-role` anywhere -- including inside a local composite
+//      action, whether or not any workflow currently calls it -- is itself the
 //      regression this assertion exists to catch, forcing a deliberate,
 //      reviewed change to this guard (and to assertions A/E) rather than a
 //      silent return of AWS access.
@@ -819,8 +822,23 @@ function assertEdgeFunctionsFitQuota() {
 // safeguard, this one catches the PRESENCE of something that is supposed to be
 // gone. `assumesAwsRoleDirectly` (assertion A/E's own detector) is reused so
 // "assumes an AWS role" means exactly the same thing here as everywhere else
-// in this gate.
-function assertRetiredAwsWorkflowsStayRetired(workflows) {
+// in this gate. A role moved into a local composite action is followed the
+// same way assertion E follows one (`resolveSteps` over each job), and the
+// composite's own steps are also scanned directly -- the way assertion F
+// scans every local action regardless of whether a workflow currently calls
+// it -- so an AWS login baked into an unused composite is still caught.
+function reportRetiredAwsRoleAssumption(location, label, step) {
+  fail(
+    'G',
+    `${location} (${label}) assumes an AWS role ` +
+      `(${usesOf(step) || 'role-to-assume/aws sts assume-role'}); no workflow in this ` +
+      'repository is meant to do that since the sandbox and deploy workflows were ' +
+      'retired on 2026-12-11. Reintroducing AWS role assumption needs a deliberate, ' +
+      'reviewed change to this guard (and to assertions A/E), not a silent return.'
+  );
+}
+
+function assertRetiredAwsWorkflowsStayRetired(workflows, localActions) {
   RETIRED_WORKFLOWS.forEach(file => {
     if (fs.existsSync(path.join(root, WORKFLOW_DIR, file))) {
       fail(
@@ -831,19 +849,23 @@ function assertRetiredAwsWorkflowsStayRetired(workflows) {
       );
     }
   });
+
   workflows.forEach(workflow => {
-    stepsOf(workflow.doc)
-      .filter(assumesAwsRoleDirectly)
-      .forEach(step => {
-        fail(
-          'G',
-          `${WORKFLOW_DIR}/${workflow.file} (name: "${workflow.name}") assumes an AWS role ` +
-            `(${usesOf(step) || 'role-to-assume/aws sts assume-role'}); no workflow in this ` +
-            'repository is meant to do that since the sandbox and deploy workflows were ' +
-            'retired on 2026-12-11. Reintroducing AWS role assumption needs a deliberate, ' +
-            'reviewed change to this guard (and to assertions A/E), not a silent return.'
+    const location = `${WORKFLOW_DIR}/${workflow.file}`;
+    jobsOf(workflow.doc).forEach(([jobId, job]) => {
+      const { resolved } = resolveSteps(stepsOfJob(job), localActions);
+      resolved
+        .filter(assumesAwsRoleDirectly)
+        .forEach(step =>
+          reportRetiredAwsRoleAssumption(location, `name: "${workflow.name}", job "${jobId}"`, step)
         );
-      });
+    });
+  });
+
+  localActions.forEach(action => {
+    action.steps
+      .filter(assumesAwsRoleDirectly)
+      .forEach(step => reportRetiredAwsRoleAssumption(action.file, 'local composite action', step));
   });
 }
 
@@ -856,7 +878,7 @@ assertNoProductionSourceMaps();
 assertEdgeFunctionsFitQuota();
 assertRoleAssumingJobsDeclareEnvironment(workflows, localActions);
 assertCredentialsMaskedBeforePersisting(workflows, localActions);
-assertRetiredAwsWorkflowsStayRetired(workflows);
+assertRetiredAwsWorkflowsStayRetired(workflows, localActions);
 
 if (failures.length > 0) {
   failures.forEach(failure => console.error(`::error::prod-guardrails: ${failure}`));

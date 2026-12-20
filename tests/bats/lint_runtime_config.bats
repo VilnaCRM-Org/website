@@ -54,3 +54,21 @@ run_lint() {
   assert_output_contains 'chunk.js'
   assert_output_contains 'aws-cf-cd-'
 }
+
+# A real `next build` reads `.env.production` (there is no process-env variable
+# behind it; CI never sets one, per #571's own regression), so the gate must
+# read the same file to catch this leak -- scanning only `process.env`, the
+# behaviour before this test was added, would report a false-positive clean
+# pass here.
+@test "exits non-zero naming a value declared only in a fixture .env.production" {
+  printf 'var u="https://leaked.example.com/graphql";' >"$OUT_DIR/chunk.js"
+  printf 'NEXT_PUBLIC_GRAPHQL_API_URL=https://leaked.example.com/graphql\n' \
+    >"$BATS_TEST_TMPDIR/.env.production"
+
+  run env -u NEXT_PUBLIC_GRAPHQL_API_URL -C "$BATS_TEST_TMPDIR" \
+    node "$PROJECT_ROOT/$SCRIPT_REL" "$OUT_DIR"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'chunk.js'
+  assert_output_contains 'NEXT_PUBLIC_GRAPHQL_API_URL value leaked into the bundle'
+  assert_output_contains 'https://leaked.example.com/graphql'
+}

@@ -43,10 +43,12 @@ function translateSchemaKeysToEnvVars(message) {
 // convention browsers honour (RFC 6761), not a single literal, hence the suffix check.
 // Covers, beyond the literal `127.0.0.1`/`[::1]`/`localhost`: a trailing-dot FQDN
 // (`localhost.`, DNS-equivalent to `localhost`), every IPv4 address in 127.0.0.0/8 (the
-// whole loopback block, not only `.1`), the unspecified address `0.0.0.0`, and an
-// IPv4-mapped IPv6 literal embedding any of those IPv4 addresses (WHATWG always
-// canonicalises e.g. `[::ffff:127.0.0.1]` to the hex-group form `[::ffff:7f00:1]`).
-const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
+// whole loopback block, not only `.1`), the unspecified address `0.0.0.0`, its IPv6
+// equivalent `[::]` (WHATWG canonicalises every all-zeros spelling, including
+// `[0:0:0:0:0:0:0:0]` and `[0::0]`, to this one form), and an IPv4-mapped IPv6 literal
+// embedding any of those IPv4 addresses (WHATWG always canonicalises e.g.
+// `[::ffff:127.0.0.1]` to the hex-group form `[::ffff:7f00:1]`).
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0', '[::]']);
 
 const IPV4_PATTERN = /^(\d{1,3})\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
 const IPV4_MAPPED_IPV6_PATTERN = /^\[::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})\]$/i;

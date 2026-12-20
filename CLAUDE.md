@@ -674,14 +674,21 @@ Production-facing invariants that no other gate watches. Extend them; never rela
   role's trust policy has to accept that exact subject or the key fails
   `sts:AssumeRoleWithWebIdentity` on every run; widening the trust policy is the
   prerequisite for lifting the exemption. `pull_request_target`, `merge_group`, `push`,
-  `schedule`, `workflow_dispatch` and `workflow_run` are never exempt. No workflow in this
-  repository currently assumes an AWS role — `deploy.yml` and the
-  sandbox-creation/sandbox-deletion pair were retired on 2026-12-11 when the AWS accounts
-  they deployed through were emptied, along with the `G` sandbox-lifecycle assertion this
-  gate used to hold (issue #380 F2), which existed only to audit those two workflows'
-  CodePipeline triggers and would fail unconditionally with nothing left to find them —
-  so this assertion is dormant rather than deleted, ready to catch a future workflow that
-  reintroduces an AWS role without an environment in front of it. **F — mask before
+  `schedule`, `workflow_dispatch` and `workflow_run` are never exempt. **G — the
+  AWS-retirement guard:** `deploy.yml` and the sandbox-creation/sandbox-deletion pair were
+  retired on 2026-12-11 when the AWS accounts they deployed through were emptied, and no
+  workflow in this repository is meant to assume an AWS role at all any more. This
+  assertion is active, not dormant — it replaced an earlier `G` sandbox-lifecycle assertion
+  the gate used to hold (issue #380 F2), which only audited those two workflows'
+  CodePipeline triggers and would have failed unconditionally, with nothing left to find,
+  once they were gone. The INVERSE check it holds instead fails the PR on the mere
+  presence of any of the three retired workflow files, or on any workflow — including one
+  that moves the login into a local composite action, followed the same way assertion E
+  follows one, and whether or not any workflow currently calls that composite — that uses
+  `aws-actions/configure-aws-credentials`, a `role-to-assume` input, or `aws sts
+  assume-role` anywhere, on any trigger, with or without an `environment:`. Reintroducing
+  AWS access needs a deliberate, reviewed change to this guard (and to assertions A/E), not
+  a silent return. **F — mask before
   write:** a `run:` step that appends a variable named like a credential (`TOKEN`,
   `SECRET`, `PASSWORD`, `PRIVATE_KEY`, `CREDENTIAL`) to `$GITHUB_ENV` or `$GITHUB_OUTPUT`
   must print `::add-mask::` for **that value** earlier in the same step — a mask of some

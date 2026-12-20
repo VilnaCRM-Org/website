@@ -99,10 +99,13 @@ fi
 # --- Runtime-config seam leak check (S19.1, issue #571) -----------------------
 # scripts/lint-runtime-config.mjs scans the same out_dir for the legacy API
 # origin, the removed continuous-deployment header name/value, and any of the
-# six migrated NEXT_PUBLIC_* values still set in this process's environment. It
-# reads process.env directly and skips any of those six that are unset, so
-# running it here unconditionally is safe for a build environment that never
-# set them.
+# six migrated NEXT_PUBLIC_* values Next would actually inline at build time.
+# That is not just this process's environment: a real `next build` reads
+# `.env.production`/`.env` (process.env always wins), and this CI job's `node`
+# invocation never gets a host `bun install`, so the script re-derives that
+# same precedence itself (`loadProductionDotenv`) from the invoking shell's
+# cwd rather than depending on `@next/env`. Running it here unconditionally is
+# safe either way: it skips any of the six that resolve to nothing.
 node "${script_dir}/../lint-runtime-config.mjs" "${out_dir}" ||
   fail "runtime-config values leaked into ${out_dir} (see scripts/lint-runtime-config.mjs output above)"
 
