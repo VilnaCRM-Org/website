@@ -51,8 +51,8 @@ WORKDIR /app
 
 # out/ is the immutable source scripts/render-runtime-config.mjs copies FROM at
 # container start (docs/runtime-config.md, T19.1.5); the render step never writes
-# into it, which is what keeps docker-compose.test.yml's "prod" service (no
-# RUNTIME_* set) and its `docker cp website-prod:/app/out` extraction unchanged.
+# into it, which is what keeps the `docker cp website-prod:/app/out` extraction
+# reading the unrendered build output.
 COPY --from=build /app/out ./out
 
 # Only what the render step needs to run: its single third-party import (zod) and

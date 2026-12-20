@@ -157,10 +157,12 @@ renders a working, correct production endpoint rather than a placeholder. **A te
 staging deploy of this image MUST set `RUNTIME_GRAPHQL_API_URL` itself** to its own
 mock/staging endpoint, or it gets production traffic by default now rather than a harmless
 placeholder; `docker-compose.test.yml`'s `prod` service does exactly that (see its own
-comment on the service for why it does not simply reference `${RUNTIME_GRAPHQL_API_URL}`),
-and so does the e2e job's `docker cp website-prod:/app/out` extraction below, which only
-ever reads `out/` — itself still never written to by the render step regardless of which
-branch runs. `.env.production` also now declares this exact same production value as a
+comment on the service for why it does not simply reference `${RUNTIME_GRAPHQL_API_URL}`).
+The e2e job's `docker cp website-prod:/app/out` extraction below only ever reads `out/` —
+itself still never written to by the render step regardless of which branch runs;
+`runtime-config.spec.ts` sets its own two `RUNTIME_GRAPHQL_API_URL` values when it runs the
+render script directly against that extracted copy (see below). `.env.production` also now
+declares this exact same production value as a
 checked-in `RUNTIME_GRAPHQL_API_URL` default (issue #571 pass 17, below) for the
 static-export side of this story. No CI workflow in this repository sets `RUNTIME_*` on a
 deployed container at all yet — `deploy.yml` and the CodePipeline it used to trigger were
@@ -616,9 +618,12 @@ Three checked-in paths now keep a working endpoint with no manual step:
   hand every one of those suites the real API. See the comment on that service.
 
 A test or staging deploy of the `production` image **must** set `RUNTIME_GRAPHQL_API_URL`
-itself to its own endpoint; the Dockerfile default exists for production only, and every
-checked-in path that is not production (local dev's `make render-runtime-config`, this
-repository's own CI stacks) sets its own value explicitly rather than relying on it.
+itself to its own endpoint; the Dockerfile default exists for production only. A local
+`make render-runtime-config` run is not one of the paths that sets its own value — per the
+T19.1.5 section above, it renders that same production default from `.env.production`
+unless the caller exports or overrides `RUNTIME_GRAPHQL_API_URL`. The paths that do set
+their own value explicitly are `scripts/ci/host-stack.sh` (`HOST_STACK_GRAPHQL_URL`,
+forwarded by the Makefile) and `docker-compose.test.yml`'s `prod` service.
 
 `tests/bats/dockerfile_runtime_config.bats` was rewritten for the new CMD shape (no
 "serve `out/` unrendered" branch, the `[ -z … ]` emptiness check, the shell default

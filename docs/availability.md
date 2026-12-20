@@ -39,10 +39,10 @@ push to main ──▶ deploy.yml ──▶ CodePipeline (AWS) ──▶ S3 buck
   `production` Dockerfile image's own `CMD` always runs the init step that rewrites that
   block (issue #571 item 1, unconditionally since pass 17, defaulting an unset or empty
   `RUNTIME_GRAPHQL_API_URL` to the real `https://api.vilnacrm.com/graphql` — the same
-  value the CodePipeline below used to bake into the export directly) — but this
-  S3-and-CloudFront deploy path, described above, publishes the static export directly
-  and runs no container at all, so nothing in it ever invokes that `CMD`: the published
-  export still carries the neutral `.invalid` placeholder, exactly as
+  value the CodePipeline above used to bake into the export directly) — but this
+  retired S3-and-CloudFront deploy path, described above, published the static export
+  directly and ran no container at all, so nothing in it ever invoked that `CMD`: the
+  published export carried the neutral `.invalid` placeholder, exactly as
   `pages/_document.tsx` always embeds it, regardless of the Docker image's own
   capability. This is also why pass 17 checked the same production value into
   `.env.production` as a `RUNTIME_GRAPHQL_API_URL` default: a future static-export

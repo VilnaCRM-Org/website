@@ -51,16 +51,17 @@ CMD_FILE="${STATE_DIR}/serve.cmd"
 LOG_FILE="${STATE_DIR}/serve.log"
 
 # `next build`'s own output, left immutable: `render-runtime-config.mjs` copies it into
-# BUILT_OUTPUT_DIR below rather than rewriting it in place, the same split the production
+# RENDERED_OUTPUT_DIR below rather than rewriting it in place, the same split the production
 # container's init step keeps between its build output and its emptyDir mount.
 BUILD_OUTPUT_DIR="out"
 RENDERED_OUTPUT_DIR="${STATE_DIR}/out-rendered"
 
 # The one invocation this script ever starts, written to CMD_FILE at `start` and
 # compared against the live process at `stop`. Serves RENDERED_OUTPUT_DIR, never
-# BUILD_OUTPUT_DIR directly: `out/` still carries the build-time placeholder
-# `RUNTIME_CONFIG_TARGET_DIR` rewrites, and serving it unrendered would send the browser
-# suites `http://runtime-config-not-rendered.invalid/graphql` (issue #571 pass 19 item 3).
+# BUILD_OUTPUT_DIR directly: `out/` still carries the build-time placeholder that
+# scripts/render-runtime-config.mjs rewrites into RENDERED_OUTPUT_DIR, and serving it
+# unrendered would send the browser suites
+# `http://runtime-config-not-rendered.invalid/graphql` (issue #571 pass 19 item 3).
 SERVE_COMMAND="${BIN_DIR}/serve -l ${PORT} ${RENDERED_OUTPUT_DIR}"
 
 # Same budget as the Makefile's wait-for-prod-health target: 30 attempts x 2s.
