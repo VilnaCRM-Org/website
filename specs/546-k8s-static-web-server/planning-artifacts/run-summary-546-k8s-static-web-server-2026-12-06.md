@@ -702,3 +702,19 @@ on review.
 | 1         | `8105e501` | FAIL (7: encoded `/sw.js` at the edge, k3d run, direct 405 `Allow`, config parse failure test, three doc or test accuracy items) | FAIL (1 important: Compose ignores Make overrides; 8 nits) | Spec amendment (T19.5.12, T19.5.13, WEB-FR-11); all code findings in the next commit |
 | 2         | `e28180b7` | FAIL (2: the WEB-FR-11 amendment overclaimed the gateway; T19.5.12 missed unencoded dot segments) | FAIL (2 important: the nested make leaks `SERVING_*` into the bats sandbox; `js-yaml` loads before the Bun install in build-artifact; 5 nits) | Amendment narrowed and T19.5.12 extended to dot segments; code findings and 6 cubic threads in the next commit |
 | 3         | `59150f69` | FAIL (3: the Cloudflare contract in `docs/serving.md` lagged T19.5.12; two test-precision nits) | FAIL (1 important: `.serving/` missing from the eslint, prettier and docker ignores; 7 nits incl. `/health` public through the edge) | All fixed in `0600778a` and `417241de` |
+| 4         | `af47b0b2` | PASS (0 new findings)  | PASS (0 important; 8 nits, 1 pre-existing) | None needed; the nits are recorded below as follow-ups |
+
+Gate result: PASS on iteration 4 of 5. Commits after `af47b0b2` change only this log and one
+commit header, so the gate was not run again.
+
+Follow-up nits from the iteration-4 code review (not blocking):
+
+- `sweepStaging` trusts pid liveness alone; add an age or lock check for reused container pids.
+- `SERVING_DIRECT_URL` and `SERVING_EDGE_URL` honour only command-line overrides; say so or fail on
+  an environment-only value. Unexport the remaining `SERVING_*` variables too.
+- The S19.5 and S19.7 contract tests should require `no-store` on a hashed miss at every edge.
+- `--predecessor-end-of-service` should be required unless `--predecessor-aborted` is given.
+- The WEB-FR-13 parse-failure test should pull the image first or raise its timeout.
+- `ComposeContract` should also check the host side of each mount.
+- `docs/serving.md` uses WEB-FR-13 for two requirements; relabel one.
+- Pre-existing: exact files such as `/404.html` return 200 (soft 404), mirroring CloudFront.
