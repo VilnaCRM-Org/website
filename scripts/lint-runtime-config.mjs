@@ -9,8 +9,9 @@ import path from 'node:path';
 // `out/` directory, before the container-start render step runs, for the
 // literal legacy origin, for the removed continuous-deployment header name
 // (`NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER` and the `aws-cf-cd-` header it
-// sent, WEB-FR-4) and for the literal value of any of those env vars Next
-// would actually inline at build time, and fails if any of them leaked in.
+// sent, WEB-FR-4) and for the literal value of every candidate any of those
+// env vars could resolve to from any source (see below), and fails if any of
+// them leaked in.
 //
 // The flags endpoint and the optional legacy GraphQL endpoint the S19.1
 // schema will grow in story S19.8b (T19.8.6) are intentionally not checked
@@ -34,17 +35,17 @@ import path from 'node:path';
 //
 // This version gives up trying to reproduce Next's precedence and expansion
 // semantics and is conservative instead: `collectLeakCheckCandidates` below
-// collects EVERY distinct value any of the six `LEAK_CHECK_ENV_VARS` names
-// could plausibly resolve to -- the real process environment, plus whatever
-// each of `.env`, `.env.local`, `.env.production` and `.env.production.local`
-// under the build's cwd declares for that name, independently, with no
-// merge and no "highest precedence wins" -- and scans the bundle for every
-// one of them. A value `next build` would never actually have used (because
-// a higher-precedence file also set the name) is therefore still caught
-// rather than silently cleared, which is strictly safer for a leak check: a
-// false positive here is an operator inlining a value that was already
-// harmless, a false negative is a secret or a stale endpoint shipped to
-// production. The CI job that runs this scan
+// collects, independently and with no precedence merge, EVERY distinct value
+// any of the six `LEAK_CHECK_ENV_VARS` names could plausibly resolve to from
+// EVERY source `next build` would ever consult for it -- the real process
+// environment, plus whatever each of `.env`, `.env.local`, `.env.production`
+// and `.env.production.local` under the build's cwd declares for that name --
+// and scans the bundle for every one of them. A value `next build` would
+// never actually have used (because a higher-precedence file also set the
+// name) is therefore still caught rather than silently cleared, which is
+// strictly safer for a leak check: a false positive here is an operator
+// inlining a value that was already harmless, a false negative is a secret
+// or a stale endpoint shipped to production. The CI job that runs this scan
 // (`.github/workflows/build-artifact.yml`'s `build-artifact` job) never runs
 // a host `bun install`, so neither `@next/env` nor `dotenv` is resolvable
 // from the plain `node` invocation that runs this script there -- only the
@@ -56,11 +57,14 @@ import path from 'node:path';
 // from `node_modules/dotenv`'s `parse`) with `node:fs`/`node:path` alone, the
 // same dependency-free constraint `lint-pins`/`lint-placeholders` are held to
 // (CLAUDE.md, "Code Quality"). It never attempts `${VAR}`/`$VAR` expansion:
-// any candidate value that still contains an unescaped `$` is refused
-// outright (`hasUnescapedDollar` below) rather than guessed at, because the
-// six `LEAK_CHECK_ENV_VARS` names are runtime variables now
+// any candidate value that contains ANY `$` at all is refused outright
+// (`hasDollar` below) rather than guessed at -- including an escaped `\$`,
+// because `@next/env`'s `dotenv-expand` turns `\$` into a literal `$` when it
+// expands a file (so a candidate written as `\$` in a dotenv file is exactly
+// the `$` Next would inline, not a value this script may wave through), and
+// because the six `LEAK_CHECK_ENV_VARS` names are runtime variables now
 // (docs/runtime-config.md) and must not be set at build time -- in a dotenv
-// file or anywhere else -- at all.
+// file or anywhere else -- at all, in any form.
 
 export const FORBIDDEN_LITERALS = [
   'api.vilnacrm.com',
@@ -173,16 +177,21 @@ export function parseDotenv(contents) {
   return parsed;
 }
 
-// True when `value` contains a `$` that is not escaped as `\$` -- i.e. a `${VAR}`,
-// `${VAR:-default}`, bare `$VAR`, or even a bare `$1b`-shaped reference that real dotenv
-// tooling (or a future version of it) might expand. This script never attempts to resolve
-// any of those forms (see the module header for why); it only needs to recognise that one
-// is present so a candidate value that could be an unresolved expansion fails the gate
-// closed instead of being compared to the bundle as if it were the literal, final value.
-const UNESCAPED_DOLLAR_PATTERN = /(?<!\\)\$/;
+// True when `value` contains ANY `$`, escaped or not -- a `${VAR}`, `${VAR:-default}`,
+// bare `$VAR`, a bare `$1b`-shaped reference that real dotenv tooling (or a future version
+// of it) might expand, AND a backslash-escaped `\$`. The escaped form is not a safe carve-
+// out: `@next/env`'s `dotenv-expand` -- the real expander a production `next build` runs --
+// turns `\$` into a literal `$` while leaving a truly unresolved `${VAR}`/`$VAR` alone, so a
+// dotenv file written with `\$` inlines a `$` at build time just the same as a file written
+// with a bare `$`. This script never attempts to resolve any `$` form (see the module
+// header for why); it only needs to recognise that one is present, in any spelling, so a
+// candidate value that could be -- or decode to -- an unresolved expansion, or that simply
+// contains a `$` Next would inline verbatim, fails the gate closed instead of being
+// compared to the bundle as if it were the literal, final value.
+const DOLLAR_PATTERN = /\$/;
 
-export function hasUnescapedDollar(value) {
-  return UNESCAPED_DOLLAR_PATTERN.test(value);
+export function hasDollar(value) {
+  return DOLLAR_PATTERN.test(value);
 }
 
 // Collects, for every `LEAK_CHECK_ENV_VARS` name, every distinct value it could resolve to:
@@ -192,7 +201,7 @@ export function hasUnescapedDollar(value) {
 // deliberately no precedence or merge: a value a real build would never have used (because
 // some other file "wins") is still collected and still scanned, which is the conservative
 // choice described in the module header. Throws, naming the variable and the source it came
-// from, the first time a candidate contains an unescaped `$` (`hasUnescapedDollar`): the six
+// from, the first time a candidate contains a `$`, escaped or not (`hasDollar`): the six
 // names are runtime variables now and must not be set at build time at all, so the fix is to
 // inline the literal value or delete the entry from that dotenv file -- never to teach this
 // script another expansion form.
@@ -205,12 +214,13 @@ export function collectLeakCheckCandidates(cwd = process.cwd(), env = process.en
 
     const addCandidate = (value, source) => {
       if (value === undefined) return;
-      if (hasUnescapedDollar(value)) {
+      if (hasDollar(value)) {
         throw new Error(
-          `refusing to treat ${name}'s value from ${source} as final: it contains an ` +
-            `unresolved "$" reference ("${value}"). ${name} is a runtime variable now ` +
-            '(docs/runtime-config.md) and must not be set at build time at all -- inline ' +
-            `the literal value or remove ${name} from ${source}.`
+          `refusing to treat ${name}'s value from ${source} as final: it contains a "$" ` +
+            `("${value}"), whether or not it is backslash-escaped -- dotenv-expand turns an ` +
+            `escaped "\\$" into a literal "$" Next would inline just the same. ${name} is a ` +
+            'runtime variable now (docs/runtime-config.md) and must not be set at build time ' +
+            `at all -- inline the literal value or remove ${name} from ${source}.`
         );
       }
       if (seen.has(value)) return;
@@ -252,6 +262,23 @@ export function scanOutDir(
     for (const value of candidates) {
       if (!value || !isLeakCheckworthy(value)) continue;
       hits.push(...findLiteralHits(files, readFile, value).map(hit => ({ ...hit, envVar: name })));
+
+      // A candidate containing a `"`, a backslash or a newline appears in a built bundle
+      // as a JS string literal's body, not as its raw characters -- `next build` emits the
+      // value through its own bundler's string serialization, which escapes exactly those
+      // characters the same way `JSON.stringify` does. Scanning only the raw value would
+      // miss that escaped form entirely; scanning the escaped form in ADDITION to the raw
+      // one (only when they differ, to avoid a redundant duplicate scan of the common case
+      // where a value has nothing to escape) catches it too.
+      const jsStringLiteral = JSON.stringify(value).slice(1, -1);
+      if (jsStringLiteral !== value) {
+        hits.push(
+          ...findLiteralHits(files, readFile, jsStringLiteral).map(hit => ({
+            ...hit,
+            envVar: name,
+          }))
+        );
+      }
     }
   }
 

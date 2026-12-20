@@ -390,12 +390,26 @@ setup() {
 }
 
 # #571 pass 13: the gate no longer emulates dotenv-expand's `${VAR}`/`$VAR`
-# resolution -- any candidate value still containing an unescaped `$` fails the
-# gate closed, naming the variable and the file, instead of being compared to the
-# bundle as if it were already the final, literal value.
+# resolution -- any candidate value containing a `$` at all fails the gate closed,
+# naming the variable and the file, instead of being compared to the bundle as if it
+# were already the final, literal value.
 @test "fails closed when a dotenv value contains an unescaped \$ reference (issue #571 pass 13)" {
   make_valid_artifact "$ARTIFACT"
   printf 'NEXT_PUBLIC_API_URL=https://${MISSING}/graphql\n' >"$BATS_TEST_TMPDIR/.env.production"
+
+  run env -u NEXT_PUBLIC_API_URL -C "$BATS_TEST_TMPDIR" \
+    bash "$PROJECT_ROOT/$SCRIPT_REL" "$ARTIFACT"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'NEXT_PUBLIC_API_URL'
+  assert_output_contains '.env.production'
+}
+
+# #571 pass 14: a backslash-escaped `\$` is not a safe carve-out -- `@next/env`'s
+# `dotenv-expand` turns it into a literal `$` Next would inline just the same as a bare
+# one, so it must fail closed too.
+@test "fails closed when a dotenv value contains an escaped \\\$ reference (issue #571 pass 14)" {
+  make_valid_artifact "$ARTIFACT"
+  printf 'NEXT_PUBLIC_API_URL=https://example.com/\\$5\n' >"$BATS_TEST_TMPDIR/.env.production"
 
   run env -u NEXT_PUBLIC_API_URL -C "$BATS_TEST_TMPDIR" \
     bash "$PROJECT_ROOT/$SCRIPT_REL" "$ARTIFACT"

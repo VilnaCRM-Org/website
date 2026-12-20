@@ -90,12 +90,26 @@ run_lint() {
 }
 
 # #571 pass 13: the gate no longer tries to emulate dotenv-expand's `${VAR}`/`$VAR`
-# resolution -- any candidate value that still contains an unescaped `$` fails the
-# gate closed instead, because the six leak-check vars must not be set at build time
-# at all, in a dotenv file or anywhere else.
+# resolution -- any candidate value that contains a `$` at all fails the gate closed
+# instead, because the six leak-check vars must not be set at build time at all, in a
+# dotenv file or anywhere else.
 @test "exits non-zero naming the variable and file when a dotenv value contains an unescaped \$ reference" {
   printf 'ok' >"$OUT_DIR/chunk.js"
   printf 'NEXT_PUBLIC_API_URL=https://${MISSING}/graphql\n' >"$BATS_TEST_TMPDIR/.env.production"
+
+  run env -u NEXT_PUBLIC_API_URL -C "$BATS_TEST_TMPDIR" \
+    node "$PROJECT_ROOT/$SCRIPT_REL" "$OUT_DIR"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'NEXT_PUBLIC_API_URL'
+  assert_output_contains '.env.production'
+}
+
+# #571 pass 14: a backslash-escaped `\$` is not a safe carve-out -- `@next/env`'s
+# `dotenv-expand` turns it into a literal `$` Next would inline just the same as a bare
+# one, so it must fail closed too, naming the variable and the file.
+@test "exits non-zero naming the variable and file when a dotenv value contains an escaped \\\$ reference" {
+  printf 'ok' >"$OUT_DIR/chunk.js"
+  printf 'NEXT_PUBLIC_API_URL=https://example.com/\\$5\n' >"$BATS_TEST_TMPDIR/.env.production"
 
   run env -u NEXT_PUBLIC_API_URL -C "$BATS_TEST_TMPDIR" \
     node "$PROJECT_ROOT/$SCRIPT_REL" "$OUT_DIR"

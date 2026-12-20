@@ -303,23 +303,31 @@ runs, for three kinds of leak:
   The gate no longer tries: it collects every candidate from every source, with no merge and
   no "highest precedence wins", and scans the bundle for each one — a value a real build
   would never have used because some other file "wins" is still caught, which is the safer
-  direction for a leak check to err in. Any candidate value that still contains an
-  unescaped `$` (a `$` not written as `\$`) fails the gate closed immediately, naming the
-  variable and the file (or `process.env`) it came from, rather than being compared to the
-  bundle as if it were already the final, literal value: the six names are runtime variables
-  now and must not be set at build time at all, so the fix is to inline the literal value or
-  delete the entry from that dotenv file, never to teach the script another expansion form.
-  Skipped entirely when one of the six resolves to no candidates anywhere the scan looks,
-  which is the normal case now that nothing sets them. It therefore detects a value actually
-  left in the bundle, not, by itself, an application-code regression that reintroduces a
-  `process.env.NEXT_PUBLIC_*` read for one of them: a build that never sets the variable
-  anywhere gives the scan nothing to search for, even if that read were reintroduced. A
-  candidate is only checked against the bundle when it is shaped like a URL/host (a scheme
-  such as `https://`, or dot-separated host labels) or is at least 8 characters: a short
-  scalar such as a sample rate (`"0.1"`) or a locale code (`"en"`/`"uk"`) is near-guaranteed
-  to appear somewhere in a production bundle by sheer coincidence, so flagging it as a leak
-  would be a false positive, not a finding — the unescaped-`$` check runs before and
-  independently of that filter, so a short `${VAR}`-shaped candidate still fails closed.
+  direction for a leak check to err in. Any candidate value that contains a `$` **at all**,
+  whether written bare or backslash-escaped as `\$`, fails the gate closed immediately,
+  naming the variable and the file (or `process.env`) it came from, rather than being
+  compared to the bundle as if it were already the final, literal value: `@next/env`'s
+  `dotenv-expand` — the real expander a production `next build` runs — turns `\$` into a
+  literal `$` while leaving a genuinely unresolved `${VAR}`/`$VAR` alone, so a dotenv file
+  written with `\$` inlines a `$` at build time exactly like one written with a bare `$`
+  (issue #571 pass 14); there is no escaped form safe to wave through. The six names are
+  runtime variables now and must not be set at build time at all, so the fix is to inline
+  the literal value or delete the entry from that dotenv file, never to teach the script
+  another expansion form. Skipped entirely when one of the six resolves to no candidates
+  anywhere the scan looks, which is the normal case now that nothing sets them. It therefore
+  detects a value actually left in the bundle, not, by itself, an application-code
+  regression that reintroduces a `process.env.NEXT_PUBLIC_*` read for one of them: a build
+  that never sets the variable anywhere gives the scan nothing to search for, even if that
+  read were reintroduced. A candidate is only checked against the bundle when it is shaped
+  like a URL/host (a scheme such as `https://`, or dot-separated host labels) or is at least
+  8 characters: a short scalar such as a sample rate (`"0.1"`) or a locale code
+  (`"en"`/`"uk"`) is near-guaranteed to appear somewhere in a production bundle by sheer
+  coincidence, so flagging it as a leak would be a false positive, not a finding — the
+  dollar-sign check runs before and independently of that filter, so a short `${VAR}`-shaped
+  candidate still fails closed. A candidate that is checked against the bundle is also
+  checked in its JS-string-literal escaped form (`JSON.stringify(value).slice(1, -1)`) when
+  that form differs from the raw value, because a value containing a `"`, a backslash or a
+  newline is written into a built bundle as that escaped form, not as its raw characters.
 
 The flags endpoint and the optional legacy GraphQL endpoint that story S19.8b
 (T19.8.6) adds to the runtime schema are **exempt from this check for now** — they are not

@@ -686,7 +686,7 @@ Production-facing invariants that no other gate watches. Extend them; never rela
   that moves the login into a local composite action, followed the same way assertion E
   follows one, and whether or not any workflow currently calls that composite — that uses
   `aws-actions/configure-aws-credentials`, a `role-to-assume` input, or `aws sts
-  assume-role` anywhere, on any trigger, with or without an `environment:`. Reintroducing
+assume-role` anywhere, on any trigger, with or without an `environment:`. Reintroducing
   AWS access needs a deliberate, reviewed change to this guard (and to assertions A/E), not
   a silent return. **F — mask before
   write:** a `run:` step that appends a variable named like a credential (`TOKEN`,

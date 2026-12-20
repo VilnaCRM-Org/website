@@ -7,32 +7,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-interface LiteralHit {
-  filePath: string;
-  literal: string;
-  envVar?: string;
-}
-
-type CandidatesByVar = Record<string, string[]>;
-
-type LintModule = {
-  FORBIDDEN_LITERALS: string[];
-  LEAK_CHECK_ENV_VARS: string[];
-  PRODUCTION_ENV_FILES: string[];
-  listFiles: (dir: string) => string[];
-  parseDotenv: (contents: string) => Record<string, string>;
-  hasUnescapedDollar: (value: string) => boolean;
-  collectLeakCheckCandidates: (
-    cwd?: string,
-    env?: Readonly<Record<string, string | undefined>>
-  ) => CandidatesByVar;
-  scanOutDir: (
-    outDir: string,
-    candidatesByVar?: CandidatesByVar,
-    readFile?: (filePath: string) => string
-  ) => LiteralHit[];
-  run: (outDir?: string, cwd?: string) => void;
-};
+// Sourced from the real module's types (scripts/lint-runtime-config.d.mts) rather than a
+// hand-maintained interface, so a dropped or renamed export turns this suite's own `tsc`
+// red instead of silently drifting out of sync with the script it covers.
+type LintModule = typeof import('../../../scripts/lint-runtime-config.mjs');
 
 function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -51,20 +29,19 @@ describe('lint-runtime-config script', () => {
   let listFiles: LintModule['listFiles'];
   let run: LintModule['run'];
   let parseDotenv: LintModule['parseDotenv'];
-  let hasUnescapedDollar: LintModule['hasUnescapedDollar'];
+  let hasDollar: LintModule['hasDollar'];
   let collectLeakCheckCandidates: LintModule['collectLeakCheckCandidates'];
   let PRODUCTION_ENV_FILES: LintModule['PRODUCTION_ENV_FILES'];
   let outDir: string;
 
   beforeAll(async () => {
-    const lintModule: LintModule =
-      (await import('../../../scripts/lint-runtime-config.mjs')) as unknown as LintModule;
+    const lintModule: LintModule = await import('../../../scripts/lint-runtime-config.mjs');
 
     scanOutDir = lintModule.scanOutDir;
     listFiles = lintModule.listFiles;
     run = lintModule.run;
     parseDotenv = lintModule.parseDotenv;
-    hasUnescapedDollar = lintModule.hasUnescapedDollar;
+    hasDollar = lintModule.hasDollar;
     collectLeakCheckCandidates = lintModule.collectLeakCheckCandidates;
     PRODUCTION_ENV_FILES = lintModule.PRODUCTION_ENV_FILES;
   });
@@ -152,8 +129,7 @@ describe('lint-runtime-config script', () => {
     ];
 
     it('the fixtures above cover every LEAK_CHECK_ENV_VARS entry exactly once (boundary)', async () => {
-      const lintModule: LintModule =
-        (await import('../../../scripts/lint-runtime-config.mjs')) as unknown as LintModule;
+      const lintModule: LintModule = await import('../../../scripts/lint-runtime-config.mjs');
 
       expect(LEAK_CHECK_FIXTURES.map(fixture => fixture.envVar).sort()).toEqual(
         [...lintModule.LEAK_CHECK_ENV_VARS].sort()
@@ -243,6 +219,67 @@ describe('lint-runtime-config script', () => {
         {
           filePath: path.join(outDir, 'b.js'),
           literal: 'https://from-file.example.com/graphql',
+          envVar: 'NEXT_PUBLIC_GRAPHQL_API_URL',
+        },
+      ]);
+    });
+
+    // #571 item 2: a candidate containing a `"`, a backslash or a newline is written into a
+    // built bundle as a JS string literal's escaped body, not as its raw characters -- a
+    // scan that only ever looked for the raw value would miss it.
+    it('catches a leaked value only present in its JS-string-literal escaped form (positive, #571 item 2)', () => {
+      const value = 'https://leaked.example.com/graphql?a="b"';
+      const jsStringLiteral = JSON.stringify(value).slice(1, -1);
+      expect(jsStringLiteral).not.toEqual(value);
+      fs.writeFileSync(path.join(outDir, 'chunk.js'), `var u="${jsStringLiteral}";`);
+
+      const hits = scanOutDir(outDir, { NEXT_PUBLIC_GRAPHQL_API_URL: [value] });
+
+      expect(hits).toEqual([
+        {
+          filePath: path.join(outDir, 'chunk.js'),
+          literal: jsStringLiteral,
+          envVar: 'NEXT_PUBLIC_GRAPHQL_API_URL',
+        },
+      ]);
+    });
+
+    it('catches both the raw and the JS-string-literal escaped form when they appear in different files (positive, #571 item 2)', () => {
+      const value = 'https://leaked.example.com/graphql\\n?a="b"';
+      const jsStringLiteral = JSON.stringify(value).slice(1, -1);
+      fs.writeFileSync(path.join(outDir, 'raw.js'), `rawLiteral: ${value}`);
+      fs.writeFileSync(path.join(outDir, 'escaped.js'), `var u="${jsStringLiteral}";`);
+
+      const hits = scanOutDir(outDir, { NEXT_PUBLIC_GRAPHQL_API_URL: [value] });
+
+      expect(hits.sort((a, b) => a.filePath.localeCompare(b.filePath))).toEqual([
+        {
+          filePath: path.join(outDir, 'escaped.js'),
+          literal: jsStringLiteral,
+          envVar: 'NEXT_PUBLIC_GRAPHQL_API_URL',
+        },
+        {
+          filePath: path.join(outDir, 'raw.js'),
+          literal: value,
+          envVar: 'NEXT_PUBLIC_GRAPHQL_API_URL',
+        },
+      ]);
+    });
+
+    it('does not scan the JS-string-literal form a second time when a candidate has nothing to escape (boundary, #571 item 2)', () => {
+      fs.writeFileSync(
+        path.join(outDir, 'chunk.js'),
+        'var u="https://leaked.example.com/graphql";'
+      );
+
+      const hits = scanOutDir(outDir, {
+        NEXT_PUBLIC_GRAPHQL_API_URL: ['https://leaked.example.com/graphql'],
+      });
+
+      expect(hits).toEqual([
+        {
+          filePath: path.join(outDir, 'chunk.js'),
+          literal: 'https://leaked.example.com/graphql',
           envVar: 'NEXT_PUBLIC_GRAPHQL_API_URL',
         },
       ]);
@@ -352,22 +389,29 @@ describe('lint-runtime-config script', () => {
     });
   });
 
-  describe('hasUnescapedDollar', () => {
+  describe('hasDollar', () => {
     it.each([
       ['a brace-delimited reference', braceRef('H')],
       ['a brace-delimited reference with a default value', braceRef('H:-default')],
       ['a bare $VAR reference', '$H'],
       ['a $1b-shaped reference the expansion regex this gate no longer has could not match', '$1b'],
     ])('fails closed on %s (negative, #571 pass 13)', (_label, value) => {
-      expect(hasUnescapedDollar(value)).toBe(true);
+      expect(hasDollar(value)).toBe(true);
     });
 
-    it('does not fail closed on an escaped \\$ (positive, #571 pass 13)', () => {
-      expect(hasUnescapedDollar('price: \\$5')).toBe(false);
+    // #571 pass 14: `@next/env`'s `dotenv-expand` turns an escaped `\$` into a literal `$`
+    // at build time, exactly like an unescaped one -- an escaped form is not a safe
+    // carve-out and must fail closed too, never be waved through.
+    it('fails closed on an escaped \\$ too (negative, #571 pass 14)', () => {
+      expect(hasDollar('price: \\$5')).toBe(true);
+    });
+
+    it('fails closed on a doubly-escaped \\\\$X too (negative, #571 pass 14)', () => {
+      expect(hasDollar('price: \\\\$X')).toBe(true);
     });
 
     it('does not fail closed on a value with no dollar sign at all (boundary)', () => {
-      expect(hasUnescapedDollar('https://plain.example.com')).toBe(false);
+      expect(hasDollar('https://plain.example.com')).toBe(false);
     });
   });
 
@@ -504,13 +548,17 @@ describe('lint-runtime-config script', () => {
       }
     );
 
-    it('does not fail closed on an escaped \\$ in a dotenv file (positive, #571 pass 13)', () => {
+    // #571 pass 14: `@next/env`'s `dotenv-expand` turns `\$` into a literal `$` Next would
+    // inline just the same as an unescaped one -- an escaped `\$` in a dotenv file is not a
+    // safe carve-out and must fail closed too, naming the variable and the file.
+    it('fails closed, naming the variable and the file, on an escaped \\$ in a dotenv file (negative, #571 pass 14)', () => {
       fs.writeFileSync(
         path.join(cwd, '.env.production'),
         'NEXT_PUBLIC_API_URL=https://example.com/\\$5\n'
       );
 
-      expect(() => collectLeakCheckCandidates(cwd, {})).not.toThrow();
+      expect(() => collectLeakCheckCandidates(cwd, {})).toThrow(/NEXT_PUBLIC_API_URL/);
+      expect(() => collectLeakCheckCandidates(cwd, {})).toThrow(/\.env\.production/);
     });
   });
 

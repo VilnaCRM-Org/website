@@ -814,14 +814,55 @@ OUT_DIR ?= out
 # forwarded; in host `EXEC_MODE` an inherited `export` the caller's shell set is forwarded
 # the same way and the script treats it as one more candidate among the ones it reads
 # itself, never as an authoritative override.
+#
+# Forwarded as `NAME="$$NAME"`, never `NAME="$(NAME)"`: the latter has Make paste the
+# value's raw text straight into the recipe line, so a `$` or `"` inside the value is seen
+# by the shell as shell syntax (an unset parameter expansion, or a premature end-of-string)
+# rather than as a character of the value -- it both re-expands and mangles it (issue #571
+# pass 14). `NAME="$$NAME"` instead has Make emit the literal shell text `NAME="$NAME"`;
+# the shell then performs exactly one expansion, substituting the variable's current value
+# verbatim with no further reinterpretation, because GNU Make exports a variable whose
+# origin is `environment`/`environment override`/`command line` to the recipe's shell
+# environment, and this Makefile's bare `export` directive (line 9) exports every other
+# variable too. The result is one unchanged shell word, however many `"`, spaces or commas
+# the value contains, in both container and host `EXEC_MODE`.
+#
+# A lone `$` needs a second fix on top of that, because GNU Make re-expands a variable's
+# OWN stored text -- as Make syntax, not shell syntax -- at the moment it flattens that
+# variable into a recipe's exported environment, regardless of whether the recipe text
+# ever writes `$(NAME)`: a value such as `https://a.example.com/$x` has its `$x` read as a
+# one-character Make variable reference (the name `x`) and silently dropped, because Make
+# flavours every `environment`/`command line`/`file`-origin variable as recursively
+# (deferred-)expanded, and that flattening step is one such expansion. `$(value NAME)`
+# below reads each variable's CURRENT text without expanding it, and `override NAME :=
+# $(value NAME)` re-stores that same text as a `:=` (simple) variable, which Make never
+# macro-expands again for any purpose -- so the `$` in `$x` survives the flattening as a
+# plain character. The `_FORWARDABLE` captures of `$(origin NAME)` must run BEFORE each
+# `override`, because `override` itself permanently reclassifies the variable's origin to
+# `override`, which would otherwise never again match the `environment`/`command line`
+# filter below.
+NEXT_PUBLIC_GRAPHQL_API_URL_FORWARDABLE     := $(filter environment% command line,$(origin NEXT_PUBLIC_GRAPHQL_API_URL))
+NEXT_PUBLIC_API_URL_FORWARDABLE             := $(filter environment% command line,$(origin NEXT_PUBLIC_API_URL))
+NEXT_PUBLIC_DEVELOPMENT_API_URL_FORWARDABLE := $(filter environment% command line,$(origin NEXT_PUBLIC_DEVELOPMENT_API_URL))
+NEXT_PUBLIC_SENTRY_DSN_FORWARDABLE          := $(filter environment% command line,$(origin NEXT_PUBLIC_SENTRY_DSN))
+NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE_FORWARDABLE := $(filter environment% command line,$(origin NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE))
+NEXT_PUBLIC_GA_MEASUREMENT_ID_FORWARDABLE   := $(filter environment% command line,$(origin NEXT_PUBLIC_GA_MEASUREMENT_ID))
+
+override NEXT_PUBLIC_GRAPHQL_API_URL           := $(value NEXT_PUBLIC_GRAPHQL_API_URL)
+override NEXT_PUBLIC_API_URL                   := $(value NEXT_PUBLIC_API_URL)
+override NEXT_PUBLIC_DEVELOPMENT_API_URL       := $(value NEXT_PUBLIC_DEVELOPMENT_API_URL)
+override NEXT_PUBLIC_SENTRY_DSN                := $(value NEXT_PUBLIC_SENTRY_DSN)
+override NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE := $(value NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE)
+override NEXT_PUBLIC_GA_MEASUREMENT_ID         := $(value NEXT_PUBLIC_GA_MEASUREMENT_ID)
+
 lint-runtime-config: ## Fail if a build-time env value or the legacy API origin leaked into out/ (S19.1)
 	$(DEV_READY) $(PM_EXEC_ENV) \
-		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_GRAPHQL_API_URL)),NEXT_PUBLIC_GRAPHQL_API_URL="$(NEXT_PUBLIC_GRAPHQL_API_URL)") \
-		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_API_URL)),NEXT_PUBLIC_API_URL="$(NEXT_PUBLIC_API_URL)") \
-		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_DEVELOPMENT_API_URL)),NEXT_PUBLIC_DEVELOPMENT_API_URL="$(NEXT_PUBLIC_DEVELOPMENT_API_URL)") \
-		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_SENTRY_DSN)),NEXT_PUBLIC_SENTRY_DSN="$(NEXT_PUBLIC_SENTRY_DSN)") \
-		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE)),NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE="$(NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE)") \
-		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_GA_MEASUREMENT_ID)),NEXT_PUBLIC_GA_MEASUREMENT_ID="$(NEXT_PUBLIC_GA_MEASUREMENT_ID)") \
+		$(if $(NEXT_PUBLIC_GRAPHQL_API_URL_FORWARDABLE),NEXT_PUBLIC_GRAPHQL_API_URL="$$NEXT_PUBLIC_GRAPHQL_API_URL") \
+		$(if $(NEXT_PUBLIC_API_URL_FORWARDABLE),NEXT_PUBLIC_API_URL="$$NEXT_PUBLIC_API_URL") \
+		$(if $(NEXT_PUBLIC_DEVELOPMENT_API_URL_FORWARDABLE),NEXT_PUBLIC_DEVELOPMENT_API_URL="$$NEXT_PUBLIC_DEVELOPMENT_API_URL") \
+		$(if $(NEXT_PUBLIC_SENTRY_DSN_FORWARDABLE),NEXT_PUBLIC_SENTRY_DSN="$$NEXT_PUBLIC_SENTRY_DSN") \
+		$(if $(NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE_FORWARDABLE),NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE="$$NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE") \
+		$(if $(NEXT_PUBLIC_GA_MEASUREMENT_ID_FORWARDABLE),NEXT_PUBLIC_GA_MEASUREMENT_ID="$$NEXT_PUBLIC_GA_MEASUREMENT_ID") \
 		node scripts/lint-runtime-config.mjs "$(OUT_DIR)"
 
 # Container-start init step (T19.1.5): copies OUT_DIR into RUNTIME_CONFIG_TARGET_DIR
@@ -829,15 +870,49 @@ lint-runtime-config: ## Fail if a build-time env value or the legacy API origin 
 # Not part of any Docker build; this is the command the production container
 # entrypoint runs, exposed here for local/dev convenience. Same $(PM_EXEC_ENV) reasoning
 # as lint-runtime-config above: in container mode the six RUNTIME_* values .env sets
-# must be forwarded explicitly, or render-runtime-config.mjs sees them all unset.
+# must be forwarded explicitly, or render-runtime-config.mjs sees them all unset. And the
+# same `NAME="$$NAME"` plus `override NAME := ...` reasoning as lint-runtime-config above:
+# forwarding `NAME="$(NAME)"` pastes the value's raw text into the recipe line, so a `$` or
+# `"` inside it is read as shell syntax instead of a character of the value, and a lone `$`
+# survives that fix only once Make itself stops re-expanding the variable's own text when
+# flattening it into the recipe's environment (issue #571 pass 14). There is no
+# `_FORWARDABLE` capture here because render-runtime-config forwards all six unconditionally
+# regardless of origin -- unlike lint-runtime-config, it has nothing else that independently
+# rereads the backing dotenv files.
+#
+# Unlike the six NEXT_PUBLIC_* values above, `.env`'s own default for RUNTIME_GRAPHQL_API_URL
+# is itself written as a Make composition (`http://${WEBSITE_DOMAIN}:${GRAPHQL_PORT}/...`),
+# which legitimately NEEDS one round of expansion to resolve to a real URL -- freezing it
+# with `$(value NAME)` the way lint-runtime-config does would ship the literal, unresolved
+# `${WEBSITE_DOMAIN}` text instead. So each capture below distinguishes the two cases: a
+# value the CALLER supplied on the command line or through the shell environment is frozen
+# RAW via `$(value NAME)` (a `$` in it is the caller's literal character, never Make syntax
+# to resolve); a `file`/default-origin value is resolved the ordinary way via `$(NAME)`
+# (one legitimate expansion, exactly as a bare `$(NAME)` reference always performed) and
+# THAT resolved text is what gets frozen, so it is not handed a second, unwanted expansion
+# pass when Make later flattens it into the recipe's environment.
+RUNTIME_GRAPHQL_API_URL_CALLER_SUPPLIED           := $(filter environment% command line,$(origin RUNTIME_GRAPHQL_API_URL))
+RUNTIME_SENTRY_DSN_CALLER_SUPPLIED                := $(filter environment% command line,$(origin RUNTIME_SENTRY_DSN))
+RUNTIME_SENTRY_TRACES_SAMPLE_RATE_CALLER_SUPPLIED := $(filter environment% command line,$(origin RUNTIME_SENTRY_TRACES_SAMPLE_RATE))
+RUNTIME_ANALYTICS_ID_CALLER_SUPPLIED              := $(filter environment% command line,$(origin RUNTIME_ANALYTICS_ID))
+RUNTIME_TRACE_PROPAGATION_TARGETS_CALLER_SUPPLIED := $(filter environment% command line,$(origin RUNTIME_TRACE_PROPAGATION_TARGETS))
+RUNTIME_ENVIRONMENT_CALLER_SUPPLIED               := $(filter environment% command line,$(origin RUNTIME_ENVIRONMENT))
+
+override RUNTIME_GRAPHQL_API_URL := $(if $(RUNTIME_GRAPHQL_API_URL_CALLER_SUPPLIED),$(value RUNTIME_GRAPHQL_API_URL),$(RUNTIME_GRAPHQL_API_URL))
+override RUNTIME_SENTRY_DSN := $(if $(RUNTIME_SENTRY_DSN_CALLER_SUPPLIED),$(value RUNTIME_SENTRY_DSN),$(RUNTIME_SENTRY_DSN))
+override RUNTIME_SENTRY_TRACES_SAMPLE_RATE := $(if $(RUNTIME_SENTRY_TRACES_SAMPLE_RATE_CALLER_SUPPLIED),$(value RUNTIME_SENTRY_TRACES_SAMPLE_RATE),$(RUNTIME_SENTRY_TRACES_SAMPLE_RATE))
+override RUNTIME_ANALYTICS_ID := $(if $(RUNTIME_ANALYTICS_ID_CALLER_SUPPLIED),$(value RUNTIME_ANALYTICS_ID),$(RUNTIME_ANALYTICS_ID))
+override RUNTIME_TRACE_PROPAGATION_TARGETS := $(if $(RUNTIME_TRACE_PROPAGATION_TARGETS_CALLER_SUPPLIED),$(value RUNTIME_TRACE_PROPAGATION_TARGETS),$(RUNTIME_TRACE_PROPAGATION_TARGETS))
+override RUNTIME_ENVIRONMENT := $(if $(RUNTIME_ENVIRONMENT_CALLER_SUPPLIED),$(value RUNTIME_ENVIRONMENT),$(RUNTIME_ENVIRONMENT))
+
 render-runtime-config: ## Render the runtime-config data block into RUNTIME_CONFIG_TARGET_DIR from RUNTIME_* (S19.1)
 	$(DEV_READY) $(PM_EXEC_ENV) \
-		RUNTIME_GRAPHQL_API_URL="$(RUNTIME_GRAPHQL_API_URL)" \
-		RUNTIME_SENTRY_DSN="$(RUNTIME_SENTRY_DSN)" \
-		RUNTIME_SENTRY_TRACES_SAMPLE_RATE="$(RUNTIME_SENTRY_TRACES_SAMPLE_RATE)" \
-		RUNTIME_ANALYTICS_ID="$(RUNTIME_ANALYTICS_ID)" \
-		RUNTIME_TRACE_PROPAGATION_TARGETS="$(RUNTIME_TRACE_PROPAGATION_TARGETS)" \
-		RUNTIME_ENVIRONMENT="$(RUNTIME_ENVIRONMENT)" \
+		RUNTIME_GRAPHQL_API_URL="$$RUNTIME_GRAPHQL_API_URL" \
+		RUNTIME_SENTRY_DSN="$$RUNTIME_SENTRY_DSN" \
+		RUNTIME_SENTRY_TRACES_SAMPLE_RATE="$$RUNTIME_SENTRY_TRACES_SAMPLE_RATE" \
+		RUNTIME_ANALYTICS_ID="$$RUNTIME_ANALYTICS_ID" \
+		RUNTIME_TRACE_PROPAGATION_TARGETS="$$RUNTIME_TRACE_PROPAGATION_TARGETS" \
+		RUNTIME_ENVIRONMENT="$$RUNTIME_ENVIRONMENT" \
 		node scripts/render-runtime-config.mjs "$(OUT_DIR)" "$(RUNTIME_CONFIG_TARGET_DIR)"
 
 # SEQUENTIAL, as the help string says: generate-localization must lead so eslint
