@@ -150,36 +150,57 @@ Behaviour is additionally pinned by the edge unit layer
 probes the live site: a path that does not exist, to grade the synthetic 404's response
 shape and branding, and `/` and `/swagger`, to grade their status, content type and
 expected content. Only the negative-path leg (`smoke-response-shape.sh`) reads back
-security headers, and only on that synthetic 404 — whose headers come from the inline
-`SECURITY_HEADERS` table in `scripts/cloudfront_routing.js`, never from the
-response-headers policy a real page or asset response carries (see "The synthetic 404" in
-[`edge-routing.md`](edge-routing.md)). Even there it only checks that each policy header's
-NAME is present, as an **advisory** `::warning::`, never its value — because the
-response-headers policy lives in the infra repository and a first landing that blocked
-risked reddening a deploy for a cause this repository may not own; it is promoted to
-blocking once a green deploy shows no warnings. `uptime-check.sh` (the `/` and `/swagger`
-leg) reads no headers at all. What catches a missing _routing_ function association is
-therefore the shape/content assertions, not the header check — and nothing in `make
-smoke-prod` checks the page/asset response-headers policy at all.
+security headers, and only on that synthetic 404. That one response can carry headers
+from two layers at once — the inline `SECURITY_HEADERS` table in
+`scripts/cloudfront_routing.js` (see "The synthetic 404" in
+[`edge-routing.md`](edge-routing.md)) and, if one is attached to the distribution, a
+CloudFront response-headers policy — and the check has no way to tell which layer
+supplied a given header. It only asserts that each policy header's NAME is present
+somewhere in the response, as an **advisory** `::warning::`, never its value, so a
+presence-only read across two possible sources proves coverage of neither layer on its
+own; it is a smoke signal, not proof. It stays advisory because the response-headers
+policy lives in the infra repository and a first landing that blocked risked reddening a
+deploy for a cause this repository may not own; it is promoted to blocking once a green
+deploy shows no warnings. `uptime-check.sh` (the `/` and `/swagger` leg) reads response
+headers only for its `content-type` assertion, never for any security-policy header. What
+catches a missing _routing_ function association is therefore the shape/content
+assertions, not the header check.
 
-The ["Verifying by hand"](#verifying-by-hand) section below is the only check of that
-policy. Run it by hand after every deployment and whenever the policy changes: passing
-`make smoke-prod`, or reading its warnings, is not a substitute. It used to run
-automatically as the `post-deploy smoke test` job in `deploy.yml`, retired on 2026-12-11
-along with the AWS accounts it deployed through, and there is no automated post-deploy
-trigger for it any more.
+The ["Verifying by hand"](#verifying-by-hand) section below, which checks every header's
+NAME **and** value on a real page and a real asset response, is what actually proves
+policy coverage — nothing in `make smoke-prod` does. Run it by hand after every
+deployment and whenever the policy changes: passing `make smoke-prod`, or reading its
+warnings, is not a substitute. It used to run automatically as the `post-deploy smoke
+test` job in `deploy.yml`, retired on 2026-12-11 along with the AWS accounts it deployed
+through, and there is no automated post-deploy trigger for it any more.
 
 ## Verifying by hand
 
-The only check of the full policy on a real page and asset response — `make smoke-prod`
-and the scheduled uptime check read no headers here at all (see above):
+The only check of the full policy, by name AND value, on a real page and asset response —
+`make smoke-prod`'s negative-path leg only checks header names, advisory, on the synthetic
+404 (see above), and the scheduled uptime check reads no security-policy headers at all:
 
 ```bash
-policy='content-security-policy|x-frame-options|x-content-type-options'
-policy="$policy|referrer-policy|strict-transport-security|permissions-policy"
+check_headers() {
+  local url="$1"
+  while IFS=$'\t' read -r name value; do
+    actual="$(curl -fsSI "$url" | grep -i "^${name}:" \
+      | sed -E 's/^[^:]+:[[:space:]]*//' | tr -d '\r')"
+    if [ "$actual" = "$value" ]; then
+      printf 'OK   %-28s %s\n' "$name" "$url"
+    else
+      printf 'FAIL %-28s %s (want %s, got %s)\n' \
+        "$name" "$url" "$value" "${actual:-<missing>}"
+      status=1
+    fi
+  done < <(jq -r '.headers | to_entries[] | "\(.key)\t\(.value)"' config/security-headers.json)
+}
 
-curl -fsSI https://vilnacrm.com/ | grep -Ei "$policy"
-curl -fsSI https://vilnacrm.com/favicon.svg | grep -Ei "$policy"
+status=0
+check_headers https://vilnacrm.com/
+check_headers https://vilnacrm.com/favicon.svg
+[ "$status" -eq 0 ] && echo 'All security headers match the policy.' \
+  || echo 'One or more security headers are missing or mismatched.'
 ```
 
 ## Changing the policy

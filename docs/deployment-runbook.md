@@ -30,12 +30,14 @@ and always reports all three, so one red verdict never hides another:
   gate only proves the committed CloudFront functions themselves are
   correct. **This is a separate manual step, not part of `make smoke-prod`.**
   `make smoke-prod`'s own header read (`scripts/ci/smoke-response-shape.sh`)
-  only probes the synthetic 404 — whose headers come from the inline table in
-  `scripts/cloudfront_routing.js`, never from the response-headers policy a
-  real page or asset carries — and even there it only checks that each
-  policy header's NAME is present, as an advisory `::warning::`, never its
-  value; `scripts/ci/uptime-check.sh` (the `/` and `/swagger` leg) reads no
-  headers at all. Run the `curl -fsSI` commands in
+  only probes the synthetic 404, whose response can carry headers from either
+  the inline table in `scripts/cloudfront_routing.js` or, if one is
+  attached, the response-headers policy — the check cannot tell which layer
+  supplied a given header — and even there it only checks that each policy
+  header's NAME is present, as an advisory `::warning::`, never its value;
+  `scripts/ci/uptime-check.sh` (the `/` and `/swagger` leg) reads response
+  headers only for its `content-type` assertion, never for any
+  security-policy header. Run the per-header, per-value check in
   [the security-headers guide](security-headers.md#verifying-by-hand)
   yourself after every deploy and whenever the policy changes — passing
   `make smoke-prod`, or reviewing its advisory warnings, is not a substitute.

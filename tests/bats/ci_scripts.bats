@@ -175,7 +175,7 @@ run_host_stack() {
     PORT=3001 \
     WEBSITE_DOMAIN=localhost \
     SWAGGER_SERVER_URL=http://mockoon:8080 \
-    RUNTIME_GRAPHQL_API_URL=http://mockoon-graphql:4000/graphql \
+    RUNTIME_GRAPHQL_API_URL=http://localhost:4000/graphql \
     "$PROJECT_ROOT/scripts/ci/host-stack.sh" "$@"
 }
 
@@ -273,6 +273,68 @@ STUB
   [ "$(cat "$SCRIPT_SANDBOX/out/sentinel.html")" = 'sentinel' ]
 
   run_host_stack stop
+}
+
+# Issue #571 pass 20 item 1: RUNTIME_GRAPHQL_API_URL's fallback used to be a plain
+# shell assignment, never `export`ed, so it never reached `node
+# scripts/render-runtime-config.mjs` below unless the CALLER happened to have already
+# exported the name itself -- which `run_host_stack` above always does, hiding the bug.
+# This case runs host-stack.sh with the variable entirely unset and lets the REAL
+# render-runtime-config.mjs read the REAL process environment, so a regression back to
+# a bare assignment fails this case with the renderer's own "must use https://" schema
+# error instead of a stubbed, string-matched log line.
+@test "host-stack.sh start exports the RUNTIME_GRAPHQL_API_URL fallback so the renderer child inherits it" {
+  local real_node
+  real_node="$(command -v node)"
+
+  create_curl_stub
+  create_generic_stub next
+  create_generic_stub next-export-optimize-images
+  create_long_running_serve_stub
+
+  # Only the render step needs the real interpreter; generateLocalization.mjs and
+  # patchSwaggerServer.mjs are no-ops here, same as every other case in this file. The
+  # real script keeps its OWN repository path (its `../src/config/runtime/*` imports are
+  # resolved relative to that file, where the real `node_modules/zod` is reachable, never
+  # relative to the script-sandbox cwd the stub itself runs in) -- only the sourceDir and
+  # targetDir arguments stay relative to the sandbox, exactly as host-stack.sh passed them.
+  cat > "$STUB_BIN_DIR/node" <<STUB
+#!/usr/bin/env bash
+printf 'node %s\n' "\$*" >> "\${COMMAND_LOG:?}"
+case "\$*" in
+  *render-runtime-config.mjs*)
+    shift
+    exec '$real_node' '$PROJECT_ROOT/scripts/render-runtime-config.mjs' "\$@"
+    ;;
+  *) exit 0 ;;
+esac
+STUB
+  chmod +x "$STUB_BIN_DIR/node"
+
+  mkdir -p "$SCRIPT_SANDBOX/out"
+  cat > "$SCRIPT_SANDBOX/out/index.html" <<'HTML'
+<!doctype html><html><body><script type="application/json" id="runtime-config">{"graphqlApiUrl":"http://runtime-config-not-rendered.invalid/graphql","sentryDsn":"","sentryTracesSampleRate":"","analyticsId":"","tracePropagationTargets":[]}</script></body></html>
+HTML
+
+  # Deliberately NOT set: this is the direct-invocation path (outside `make`) the
+  # fallback exists for, and the ambient shell running bats must not supply it either.
+  run env \
+    -C "$SCRIPT_SANDBOX" \
+    -u RUNTIME_GRAPHQL_API_URL \
+    PATH="$STUB_BIN_DIR:$PATH" \
+    COMMAND_LOG="$COMMAND_LOG" \
+    BIN_DIR="$STUB_BIN_DIR" \
+    PORT=3001 \
+    WEBSITE_DOMAIN=localhost \
+    SWAGGER_SERVER_URL=http://mockoon:8080 \
+    "$PROJECT_ROOT/scripts/ci/host-stack.sh" start
+  assert_success
+
+  run cat "$SCRIPT_SANDBOX/.host-stack/out-rendered/index.html"
+  assert_output_contains '"graphqlApiUrl":"http://localhost:4000/graphql"'
+
+  run env -C "$SCRIPT_SANDBOX" PATH="$STUB_BIN_DIR:$PATH" COMMAND_LOG="$COMMAND_LOG" \
+    BIN_DIR="$STUB_BIN_DIR" "$PROJECT_ROOT/scripts/ci/host-stack.sh" stop
 }
 
 # A curl stub that refuses the first probe and answers every one after it. The

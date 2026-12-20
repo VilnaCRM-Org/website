@@ -1289,3 +1289,96 @@ YAML
   [ "$status" -eq 0 ]
   refute_output_contains '[G]'
 }
+
+# --- Assertion G: non-composite local actions and symlinks under ACTIONS_DIR ---
+
+@test "fails closed on a nested local action that is not composite" {
+  # A node/docker action's behaviour lives in a bundled script or a container image,
+  # neither of which this gate can read -- `doc.runs.steps` would default to an empty
+  # array the same way it does for a genuinely clean composite, so trusting that default
+  # is the fail-open bug. No workflow needs to call it: mere presence must be enough.
+  mkdir -p "$FIXTURE/.github/actions/group/node-action"
+  cat >"$FIXTURE/.github/actions/group/node-action/action.yml" <<'YAML'
+name: node action
+runs:
+  using: node20
+  main: index.js
+YAML
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[G]'
+  assert_output_contains 'group/node-action/action.yml'
+  assert_output_contains 'runs.using: node20'
+}
+
+@test "fails closed on a nested local action using docker, and accepts a nested composite" {
+  mkdir -p "$FIXTURE/.github/actions/group/docker-action"
+  cat >"$FIXTURE/.github/actions/group/docker-action/action.yml" <<'YAML'
+name: docker action
+runs:
+  using: docker
+  image: Dockerfile
+YAML
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[G]'
+  assert_output_contains 'group/docker-action/action.yml'
+  assert_output_contains 'runs.using: docker'
+
+  # The negative: a nested composite action right beside it must stay clean.
+  rm -rf "$FIXTURE/.github/actions/group/docker-action"
+  mkdir -p "$FIXTURE/.github/actions/group/composite-action"
+  cat >"$FIXTURE/.github/actions/group/composite-action/action.yml" <<'YAML'
+name: composite action
+runs:
+  using: composite
+  steps:
+    - run: echo hello
+      shell: bash
+YAML
+
+  run_guardrails
+  [ "$status" -eq 0 ]
+  assert_output_contains '2 local composite actions followed'
+}
+
+@test "fails closed on a top-level symlinked directory under .github/actions" {
+  # The `isDirectory()` recursion filter is false for a symlink (readdir reports the
+  # entry's own type, not the target's), so a symlinked action directory used to be
+  # skipped in total silence -- the simplest way to hide a nested action from this
+  # entire audit.
+  mkdir -p "$FIXTURE/outside-actions/hidden-aws-login"
+  cat >"$FIXTURE/outside-actions/hidden-aws-login/action.yml" <<'YAML'
+name: hidden aws login
+runs:
+  using: composite
+  steps:
+    - uses: aws-actions/configure-aws-credentials@v6
+      with:
+        role-to-assume: arn:aws:iam::1234:role/example
+YAML
+  ln -s "$FIXTURE/outside-actions/hidden-aws-login" "$FIXTURE/.github/actions/hidden-aws-login"
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[G]'
+  assert_output_contains '.github/actions/hidden-aws-login is a symlink'
+  # Rejected outright, never silently resolved into: the role it hides must not also
+  # surface as if it had been read and found clean.
+  refute_output_contains 'hidden-aws-login/action.yml'
+}
+
+@test "fails closed on a nested symlinked directory without hanging on a symlink loop" {
+  # A symlink loop (a directory linking to one of its own ancestors) must never be
+  # followed either -- proving the fix does not hang is as important as proving it
+  # catches a hidden action.
+  mkdir -p "$FIXTURE/.github/actions/group"
+  ln -s "$FIXTURE/.github/actions/group" "$FIXTURE/.github/actions/group/loop"
+
+  run timeout 10 node "$PROJECT_ROOT/scripts/ci/lint-prod-guardrails.mjs" "$FIXTURE"
+  [ "$status" -eq 1 ]
+  assert_output_contains '[G]'
+  assert_output_contains '.github/actions/group/loop is a symlink'
+}

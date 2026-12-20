@@ -64,7 +64,13 @@
 //      action, whether or not any workflow currently calls it -- is itself the
 //      regression this assertion exists to catch, forcing a deliberate,
 //      reviewed change to this guard (and to assertions A/E) rather than a
-//      silent return of AWS access.
+//      silent return of AWS access. The same assertion also fails closed on
+//      two ways a local action could otherwise hide one of these from every
+//      check above: a local action whose `runs.using` is not `composite`
+//      (its behaviour lives in a script or image this gate cannot read, so
+//      it is reported outright rather than trusted as an audited, zero-step
+//      composite), and a symlinked entry under ACTIONS_DIR (never followed,
+//      so it used to be silently skipped instead of walked).
 //
 // Collect-all-then-fail: every violation is reported in one run.
 import fs from 'node:fs';
@@ -181,6 +187,52 @@ function loadWorkflows() {
     .filter(Boolean);
 }
 
+// Assertion G's action-TYPE check. A composite action's steps are plain YAML this
+// gate reads end to end, but a node20 or docker action's behaviour lives in a bundled
+// script or a container image, neither of which any assertion here can inspect. Before
+// this check, such an action still reached `actions.set()` below with `doc.runs.steps`
+// defaulting to an empty array -- indistinguishable from a composite that was genuinely
+// audited and found to assume no AWS role. No local action under ACTIONS_DIR is
+// anything other than composite today (confirmed when this check was added), so the
+// allowlist starts empty; a reviewed exception needs its `./`-relative directory added
+// here, in the same commit as the review that cleared it, never silently.
+const ALLOWED_NON_COMPOSITE_ACTIONS = new Set();
+
+function auditActionType(file, relativeDir, doc) {
+  const using = doc?.runs?.using;
+  if (using === 'composite' || ALLOWED_NON_COMPOSITE_ACTIONS.has(`./${relativeDir}`)) return;
+  fail(
+    'G',
+    `${file} declares runs.using: ${using ?? '(missing)'}, not composite. Its behaviour ` +
+      'lives in a bundled script or a container image this gate cannot read, so it could ' +
+      'assume an AWS role or persist a credential invisibly while being recorded as an ' +
+      'audited action with zero steps. Add its directory to ALLOWED_NON_COMPOSITE_ACTIONS ' +
+      'in this file only after reviewing that it does neither.'
+  );
+}
+
+// A symlinked entry under ACTIONS_DIR is never followed: `fs.readdirSync` reports the
+// entry's OWN type (isSymbolicLink(), never isDirectory()), not the type of whatever it
+// points at, so the `isDirectory()` filter below used to skip it in total silence -- the
+// simplest way to hide a nested action from this entire audit. Rejecting its mere
+// presence, rather than resolving it and walking into whatever it points at, is the
+// fail-closed choice picked deliberately over a realpath-containment walk with
+// cycle detection: it needs neither, and a symlink has no legitimate use under a
+// directory this gate must be able to read exhaustively.
+function rejectSymlinks(relativeDir, entries) {
+  entries
+    .filter(entry => entry.isSymbolicLink())
+    .forEach(entry => {
+      fail(
+        'G',
+        `${relativeDir}/${entry.name} is a symlink. A symlinked entry under ${ACTIONS_DIR}/ ` +
+          'is never followed by this audit -- it could point outside the repository or form ' +
+          'a cycle -- so a local action hidden behind one would otherwise go completely ' +
+          'unaudited. Replace it with a real file or directory.'
+      );
+    });
+}
+
 // The local composite actions, keyed by the `uses:` spelling that reaches
 // them (`./.github/actions/<name>`, at any depth under ACTIONS_DIR -- a
 // `uses: ./.github/actions/group/aws-login` is as real a composite as a
@@ -197,9 +249,9 @@ function loadLocalActionAt(repoRoot, relativeDir, actions) {
   // subdirectories are still walked below -- a nested action can sit beside
   // ordinary helper files.
   if (file) {
-    let doc;
     try {
-      doc = yaml.load(fs.readFileSync(path.join(repoRoot, file), 'utf8')) ?? {};
+      const doc = yaml.load(fs.readFileSync(path.join(repoRoot, file), 'utf8')) ?? {};
+      auditActionType(file, relativeDir, doc);
       const steps = Array.isArray(doc?.runs?.steps) ? doc.runs.steps : [];
       actions.set(`./${relativeDir}`, { file, steps });
     } catch (error) {
@@ -210,7 +262,9 @@ function loadLocalActionAt(repoRoot, relativeDir, actions) {
       );
     }
   }
-  fs.readdirSync(path.join(repoRoot, relativeDir), { withFileTypes: true })
+  const entries = fs.readdirSync(path.join(repoRoot, relativeDir), { withFileTypes: true });
+  rejectSymlinks(relativeDir, entries);
+  entries
     .filter(entry => entry.isDirectory())
     .forEach(entry => loadLocalActionAt(repoRoot, `${relativeDir}/${entry.name}`, actions));
 }
@@ -219,7 +273,9 @@ function loadLocalActions() {
   const dir = path.join(root, ACTIONS_DIR);
   const actions = new Map();
   if (!fs.existsSync(dir)) return actions;
-  fs.readdirSync(dir, { withFileTypes: true })
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  rejectSymlinks(ACTIONS_DIR, entries);
+  entries
     .filter(entry => entry.isDirectory())
     .forEach(entry => loadLocalActionAt(root, `${ACTIONS_DIR}/${entry.name}`, actions));
   return actions;

@@ -33,8 +33,12 @@ SWAGGER_SERVER_URL="${SWAGGER_SERVER_URL:-http://mockoon:8080}"
 # compose-equivalent GraphQL mock, never the production default
 # `.env.production` resolves to -- see HOST_STACK_GRAPHQL_URL there); this
 # default only covers a direct invocation outside `make` (issue #571 pass 19
-# item 3).
-RUNTIME_GRAPHQL_API_URL="${RUNTIME_GRAPHQL_API_URL:-http://${WEBSITE_DOMAIN}:4000/graphql}"
+# item 3). Exported, not just assigned: `node scripts/render-runtime-config.mjs`
+# below is a child process, which only inherits a variable that is in this
+# shell's own exported environment -- an assignment with no `export` is
+# invisible to it whenever the caller did not already export the name itself
+# (issue #571 pass 20 item 1).
+export RUNTIME_GRAPHQL_API_URL="${RUNTIME_GRAPHQL_API_URL:-http://${WEBSITE_DOMAIN}:4000/graphql}"
 
 SITE_URL="http://${WEBSITE_DOMAIN}:${PORT}"
 
