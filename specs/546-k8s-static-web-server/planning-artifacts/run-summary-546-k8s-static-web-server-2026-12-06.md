@@ -680,3 +680,23 @@ recursive AWS guard.
 | 3         | `b97c743f` | FAIL (1: PR body sentence on which `make` targets load `.env.production`) | PASS | PR body corrected; `docs/availability.md` retired-path bullets in past tense |
 | 4         | `5f3766a4` | FAIL (2: `docs/availability.md` tense and a claim about the retired path) | PASS | `docs/availability.md` Deploy path bullet and the placeholder sentence corrected |
 | 5         | `430997d4` | PASS (0 new findings) | PASS | none; both reviewers passed, so the local gate replaces CodeRabbit approval per the owner decision |
+
+## S19.3 delivery: website#575 (issue #552), 2026-12-20
+
+Implemented with the `react-frontend-sdlc` flow: Sonnet implementers, Opus planning, spike and
+review. The capability spike (T19.3.1) ran SWS 2.44.4 and a local Traefik 3.6.25 edge against a
+real `out/`; the answers are in `docs/serving.md`.
+
+Spec amendment made in this PR (recommended option taken without asking, per the coordinator):
+Traefik normalises percent-encoded unreserved characters and dot segments before any router or
+middleware, so the gateway cannot refuse `/%73w.js` before decoding. T19.3.6, its acceptance
+line and WEB-FR-11 now record the two RFC 3986 equivalents at the gateway. New tasks:
+T19.5.12 (Cloudflare raw-path rule) and T19.5.13 (the hostile table through the k3d gateway).
+The missing `Allow` on the server's own 405 is recorded. The owner should confirm the amendment
+on review.
+
+### Final gate (FR/NFR reviewer and code review at high effort, both on Opus)
+
+| Iteration | Head       | FR/NFR                 | Code review           | Findings fixed |
+| --------- | ---------- | ---------------------- | --------------------- | -------------- |
+| 1         | `8105e501` | FAIL (7: encoded `/sw.js` at the edge, k3d run, direct 405 `Allow`, config parse failure test, three doc or test accuracy items) | FAIL (1 important: Compose ignores Make overrides; 8 nits) | Spec amendment (T19.5.12, T19.5.13, WEB-FR-11); all code findings in the next commit |
