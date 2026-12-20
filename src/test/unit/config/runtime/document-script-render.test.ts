@@ -146,11 +146,18 @@ function hasNamedImportFromModule(
   });
 }
 
+// Requires EXACTLY one expression child before handing anything to the call-chain
+// validation below: `.find()` would silently validate only the FIRST of two or more
+// expression children, so a `<Script>` that grew a second one (e.g. a stray sibling
+// expression alongside the real serialize call) would still read as valid structurally,
+// hiding a child the single-data-block contract (`docs/runtime-config.md`) forbids
+// (#571 item 7).
 function soleJsxExpressionChild(element: ts.JsxElement): ts.Expression | undefined {
-  const expressionChild = element.children.find((child): child is ts.JsxExpression =>
+  const expressionChildren = element.children.filter((child): child is ts.JsxExpression =>
     ts.isJsxExpression(child)
   );
-  return expressionChild?.expression;
+  const [sole, ...rest] = expressionChildren;
+  return sole !== undefined && rest.length === 0 ? sole.expression : undefined;
 }
 
 function isCallExpressionTo(
@@ -213,6 +220,14 @@ describe('runtime-config data block rendering (issue #550 pass 7 item 1)', () =>
     expect(stringAttributeValue(openingElement, 'type')).toBe('application/json');
     expect(stringAttributeValue(openingElement, 'strategy')).toBe('beforeInteractive');
 
+    // Exactly one expression child, checked BEFORE the call-chain shape below: otherwise
+    // a second expression child sitting next to the real serialize call would go unseen
+    // (#571 item 7).
+    const expressionChildren = (scriptElement as ts.JsxElement).children.filter(
+      (child): child is ts.JsxExpression => ts.isJsxExpression(child)
+    );
+    expect(expressionChildren).toHaveLength(1);
+
     // Structurally proves the child is `serializeRuntimeConfig(resolveDocumentRuntimeConfig(
     // getNodeEnv(), getRuntimeEnv()))` — the exact chain that, per
     // `document-runtime-config.test.ts`, evaluates to `NEUTRAL_RUNTIME_CONFIG` whenever
@@ -229,6 +244,27 @@ describe('runtime-config data block rendering (issue #550 pass 7 item 1)', () =>
     expect(resolveCall.arguments).toHaveLength(2);
     expect(isCallExpressionTo(resolveCall.arguments[0], 'getNodeEnv')).toBe(true);
     expect(isCallExpressionTo(resolveCall.arguments[1], 'getRuntimeEnv')).toBe(true);
+  });
+
+  it('treats a Script with TWO expression children as having no sole expression child (negative, #571 item 7)', () => {
+    const fixtureSource = `
+      import Script from 'next/script';
+      import { RUNTIME_CONFIG_ELEMENT_ID } from '@/config/runtime/constants';
+      const Fixture = () => (
+        <Script id={RUNTIME_CONFIG_ELEMENT_ID} type="application/json" strategy="beforeInteractive">
+          {foo()}{bar()}
+        </Script>
+      );
+    `;
+    const fixtureSourceFile = parseDocument(fixtureSource);
+    const scriptElement = findElementWithIdentifierId(
+      fixtureSourceFile,
+      SCRIPT_TAG_NAME,
+      RUNTIME_CONFIG_ID_BINDING
+    );
+    expect(scriptElement).toBeDefined();
+
+    expect(soleJsxExpressionChild(scriptElement as ts.JsxElement)).toBeUndefined();
   });
 
   it('finds no element when the runtime-config id is renamed or removed (negative, #571 pass 9 item 2)', () => {

@@ -1,4 +1,19 @@
-import { buildRuntimeConfigFromEnv } from '@/config/runtime/from-env';
+import { buildRuntimeConfigFromEnv, RUNTIME_ENV_VAR_NAMES } from '@/config/runtime/from-env';
+
+describe('RUNTIME_ENV_VAR_NAMES', () => {
+  it('maps every RuntimeConfigCandidate key to its own RUNTIME_* env var, each named once (positive, #571 item 3)', () => {
+    expect(RUNTIME_ENV_VAR_NAMES).toEqual({
+      graphqlApiUrl: 'RUNTIME_GRAPHQL_API_URL',
+      sentryDsn: 'RUNTIME_SENTRY_DSN',
+      sentryTracesSampleRate: 'RUNTIME_SENTRY_TRACES_SAMPLE_RATE',
+      analyticsId: 'RUNTIME_ANALYTICS_ID',
+      tracePropagationTargets: 'RUNTIME_TRACE_PROPAGATION_TARGETS',
+    });
+    expect(new Set(Object.values(RUNTIME_ENV_VAR_NAMES)).size).toBe(
+      Object.values(RUNTIME_ENV_VAR_NAMES).length
+    );
+  });
+});
 
 describe('buildRuntimeConfigFromEnv', () => {
   it('reads every RUNTIME_* variable (positive)', () => {

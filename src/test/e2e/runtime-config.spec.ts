@@ -25,11 +25,14 @@ import { fillInput } from './utils/fillInput';
  * present, since not every invocation of `make test-e2e` produces a host-side `out/` — a
  * bare `make test-e2e` does not, because the prod container builds its own copy inside
  * the image. `.github/workflows/e2e-testing.yml`'s sharded `test` job, and its `burn-in`
- * job (which reaches `start-prod` through `test-e2e-burnin`'s Makefile prerequisite
- * rather than an explicit step), both extract one with `docker cp` once the "prod"
- * container is up, so in CI this spec runs for real — including when it is itself the
- * changed spec a burn-in run exists to catch — rather than skipping (docs/runtime-config.md,
- * "T19.1.7 — test coverage").
+ * job, both extract one with `docker cp` once the "prod" container is up, so in CI this
+ * spec runs for real — including when it is itself the changed spec a burn-in run exists
+ * to catch — rather than skipping (docs/runtime-config.md, "T19.1.7 — test coverage"). The
+ * `burn-in` job now runs an explicit "Start the production stack" step (`make start-prod`,
+ * with a retry loop) before a separate step runs `make ci-test-e2e-burnin` — deliberately
+ * `ci-test-e2e-burnin` rather than `test-e2e-burnin`, because the latter carries `start-prod`
+ * as a Makefile prerequisite and that target is phony, so Make would re-run it and race the
+ * container the explicit step already brought up.
  *
  * `playwright.config.ts` runs three browser projects (chromium, firefox, webkit), each a
  * separate worker that imports and runs this file independently; a fixed port or a fixed,

@@ -1297,7 +1297,7 @@ STUB
     RUNTIME_TRACE_PROPAGATION_TARGETS='https://a.example.com, https://b.example.com'
   [ "$status" -eq 0 ]
   [ "$(grep -cx 'RUNTIME_TRACE_PROPAGATION_TARGETS=https://a.example.com, https://b.example.com' "$ARGV_SEEN")" -eq 1 ]
-  ! grep -qx 'https://b.example.com' "$ARGV_SEEN"
+  [ "$(grep -cx 'https://b.example.com' "$ARGV_SEEN")" -eq 0 ]
   [ "$(grep -cx 'node' "$ARGV_SEEN")" -eq 1 ]
 }
 

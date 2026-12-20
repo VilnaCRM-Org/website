@@ -7,15 +7,21 @@ import path from 'node:path';
 // Next's static export has nothing left to inline for them. This gate proves
 // that structural guarantee rather than trusting it: it scans the built
 // `out/` directory, before the container-start render step runs, for the
-// literal legacy origin and for the literal value of any of those env vars
-// still set in the build environment, and fails if either leaked in.
+// literal legacy origin, for the removed continuous-deployment header name
+// (`NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER` and the `aws-cf-cd-` header it
+// sent, WEB-FR-4) and for the literal value of any of those env vars still
+// set in the build environment, and fails if any of them leaked in.
 //
 // The flags endpoint and the optional legacy GraphQL endpoint the S19.1
 // schema will grow in story S19.8b (T19.8.6) are intentionally not checked
 // here — they do not exist yet. Widening this list to cover them is that
 // story's job, not this one's.
 
-export const FORBIDDEN_LITERALS = ['api.vilnacrm.com'];
+export const FORBIDDEN_LITERALS = [
+  'api.vilnacrm.com',
+  'NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER',
+  'aws-cf-cd-',
+];
 
 export const LEAK_CHECK_ENV_VARS = [
   'NEXT_PUBLIC_GRAPHQL_API_URL',

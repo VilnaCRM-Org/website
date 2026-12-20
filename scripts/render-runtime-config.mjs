@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { buildRuntimeConfigFromEnv } from '../src/config/runtime/from-env.ts';
+import {
+  buildRuntimeConfigFromEnv,
+  RUNTIME_ENV_VAR_NAMES,
+} from '../src/config/runtime/from-env.ts';
 import { RUNTIME_CONFIG_ELEMENT_ID } from '../src/config/runtime/constants.ts';
 import { validateRuntimeConfig } from '../src/config/runtime/schema.ts';
 import { serializeRuntimeConfig } from '../src/config/runtime/serialize.ts';
@@ -23,14 +26,59 @@ export function reportError(message) {
 
 export { buildRuntimeConfigFromEnv };
 
+// validateRuntimeConfig's thrown message names each failing field by its SCHEMA key
+// (e.g. "graphqlApiUrl"), which is meaningless to the operator who set a RUNTIME_* env
+// var and never sees the schema. Rewrite every schema key the message names back to the
+// env var that feeds it, from the single mapping in from-env.ts (#571 item 3).
+function translateSchemaKeysToEnvVars(message) {
+  return Object.entries(RUNTIME_ENV_VAR_NAMES).reduce(
+    (translated, [schemaKey, envVarName]) => translated.replaceAll(schemaKey, envVarName),
+    message
+  );
+}
+
 // WHATWG URL canonicalises every loopback spelling (`127.1`, `2130706433`, `0x7f.1`,
 // `[::1]`, `LOCALHOST`) to the same `hostname`, so parsing it is what catches every
 // encoding a regex would have to enumerate by hand. `*.localhost` is a loopback
 // convention browsers honour (RFC 6761), not a single literal, hence the suffix check.
-const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+// Covers, beyond the literal `127.0.0.1`/`[::1]`/`localhost`: a trailing-dot FQDN
+// (`localhost.`, DNS-equivalent to `localhost`), every IPv4 address in 127.0.0.0/8 (the
+// whole loopback block, not only `.1`), the unspecified address `0.0.0.0`, and an
+// IPv4-mapped IPv6 literal embedding any of those IPv4 addresses (WHATWG always
+// canonicalises e.g. `[::ffff:127.0.0.1]` to the hex-group form `[::ffff:7f00:1]`).
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0']);
+
+const IPV4_PATTERN = /^(\d{1,3})\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
+const IPV4_MAPPED_IPV6_PATTERN = /^\[::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})\]$/i;
+
+function isLoopbackIPv4(hostname) {
+  const match = IPV4_PATTERN.exec(hostname);
+  return match !== null && Number(match[1]) === 127;
+}
+
+// Extracts the embedded IPv4 address (dotted-decimal) from an IPv4-mapped IPv6
+// literal's canonical two-hex-group form, or null when `hostname` is not one.
+function ipv4MappedAddress(hostname) {
+  const match = IPV4_MAPPED_IPV6_PATTERN.exec(hostname);
+  if (!match) {
+    return null;
+  }
+  const value = (parseInt(match[1], 16) << 16) | parseInt(match[2], 16);
+  return [(value >>> 24) & 0xff, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff].join(
+    '.'
+  );
+}
 
 function isLoopbackHostname(hostname) {
-  return LOOPBACK_HOSTNAMES.has(hostname) || hostname.endsWith('.localhost');
+  const normalized = hostname.endsWith('.') ? hostname.slice(0, -1) : hostname;
+  if (LOOPBACK_HOSTNAMES.has(normalized) || normalized.endsWith('.localhost')) {
+    return true;
+  }
+  if (isLoopbackIPv4(normalized)) {
+    return true;
+  }
+  const mapped = ipv4MappedAddress(normalized);
+  return mapped !== null && (isLoopbackIPv4(mapped) || mapped === '0.0.0.0');
 }
 
 function isLoopbackUrl(value) {
@@ -140,6 +188,12 @@ export function assertSafeTargetDir(sourceDir, targetDir) {
     throw new Error(
       `RUNTIME_CONFIG_TARGET_DIR ("${targetDir}") resolves to the current directory ` +
         `("${realCwd}"); refusing to empty it`
+    );
+  }
+  if (isSameOrAncestor(realTarget, realCwd)) {
+    throw new Error(
+      `RUNTIME_CONFIG_TARGET_DIR ("${realTarget}") is an ancestor of the current directory ` +
+        `("${realCwd}"); emptying it would delete the current directory itself`
     );
   }
   const realSource = resolveRealPath(sourceDir);
@@ -264,6 +318,13 @@ export function run({
   let config;
   try {
     config = validateRuntimeConfig(buildRuntimeConfigFromEnv(env));
+  } catch (error) {
+    reportError(`❌ ${translateSchemaKeysToEnvVars(error.message)}`);
+    process.exit(1);
+    throw error;
+  }
+
+  try {
     assertNoProductionLoopback(config, env);
   } catch (error) {
     reportError(`❌ ${error.message}`);

@@ -20,7 +20,7 @@ export function assertNoProductionLoopback(
   env: Readonly<Record<string, string | undefined>>
 ): void;
 
-/** Throws if `targetDir` is empty, `.`, equals `sourceDir`, contains it, or sits inside it. */
+/** Throws if `targetDir` is empty, `.`, equals `sourceDir`, contains it, sits inside it, or equals/is an ancestor of the process's own current directory. */
 export function assertSafeTargetDir(sourceDir: string, targetDir: string): void;
 
 /** Empties `targetDir` and copies `sourceDir` into it; exits non-zero if `sourceDir` is missing. */

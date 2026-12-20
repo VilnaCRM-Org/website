@@ -6,6 +6,14 @@ export interface RuntimeConfigCandidate {
   tracePropagationTargets: string[];
 }
 
+export const RUNTIME_ENV_VAR_NAMES: Readonly<Record<keyof RuntimeConfigCandidate, string>> = {
+  graphqlApiUrl: 'RUNTIME_GRAPHQL_API_URL',
+  sentryDsn: 'RUNTIME_SENTRY_DSN',
+  sentryTracesSampleRate: 'RUNTIME_SENTRY_TRACES_SAMPLE_RATE',
+  analyticsId: 'RUNTIME_ANALYTICS_ID',
+  tracePropagationTargets: 'RUNTIME_TRACE_PROPAGATION_TARGETS',
+};
+
 function splitTargets(raw: string): string[] {
   return raw
     .split(',')
@@ -25,10 +33,10 @@ export function buildRuntimeConfigFromEnv(
   env: Readonly<Record<string, string | undefined>>
 ): RuntimeConfigCandidate {
   return {
-    graphqlApiUrl: env.RUNTIME_GRAPHQL_API_URL ?? '',
-    sentryDsn: (env.RUNTIME_SENTRY_DSN ?? '').trim(),
-    sentryTracesSampleRate: numberOrEmpty(env.RUNTIME_SENTRY_TRACES_SAMPLE_RATE),
-    analyticsId: (env.RUNTIME_ANALYTICS_ID ?? '').trim(),
-    tracePropagationTargets: splitTargets(env.RUNTIME_TRACE_PROPAGATION_TARGETS ?? ''),
+    graphqlApiUrl: env[RUNTIME_ENV_VAR_NAMES.graphqlApiUrl] ?? '',
+    sentryDsn: (env[RUNTIME_ENV_VAR_NAMES.sentryDsn] ?? '').trim(),
+    sentryTracesSampleRate: numberOrEmpty(env[RUNTIME_ENV_VAR_NAMES.sentryTracesSampleRate]),
+    analyticsId: (env[RUNTIME_ENV_VAR_NAMES.analyticsId] ?? '').trim(),
+    tracePropagationTargets: splitTargets(env[RUNTIME_ENV_VAR_NAMES.tracePropagationTargets] ?? ''),
   };
 }

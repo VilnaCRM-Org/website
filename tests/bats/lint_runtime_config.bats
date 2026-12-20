@@ -1,0 +1,56 @@
+#!/usr/bin/env bats
+#
+# Real-execution coverage for scripts/lint-runtime-config.mjs (issue #571 item 2),
+# complementing the Make-wrapper/argv-construction coverage in makefile_targets.bats.
+# These tests shell out to the real `node` binary against a real, seeded `out/`
+# directory rather than mocking the executor, so a defect in the script's own exit
+# code or message -- not just in how Make invokes it -- turns a test here red.
+
+load './test_helper.bash'
+
+SCRIPT_REL='scripts/lint-runtime-config.mjs'
+
+setup() {
+  OUT_DIR="$BATS_TEST_TMPDIR/out"
+  mkdir -p "$OUT_DIR"
+}
+
+run_lint() {
+  run node "$PROJECT_ROOT/$SCRIPT_REL" "$OUT_DIR"
+}
+
+@test "exits 0 over a clean export" {
+  printf '<!doctype html><title>Home</title>' >"$OUT_DIR/index.html"
+
+  run_lint
+  [ "$status" -eq 0 ]
+  assert_output_contains 'No build-time runtime-config values found'
+}
+
+@test "exits non-zero naming a seeded leaked NEXT_PUBLIC value" {
+  printf 'var u="https://leaked.example.com/graphql";' >"$OUT_DIR/chunk.js"
+
+  NEXT_PUBLIC_GRAPHQL_API_URL='https://leaked.example.com/graphql' run_lint
+  [ "$status" -eq 1 ]
+  assert_output_contains 'chunk.js'
+  assert_output_contains 'NEXT_PUBLIC_GRAPHQL_API_URL value leaked into the bundle'
+  assert_output_contains 'https://leaked.example.com/graphql'
+}
+
+@test "exits non-zero naming a seeded removed continuous-deployment header variable name" {
+  printf 'var h="NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER_NAME";' >"$OUT_DIR/chunk.js"
+
+  run_lint
+  [ "$status" -eq 1 ]
+  assert_output_contains 'chunk.js'
+  assert_output_contains 'NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER'
+}
+
+@test "exits non-zero naming a seeded removed aws-cf-cd- header name" {
+  printf 'var h="aws-cf-cd-staging";' >"$OUT_DIR/chunk.js"
+
+  run_lint
+  [ "$status" -eq 1 ]
+  assert_output_contains 'chunk.js'
+  assert_output_contains 'aws-cf-cd-'
+}

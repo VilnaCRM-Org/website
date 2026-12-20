@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Production-safety guardrail gate (issues #383, #375 and #380).
+// Production-safety guardrail gate (issues #383, #375, #380 and #571).
 //
-// Six invariants only ever hold in production, where no PR check watches
+// Seven invariants only ever hold in production, where no PR check watches
 // them, so each has already regressed silently at least once in this class of
 // repo. This gate is hermetic (it reads committed files, never the network) and
 // therefore runs inside `make lint` on every PR:
@@ -49,13 +49,20 @@
 //      write whose variable or value the gate cannot read is reported too:
 //      fail closed rather than guess. A line that only reads the file
 //      (`test -w "$GITHUB_ENV"`) is not a write.
+//   G. `deploy.yml`, `sandbox-creating.yml` and `sandbox-deleting.yml` must stay
+//      retired, and no workflow may assume an AWS role at all. The three
+//      workflows (and the sandbox lifecycle assertion this gate used to hold
+//      for them, issue #380 F2) were removed when the AWS accounts they
+//      deployed/ran through were emptied on 2026-12-11; a check phrased the old
+//      way (that a workflow starts a retired CodePipeline) would now fail
+//      unconditionally, with nothing left to find. This is the INVERSE: since
+//      no workflow is meant to assume an AWS role any more, reintroducing any
+//      of the three files, `aws-actions/configure-aws-credentials`, a
+//      `role-to-assume` input, or `aws sts assume-role` anywhere is itself the
+//      regression this assertion exists to catch, forcing a deliberate,
+//      reviewed change to this guard (and to assertions A/E) rather than a
+//      silent return of AWS access.
 //
-// A sandbox lifecycle assertion (the workflows that started the
-// `sandbox-creation`/`sandbox-deletion` CodePipelines) was removed when
-// `sandbox-creating.yml` and `sandbox-deleting.yml` were retired: the AWS
-// accounts those pipelines ran in were emptied on 2026-12-11, so a check that
-// a workflow starts them would now fail unconditionally rather than catch a
-// regression.
 // Collect-all-then-fail: every violation is reported in one run.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -122,6 +129,9 @@ const RELEASE_ACTIONS = [
   'ncipollo/release-action',
   'TriPSs/conventional-changelog-action',
 ];
+
+// Assertion G. Retired on 2026-12-11 (issue #380 F2); must stay retired.
+const RETIRED_WORKFLOWS = ['deploy.yml', 'sandbox-creating.yml', 'sandbox-deleting.yml'];
 
 const root = path.resolve(process.argv[2] ?? process.cwd());
 const failures = [];
@@ -805,6 +815,38 @@ function assertEdgeFunctionsFitQuota() {
   });
 }
 
+// Assertion G's inverted retirement guard: unlike A-F, which catch a missing
+// safeguard, this one catches the PRESENCE of something that is supposed to be
+// gone. `assumesAwsRoleDirectly` (assertion A/E's own detector) is reused so
+// "assumes an AWS role" means exactly the same thing here as everywhere else
+// in this gate.
+function assertRetiredAwsWorkflowsStayRetired(workflows) {
+  RETIRED_WORKFLOWS.forEach(file => {
+    if (fs.existsSync(path.join(root, WORKFLOW_DIR, file))) {
+      fail(
+        'G',
+        `${WORKFLOW_DIR}/${file} exists; it was retired on 2026-12-11 when the AWS account ` +
+          'it deployed/ran through was emptied. Reintroducing it needs a deliberate, ' +
+          'reviewed change to this guard (and to assertions A/E), not a silent return.'
+      );
+    }
+  });
+  workflows.forEach(workflow => {
+    stepsOf(workflow.doc)
+      .filter(assumesAwsRoleDirectly)
+      .forEach(step => {
+        fail(
+          'G',
+          `${WORKFLOW_DIR}/${workflow.file} (name: "${workflow.name}") assumes an AWS role ` +
+            `(${usesOf(step) || 'role-to-assume/aws sts assume-role'}); no workflow in this ` +
+            'repository is meant to do that since the sandbox and deploy workflows were ' +
+            'retired on 2026-12-11. Reintroducing AWS role assumption needs a deliberate, ' +
+            'reviewed change to this guard (and to assertions A/E), not a silent return.'
+        );
+      });
+  });
+}
+
 const workflows = loadWorkflows();
 const localActions = loadLocalActions();
 assertPrivilegedWorkflowsAreAlerted(workflows);
@@ -814,6 +856,7 @@ assertNoProductionSourceMaps();
 assertEdgeFunctionsFitQuota();
 assertRoleAssumingJobsDeclareEnvironment(workflows, localActions);
 assertCredentialsMaskedBeforePersisting(workflows, localActions);
+assertRetiredAwsWorkflowsStayRetired(workflows);
 
 if (failures.length > 0) {
   failures.forEach(failure => console.error(`::error::prod-guardrails: ${failure}`));

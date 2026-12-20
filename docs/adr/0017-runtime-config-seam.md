@@ -28,8 +28,9 @@ id="runtime-config">` data block carrying neutral, non-production placeholder va
   through `next/script` (`strategy="beforeInteractive"`, the serialized string passed as
   `children`) rather than a raw `<script>` with `dangerouslySetInnerHTML`: Next's own
   `pages/_document` renderer still assigns the string to the element's `__html` directly
-  (never through React's text-node escaping, so none of `serializeRuntimeConfig`'s `<`
-  escaping gets undone by an added `&quot;`), but the escape hatch lives inside `next/script`
+  (never through React's text-node escaping, so none of `serializeRuntimeConfig`'s
+  escaping — `<`, `>`, `&`, U+2028, U+2029 — gets undone by an added `&quot;`), but the
+  escape hatch lives inside `next/script`
   now, not in this repository's JSX, which is what satisfies the `react/no-danger` lint
   gate. The rendered element also carries a `data-nscript="beforeInteractive"` attribute
   Next adds itself; every reader/matcher of this block (`source.ts`'s
@@ -107,6 +108,16 @@ locale and the contact/policy links.
   S19.3/S7.8 must wire an init/entry step into one of those paths AND package the script
   with its `zod` dependency (bundle it, or ship `node_modules` into the runtime image) —
   this ADR's "one image serves every environment" benefit is therefore not yet realized.
+  Measured in this sandbox against a real `bun x next build` export (#571 item 10, detail
+  in `docs/runtime-config.md`'s T19.1.5 section): the export is small (6,715,083 bytes
+  across 160 files) and `fs.cpSync` copies it in ~6 ms on a local filesystem, so copy time
+  is very unlikely to be the pacing factor for container startup; the export ships no
+  `.br`/`.gz` precompressed sibling for any file, so a future precompression step must
+  keep those siblings in sync with this script's HTML rewrite itself; and whichever path
+  S19.3/S7.8 picks, the orchestrator's startup/readiness probe must not mark the pod Ready
+  until this step exits `0` — every failure mode here exits non-zero before
+  `copyBuildOutput` starts, so a blocked probe never serves a stale or partially-emptied
+  target directory.
 - `src/config/env.ts`'s https-or-loopback transport check (#378) now has two copies in
   spirit — one on the remaining build-time locale/contact fields (none of which need it)
   and one in `src/config/runtime/schema.ts` for `graphqlApiUrl`/`tracePropagationTargets`.

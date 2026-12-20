@@ -223,8 +223,11 @@ STUB
   assert_success
 
   assert_log_contains 'scripts/generateLocalization.mjs'
-  # `make` exports .env.production, so the ambient NEXT_PUBLIC_API_BASE_URL here is
-  # the real production API — exactly the value that must not reach servers[0].url.
+  # `.env.production` no longer carries NEXT_PUBLIC_API_BASE_URL at all (S19.1); the
+  # ambient value here comes from `.env`, which already points at mockoon -- this
+  # pin exists defensively, to keep the host build from drifting off the exact
+  # literal the container build bakes into servers[0].url, not to override a "real
+  # production API" value, since there is none left to override (#571 item 11).
   assert_log_contains 'node NEXT_PUBLIC_API_BASE_URL=http://mockoon:8080 scripts/patchSwaggerServer.mjs'
   assert_log_contains 'next build --webpack'
   assert_log_contains 'next-export-optimize-images'

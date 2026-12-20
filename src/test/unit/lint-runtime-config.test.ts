@@ -88,6 +88,30 @@ describe('lint-runtime-config script', () => {
       ]);
     });
 
+    it('reports the removed NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER_NAME variable name unconditionally (negative, #571 item 2)', () => {
+      fs.writeFileSync(
+        path.join(outDir, 'chunk.js'),
+        'var h="NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER_NAME";'
+      );
+
+      const hits = scanOutDir(outDir, {});
+
+      expect(hits).toEqual([
+        {
+          filePath: path.join(outDir, 'chunk.js'),
+          literal: 'NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER',
+        },
+      ]);
+    });
+
+    it('reports the removed aws-cf-cd- continuous-deployment header name unconditionally (negative, #571 item 2)', () => {
+      fs.writeFileSync(path.join(outDir, 'chunk.js'), 'var h="aws-cf-cd-staging";');
+
+      const hits = scanOutDir(outDir, {});
+
+      expect(hits).toEqual([{ filePath: path.join(outDir, 'chunk.js'), literal: 'aws-cf-cd-' }]);
+    });
+
     // Every LEAK_CHECK_ENV_VARS entry, not just one, must actually trip the
     // detector; NEXT_PUBLIC_DEVELOPMENT_API_URL and NEXT_PUBLIC_SENTRY_DSN had no
     // coverage at all before #550 pass 6 item 5 (both are URL-shaped, like the

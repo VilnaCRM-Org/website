@@ -37,7 +37,12 @@ site.
   `lighthouserc.*.js` collect URLs.
 - `NEXT_PUBLIC_API_BASE_URL` — Build-time, infra-only; read by
   `playwright.config.ts`, `src/test/e2e/**` and `src/test/memory-leak/**` (Node-side
-  test/build tooling, never the browser bundle).
+  test/build tooling, never baked into the JS bundle Next compiles) — but
+  `scripts/patchSwaggerServer.mjs` also reads it at build time (`getApiBaseUrl`) and
+  bakes it into `servers[0].url` of `public/swagger-schema.json`, which ships verbatim
+  into the static export and which the `/swagger` page's `useSwagger` hook `fetch`es
+  client-side (`src/features/swagger/hooks/useSwagger.ts`). It therefore DOES reach the
+  browser, just as a static JSON asset rather than through the bundle (#571 item 10).
 - `NEXT_PUBLIC_GRAPHQL_API_URL` — **Removed — now runtime**
   (`RUNTIME_GRAPHQL_API_URL`); formerly consumed by
   `src/features/landing/api/graphql/apollo.ts`.
@@ -81,10 +86,14 @@ reader on the paint path, one schema-validated layer used off that path.
   empty/absent). A document still carrying this after the init step has not been rendered.
 - `serialize.ts` — `serializeRuntimeConfig`, the one escaping routine both the build
   (`pages/_document.tsx`) and the init step (`scripts/render-runtime-config.mjs`) call to
-  turn a `RuntimeConfig` into the data block's text. It replaces every `<` with the JSON
-  unicode escape `\u003C` before embedding, which is sufficient to make `</script>`
-  unformable in the output; that escape round-trips back to `<` through an ordinary
-  `JSON.parse`, so the value is unchanged on the other side.
+  turn a `RuntimeConfig` into the data block's text. It replaces every `<`, `>`, `&`,
+  U+2028 (LINE SEPARATOR) and U+2029 (PARAGRAPH SEPARATOR) with its JSON unicode escape
+  (`\u003C`, `\u003E`, `\u0026`, `\u2028`, `\u2029`) before embedding — `<` and `>`
+  keep `</script>` and a CDATA-closing `]]>` from forming, `&` keeps a legacy SGML/XML
+  entity reference from forming, and the two separators keep the value from being read as
+  more than one JavaScript statement by a parser that treats them as line terminators
+  outside a string. Every escape round-trips back to its original character through an
+  ordinary `JSON.parse`, so the value is unchanged on the other side.
 - `schema.ts` — `runtimeConfigSchema` (Zod) and `validateRuntimeConfig`, used by the init
   step before it writes anything. `graphqlApiUrl` is the only required field and carries
   the same https-or-loopback transport rule `src/config/env.ts` used to enforce for
@@ -95,8 +104,14 @@ reader on the paint path, one schema-validated layer used off that path.
 - `from-env.ts` — `buildRuntimeConfigFromEnv`, the one mapping from `RUNTIME_*` to a
   not-yet-validated candidate, shared by the init step and `pages/_document.tsx`'s dev
   path below so there is exactly one place that knows the env-var names. `sentryDsn` and
-  `analyticsId` are trimmed; `graphqlApiUrl` is not (its validator is `z.url()`, which
-  rejects surrounding whitespace on its own).
+  `analyticsId` are trimmed; `graphqlApiUrl` is not explicitly trimmed by
+  `buildRuntimeConfigFromEnv`, but its validator is `z.url()` (zod 4.4.3, the pinned
+  version), which already trims leading/trailing whitespace itself before validating —
+  verified directly against the installed package (#571 item 10):
+  `z.url().safeParse('  https://api.example.com  ')` succeeds with
+  `data === 'https://api.example.com'`, not a rejection. `z.url()` does not otherwise
+  normalise the value (no trailing slash is added, unlike `new URL(...).href`), so the
+  trim is the only transform in play.
 - `document-runtime-config.ts` — `resolveDocumentRuntimeConfig`, `pages/_document.tsx`'s
   own resolution rule (below).
 - `source.ts` — `readRuntimeConfig`, the dependency-free paint-path reader. It has no
@@ -113,7 +128,7 @@ element. It renders that element with `next/script` (`strategy="beforeInteractiv
 the serialized string passed as `children`) rather than a raw `<script>` with
 `dangerouslySetInnerHTML`: Next's `pages/_document` runtime still assigns the string
 directly to the element's HTML without passing it through React's text-node escaping (so
-`serializeRuntimeConfig`'s `<` → `\u003C` escaping survives untouched, with no added
+`serializeRuntimeConfig`'s escaping (`<`, `>`, `&`, U+2028, U+2029) survives untouched, with no added
 `&quot;`), but that happens inside `next/script`, not in this repository's JSX — which is
 what keeps the `react/no-danger` ESLint rule clean on `pages/_document.tsx`. The rendered
 tag also carries a `data-nscript="beforeInteractive"` attribute Next adds on its own; both
@@ -176,16 +191,30 @@ from):
 1. Refuses an unsafe `targetDir` (`assertSafeTargetDir`) before anything is touched: empty,
    `.`, equal to the source directory, containing it, or sitting inside it all exit
    non-zero with a clear message, naming the target — any of those would otherwise empty or
-   copy over the very tree the render step is about to read from.
+   copy over the very tree the render step is about to read from. The same applies, checked
+   independently via `fs.realpathSync`, when the canonical target equals OR is an ancestor
+   of the script's own canonical current directory (a symlink alias included): emptying
+   either would delete the process's own working directory out from under it, regardless of
+   how `sourceDir` relates to it (#571 item 5).
 2. Builds a candidate config from `RUNTIME_GRAPHQL_API_URL`, `RUNTIME_SENTRY_DSN`,
    `RUNTIME_SENTRY_TRACES_SAMPLE_RATE`, `RUNTIME_ANALYTICS_ID` and
    `RUNTIME_TRACE_PROPAGATION_TARGETS` (comma-separated) via the shared
    `buildRuntimeConfigFromEnv` (`src/config/runtime/from-env.ts`).
-3. Validates it with the same `validateRuntimeConfig` the schema module exports. A missing
-   `RUNTIME_GRAPHQL_API_URL` (or any other invalid field) exits non-zero, naming the field.
+3. Validates it with the same `validateRuntimeConfig` the schema module exports, which
+   names a failing field by its internal schema key (`graphqlApiUrl`, `analyticsId`, …) —
+   meaningless to the operator who set a `RUNTIME_*` env var and never sees the schema. A
+   missing `RUNTIME_GRAPHQL_API_URL` (or any other invalid field) therefore exits
+   non-zero naming the OPERATOR env var, not the schema key: the script rewrites every
+   schema key the thrown message names back to its env var through the single mapping
+   `RUNTIME_ENV_VAR_NAMES` (`src/config/runtime/from-env.ts`) before printing it (#571
+   item 3).
 4. Runs `assertNoProductionLoopback`: when `RUNTIME_ENVIRONMENT=production`, a
-   `graphqlApiUrl` or `tracePropagationTargets` entry that resolves to `localhost`,
-   `127.0.0.1` or `[::1]` exits non-zero, naming the offending key (e.g.
+   `graphqlApiUrl` or `tracePropagationTargets` entry that resolves to `localhost`
+   (including a trailing-dot `localhost.`, `*.localhost`), any IPv4 address in
+   `127.0.0.0/8` (not only `127.0.0.1`), the unspecified address `0.0.0.0`, `[::1]`, or an
+   IPv4-mapped IPv6 literal embedding any of those IPv4 addresses (e.g.
+   `[::ffff:127.0.0.1]`, which WHATWG's `URL` canonicalises to the hex-group form
+   `[::ffff:7f00:1]`) exits non-zero, naming the offending key (e.g.
    `RUNTIME_GRAPHQL_API_URL (graphqlApiUrl=...)`) — a loopback endpoint is reachable only
    from inside that one container, so shipping it to production browsers silently breaks
    sign-up instead of failing the deploy loudly. Dev, the e2e harness (below) and the test
@@ -197,6 +226,43 @@ from):
    block before **and** after the rewrite. A document with zero or more than one block
    fails the run, naming the file.
 
+**What S19.3/S7.8 needs to know before wiring this in** (#571 item 10, measured in this
+sandbox against a real `bun x next build` export, not estimated):
+
+- **Image variant.** This repository's `production` Dockerfile stage serves `out/` with
+  `serve` alone and ships no `node_modules`, so the script cannot run unmodified inside
+  that image (`docs/adr/0017-runtime-config-seam.md` already records this as an open
+  cost). The init step therefore needs either a bundled, dependency-free copy of the
+  script (it imports only `zod`, so bundling is a single dependency to inline) run from
+  the `production` image itself, or a separate node-capable init container/image that
+  shares the orchestrator-provided volumes with `production` — a plain `kubectl exec`
+  into the `production` container cannot work, since that image has no `node` binary
+  either.
+- **Copy time and size.** A real `bun x next build` export in this sandbox was
+  **6,715,083 bytes (≈6.4 MiB) across 160 files**. `copyBuildOutput`'s `fs.cpSync`
+  (recursive, same-filesystem) copied that export in **~6 ms** in this sandbox; a real
+  orchestrator's `emptyDir` volume (overlay or network-backed, under real I/O
+  contention) should budget more, but the export is small enough that copy time is very
+  unlikely to be the pacing factor for container startup — the dominant cost is almost
+  certainly image pull and `next build`/export itself (the measured build+export above
+  took ~35 s end to end), not this init step.
+- **Startup-probe note.** The init step exits non-zero on every failure mode above
+  (unsafe target, invalid/missing config, a document with the wrong block count) and
+  never partially renders a broken target — `copyBuildOutput` only starts after
+  validation succeeds. The orchestrator must therefore treat this step the way it treats
+  any init container: the pod must not become `Ready` (and the main container must not
+  start serving) until the init step exits `0`; a non-zero exit must block startup rather
+  than let the web server serve `RUNTIME_CONFIG_TARGET_DIR`'s stale or partially-emptied
+  contents.
+- **Precompressed siblings.** The real export above shipped **no `.br`/`.gz` sibling
+  files** anywhere under `out/` (`next export` does not generate them, and nothing else
+  in this build pipeline does either). `renderAll` only rewrites `*.html` documents in
+  place and never regenerates or touches a compressed sibling, so if S19.3/S7.8 adds a
+  precompression step upstream of this one, it must keep any `.br`/`.gz` copy of a
+  rewritten `*.html` file in sync itself (re-compress after the rewrite, or precompress
+  after the init step runs) — this script has no knowledge of compressed siblings and
+  will silently leave a stale one behind otherwise.
+
 `make render-runtime-config` runs it locally with `OUT_DIR` (default `out`) and
 `RUNTIME_CONFIG_TARGET_DIR`. This is the same command a container's init/entry step runs;
 nothing here is Docker-specific. This repository's production image `Dockerfile` does not
@@ -207,9 +273,12 @@ render-runtime-config` (or the script directly) against the orchestrator-provide
 ## T19.1.6 — `make lint-runtime-config`
 
 `scripts/lint-runtime-config.mjs` scans a built `out/` directory, before the render step
-runs, for two kinds of leak:
+runs, for three kinds of leak:
 
 - The literal legacy origin `api.vilnacrm.com`, unconditionally.
+- The removed continuous-deployment header's variable-name prefix
+  (`NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER`) and the header name it sent
+  (`aws-cf-cd-`), unconditionally (T19.1.4 below; WEB-FR-4).
 - The current build environment's **value** of any of the six migrated `NEXT_PUBLIC_*`
   variables (`NEXT_PUBLIC_GRAPHQL_API_URL`, `NEXT_PUBLIC_API_URL`,
   `NEXT_PUBLIC_DEVELOPMENT_API_URL`, `NEXT_PUBLIC_SENTRY_DSN`,
@@ -232,12 +301,14 @@ for them. Widening `scripts/lint-runtime-config.mjs` to cover them is S19.8b's j
 `make lint-runtime-config` is **not** folded into the `lint`/`CI_LINT_TARGETS` aggregates
 `CLAUDE.md` documents today. Adding a ninth gate to that documented composition is a
 deliberate, separately-reviewed change (`CLAUDE.md` is outside this story's change
-surface). Instead it runs as its own step in `.github/workflows/build-artifact.yml`'s
-`build-artifact` job, right after `make build-out` and before that job validates the
-same export — the one place in CI that already builds a real `out/` on the host. The
-step passes `EXEC_MODE=host`: that job never starts the dev container, and the script
-needs nothing beyond `node:fs`/`node:path`, the same reason `lint-pins` and
-`lint-placeholders` run host-only.
+surface). The `make` target itself stays `EXEC_MODE=host`-friendly for local use (the
+script needs nothing beyond `node:fs`/`node:path`, the same reason `lint-pins` and
+`lint-placeholders` run host-only), but in CI the scan runs by calling
+`scripts/lint-runtime-config.mjs` directly (not through `make`) from
+`scripts/ci/validate-build-artifact.sh` (issue #571), which `.github/workflows/build-artifact.yml`'s
+`build-artifact` job runs right after `make build-out` — the one place in CI that already
+builds a real `out/` on the host. That keeps the leak scan and the rest of the artifact
+validation as one gate instead of two separate steps scanning the same export.
 
 ## T19.1.4 — removed: the AWS continuous-deployment header
 
@@ -280,7 +351,11 @@ used to be sent from.
   entry only when `RUNTIME_ENVIRONMENT=production`, naming the offending key.
 - `src/test/unit/lint-runtime-config.test.ts` — the lint script's literal-leak scan,
   including the length/URL-shape filter in both directions (a short scalar is never
-  flagged; a long or URL-shaped leak-check value still is).
+  flagged; a long or URL-shaped leak-check value still is) and the unconditional
+  continuous-deployment header literals. `tests/bats/lint_runtime_config.bats` covers the
+  same script through a real `node` invocation over a seeded `out/` directory, and
+  `tests/bats/validate_build_artifact.bats` covers it wired into
+  `scripts/ci/validate-build-artifact.sh`.
 - `src/test/e2e/runtime-config.spec.ts` — one build, two runtime configurations each
   rendered by the real render step into its own `os.tmpdir()`-rooted directory and served
   on its own OS-assigned free port (`test.describe.configure({ mode: 'serial' })` keeps the

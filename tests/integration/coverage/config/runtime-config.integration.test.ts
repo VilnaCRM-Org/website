@@ -15,7 +15,7 @@
 import { RUNTIME_CONFIG_ELEMENT_ID } from '@/config/runtime/constants';
 import { NEUTRAL_RUNTIME_CONFIG } from '@/config/runtime/defaults';
 import { resolveDocumentRuntimeConfig } from '@/config/runtime/document-runtime-config';
-import { buildRuntimeConfigFromEnv } from '@/config/runtime/from-env';
+import { buildRuntimeConfigFromEnv, RUNTIME_ENV_VAR_NAMES } from '@/config/runtime/from-env';
 import { runtimeConfigSchema, validateRuntimeConfig } from '@/config/runtime/schema';
 import { serializeRuntimeConfig } from '@/config/runtime/serialize';
 import { readRuntimeConfig } from '@/config/runtime/source';
@@ -110,6 +110,18 @@ describe('runtime config schema validation (integration)', () => {
       expect(() => validateRuntimeConfig({ ...VALID_CONFIG, analyticsId })).toThrow(/analyticsId/);
     }
   );
+});
+
+describe('RUNTIME_ENV_VAR_NAMES (integration, #571 item 3)', () => {
+  it('maps every RuntimeConfigCandidate key to its own RUNTIME_* env var', () => {
+    expect(RUNTIME_ENV_VAR_NAMES).toEqual({
+      graphqlApiUrl: 'RUNTIME_GRAPHQL_API_URL',
+      sentryDsn: 'RUNTIME_SENTRY_DSN',
+      sentryTracesSampleRate: 'RUNTIME_SENTRY_TRACES_SAMPLE_RATE',
+      analyticsId: 'RUNTIME_ANALYTICS_ID',
+      tracePropagationTargets: 'RUNTIME_TRACE_PROPAGATION_TARGETS',
+    });
+  });
 });
 
 describe('buildRuntimeConfigFromEnv (integration, #550 pass 4 items A/H)', () => {

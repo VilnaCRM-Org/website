@@ -120,7 +120,13 @@ YAML
     "$FIXTURE/.github/workflows/ci-health-alerts.yml"
 
   run_guardrails
-  [ "$status" -eq 0 ]
+  # Assertion G now unconditionally fails any AWS role assumption regardless of
+  # alert coverage or environment (#571 item 8), so the overall gate stays red;
+  # this test's own concern is that A and E specifically stay quiet.
+  [ "$status" -eq 1 ]
+  assert_output_contains '[G]'
+  refute_output_contains '[A]'
+  refute_output_contains '[E]'
 }
 
 @test "exempts a privileged workflow that only runs on pull requests" {
@@ -142,7 +148,13 @@ jobs:
 YAML
 
   run_guardrails
-  [ "$status" -eq 0 ]
+  # Assertion G has no trigger exemption, unlike A and E (#571 item 8): any AWS
+  # role assumption fails the gate regardless of trigger, so the overall gate
+  # stays red; this test's own concern is that A and E specifically stay quiet.
+  [ "$status" -eq 1 ]
+  assert_output_contains '[G]'
+  refute_output_contains '[A]'
+  refute_output_contains '[E]'
 }
 
 @test "fails on an unwatched privileged workflow added on a push trigger" {
@@ -404,7 +416,12 @@ write_privileged_push_workflow() {
   write_privileged_push_workflow '    environment: production'
 
   run_guardrails
-  [ "$status" -eq 0 ]
+  # Assertion G now unconditionally fails any AWS role assumption (#571 item 8),
+  # so the overall gate stays red even though E itself is satisfied; this
+  # test's own concern is that E specifically stays quiet.
+  [ "$status" -eq 1 ]
+  assert_output_contains '[G]'
+  refute_output_contains '[E]'
 }
 
 @test "rejects an environment mapping that names no environment" {
@@ -1063,4 +1080,68 @@ PY
   [ "$status" -eq 1 ]
   assert_output_contains '[D]'
   assert_output_contains 'scripts/cloudfront_security_headers.js is missing'
+}
+
+# --- Assertion G: the retired AWS workflows must stay retired (issue #571 item 8) ----
+
+@test "fails when sandbox-creating.yml is reintroduced" {
+  printf 'name: sandbox creating\non:\n  push:\n    branches: [main]\njobs:\n  noop:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo noop\n' \
+    >"$FIXTURE/.github/workflows/sandbox-creating.yml"
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[G]'
+  assert_output_contains '.github/workflows/sandbox-creating.yml exists'
+}
+
+@test "fails when sandbox-deleting.yml is reintroduced" {
+  printf 'name: sandbox deleting\non:\n  push:\n    branches: [main]\njobs:\n  noop:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo noop\n' \
+    >"$FIXTURE/.github/workflows/sandbox-deleting.yml"
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[G]'
+  assert_output_contains '.github/workflows/sandbox-deleting.yml exists'
+}
+
+@test "fails when deploy.yml is reintroduced" {
+  printf 'name: deploy\non:\n  push:\n    branches: [main]\njobs:\n  noop:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo noop\n' \
+    >"$FIXTURE/.github/workflows/deploy.yml"
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[G]'
+  assert_output_contains '.github/workflows/deploy.yml exists'
+}
+
+@test "fails when any workflow assumes an AWS role, even one exempt from assertions A and E" {
+  # Scoped to pull_request alone: watched by assertion A (so A stays silent) and the one
+  # trigger assertion E exempts from the environment requirement (so E stays silent too).
+  # Only assertion G's blanket "no AWS role at all any more" should fire here.
+  cat >"$FIXTURE/.github/workflows/example-aws-pr.yml" <<YAML
+name: example aws pr
+on:
+  pull_request:
+jobs:
+  example:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: arn:aws:iam::1234:role/example
+YAML
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[G]'
+  assert_output_contains 'example-aws-pr.yml'
+  assert_output_contains 'assumes an AWS role'
+  refute_output_contains '[A]'
+  refute_output_contains '[E]'
+}
+
+@test "the committed repository reintroduces none of the retired workflows or AWS role assumption" {
+  run_guardrails
+  [ "$status" -eq 0 ]
+  refute_output_contains '[G]'
 }

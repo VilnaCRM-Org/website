@@ -11,9 +11,11 @@ The site is a static export ([ADR 0001](adr/0001-static-export-s3-cloudfront.md)
 AWS accounts this topology deployed through were emptied on 2026-12-11, and this
 repository's CI no longer triggers a production deployment build or publish — `deploy.yml`,
 the workflow that used to do that, was retired with them. Other workflows still build the
-same static export for their own purposes — `release-provenance.yml`'s `out/version.json`
-attestation and `build-artifact.yml`'s edge-allowlist check both run `make build-out` on
-every push/PR — they just never publish what they build to production:
+same static export for their own purposes, each on its own trigger —
+`release-provenance.yml`'s `out/version.json` attestation runs `make build-out` on every
+**push to `main`**, and `build-artifact.yml`'s edge-allowlist check runs it on every
+**pull request** targeting `main` — they just never publish what they build to
+production:
 
 ```text
 (historical, retired 2026-12-11)

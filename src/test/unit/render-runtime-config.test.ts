@@ -369,6 +369,39 @@ describe('render-runtime-config script', () => {
         fs.rmSync(childCwd, { recursive: true, force: true });
       }
     });
+
+    // Equal-to-cwd was the pass 9 fix above; an ancestor of the cwd is just as
+    // catastrophic and was not yet covered: emptying it would delete the cwd itself
+    // (and everything else beside it) out from under the running process (#571 item 5).
+    // Same out-of-process reasoning as the test above: this must resolve "." against the
+    // REAL process cwd, so the child's cwd is a nested temp directory and targetDir is
+    // literally that directory's PARENT -- no symlink needed, since this is a plain
+    // ancestor relationship rather than a resolved alias.
+    it('rejects a target dir that is an ancestor of the cwd, before anything is emptied (negative, #571 item 5)', () => {
+      const parentDir = makeTempDir('runtime-config-ancestor-');
+      const childCwd = path.join(parentDir, 'child');
+      fs.mkdirSync(childCwd);
+      const canaryPath = path.join(childCwd, 'canary.txt');
+      fs.writeFileSync(canaryPath, 'canary');
+
+      try {
+        const result = spawnSync(
+          process.execPath,
+          [
+            path.resolve(__dirname, '../../../scripts/render-runtime-config.mjs'),
+            sourceDir,
+            parentDir,
+          ],
+          { cwd: childCwd, encoding: 'utf8' }
+        );
+
+        expect(result.status).toBe(1);
+        expect(result.stderr).toMatch(/ancestor/);
+        expect(fs.existsSync(canaryPath)).toBe(true);
+      } finally {
+        fs.rmSync(parentDir, { recursive: true, force: true });
+      }
+    });
   });
 
   describe('assertNoProductionLoopback (#550 pass 4 item B)', () => {
@@ -405,6 +438,29 @@ describe('render-runtime-config script', () => {
       ['0x7f.1 (hex+decimal IPv4)', 'http://0x7f.1:4000/graphql'],
     ])(
       'rejects a loopback graphqlApiUrl spelled as %s, naming the key, in production (negative)',
+      (_label, graphqlApiUrl) => {
+        expect(() =>
+          assertNoProductionLoopback(
+            { ...NEUTRAL_CONFIG, graphqlApiUrl },
+            { RUNTIME_ENVIRONMENT: 'production' }
+          )
+        ).toThrow(/graphqlApiUrl/);
+      }
+    );
+
+    it.each([
+      ['a trailing-dot localhost', 'http://localhost.:4000/graphql'],
+      ['127.0.0.2, a non-.1 address in 127.0.0.0/8', 'http://127.0.0.2:4000/graphql'],
+      ['127.255.255.254, the top of 127.0.0.0/8', 'http://127.255.255.254:4000/graphql'],
+      ['0.0.0.0', 'http://0.0.0.0:4000/graphql'],
+      ['an IPv4-mapped IPv6 127.0.0.1', 'http://[::ffff:127.0.0.1]:4000/graphql'],
+      ['an IPv4-mapped IPv6 127.0.0.2', 'http://[::ffff:127.0.0.2]:4000/graphql'],
+      [
+        'an IPv4-mapped IPv6 in its canonical hex-group form',
+        'http://[::ffff:7f00:1]:4000/graphql',
+      ],
+    ])(
+      'rejects a loopback graphqlApiUrl spelled as %s, naming the key, in production (negative, #571 item 4)',
       (_label, graphqlApiUrl) => {
         expect(() =>
           assertNoProductionLoopback(
@@ -512,11 +568,82 @@ describe('render-runtime-config script', () => {
       expect(testConfig.graphqlApiUrl).not.toBe(prodConfig.graphqlApiUrl);
     });
 
-    it('exits non-zero naming the missing required value (negative)', () => {
+    it('exits non-zero naming the missing required value by its OPERATOR env var name, not the schema key (negative, #571 item 3)', () => {
       const targetDir = makeTargetDir();
 
       expect(() => run({ sourceDir, targetDir, env: {} })).toThrow('process.exit was called');
-      expect(stderr.mock.calls.some(call => String(call[0]).includes('graphqlApiUrl'))).toBe(true);
+      expect(
+        stderr.mock.calls.some(call => String(call[0]).includes('RUNTIME_GRAPHQL_API_URL'))
+      ).toBe(true);
+      expect(stderr.mock.calls.some(call => String(call[0]).includes('graphqlApiUrl'))).toBe(false);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it('exits non-zero naming an invalid analyticsId by RUNTIME_ANALYTICS_ID, not the schema key (negative, #571 item 3)', () => {
+      const targetDir = makeTargetDir();
+
+      expect(() =>
+        run({
+          sourceDir,
+          targetDir,
+          env: {
+            RUNTIME_GRAPHQL_API_URL: 'https://api.example.com/graphql',
+            RUNTIME_ANALYTICS_ID: '<script>',
+          },
+        })
+      ).toThrow('process.exit was called');
+      expect(stderr.mock.calls.some(call => String(call[0]).includes('RUNTIME_ANALYTICS_ID'))).toBe(
+        true
+      );
+      expect(stderr.mock.calls.some(call => String(call[0]).includes('analyticsId'))).toBe(false);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it('exits non-zero naming an out-of-range sample rate by RUNTIME_SENTRY_TRACES_SAMPLE_RATE, not the schema key (negative, #571 item 3)', () => {
+      const targetDir = makeTargetDir();
+
+      expect(() =>
+        run({
+          sourceDir,
+          targetDir,
+          env: {
+            RUNTIME_GRAPHQL_API_URL: 'https://api.example.com/graphql',
+            RUNTIME_SENTRY_TRACES_SAMPLE_RATE: '2',
+          },
+        })
+      ).toThrow('process.exit was called');
+      expect(
+        stderr.mock.calls.some(call =>
+          String(call[0]).includes('RUNTIME_SENTRY_TRACES_SAMPLE_RATE')
+        )
+      ).toBe(true);
+      expect(
+        stderr.mock.calls.some(call => String(call[0]).includes('sentryTracesSampleRate'))
+      ).toBe(false);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it('exits non-zero naming an invalid tracePropagationTargets entry by its env var, not the schema key (negative, #571 item 3)', () => {
+      const targetDir = makeTargetDir();
+
+      expect(() =>
+        run({
+          sourceDir,
+          targetDir,
+          env: {
+            RUNTIME_GRAPHQL_API_URL: 'https://api.example.com/graphql',
+            RUNTIME_TRACE_PROPAGATION_TARGETS: 'http://api.example.com',
+          },
+        })
+      ).toThrow('process.exit was called');
+      expect(
+        stderr.mock.calls.some(call =>
+          String(call[0]).includes('RUNTIME_TRACE_PROPAGATION_TARGETS')
+        )
+      ).toBe(true);
+      expect(
+        stderr.mock.calls.some(call => String(call[0]).includes('tracePropagationTargets'))
+      ).toBe(false);
       expect(exitSpy).toHaveBeenCalledWith(1);
     });
 

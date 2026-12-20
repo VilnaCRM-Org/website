@@ -335,3 +335,24 @@ setup() {
   [ "$status" -eq 1 ]
   assert_output_contains 'over budget'
 }
+
+@test "fails when the export leaks a removed continuous-deployment header name (issue #571 item 2)" {
+  # scripts/lint-runtime-config.mjs runs over this same out dir; prove the
+  # validator itself fails closed on that gate rather than only the separate
+  # build-artifact.yml step.
+  make_valid_artifact "$ARTIFACT"
+  printf 'var h="aws-cf-cd-staging";' >"$ARTIFACT/_next/static/chunks/leak.js"
+
+  run_validator "$ARTIFACT"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'aws-cf-cd-'
+}
+
+@test "fails when the export leaks a build-time NEXT_PUBLIC_* value still set in the environment (issue #571 item 2)" {
+  make_valid_artifact "$ARTIFACT"
+  printf 'var u="https://leaked.example.com/graphql";' >"$ARTIFACT/_next/static/chunks/leak.js"
+
+  NEXT_PUBLIC_GRAPHQL_API_URL='https://leaked.example.com/graphql' run_validator "$ARTIFACT"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'NEXT_PUBLIC_GRAPHQL_API_URL value leaked into the bundle'
+}

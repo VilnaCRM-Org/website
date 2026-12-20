@@ -396,10 +396,14 @@ endif
 
 HOST_STACK_SCRIPT           = ./scripts/ci/host-stack.sh
 HOST_SITE_URL               = http://$(WEBSITE_DOMAIN):$(NEXT_PUBLIC_PROD_PORT)
-# `make` exports .env.production, whose NEXT_PUBLIC_API_BASE_URL is the real
-# production API — but two swagger e2e specs assert the value the container build
-# bakes into servers[0].url. Pin the patch step so the host build emits the same
-# artifact the container build does.
+# `.env.production` no longer carries NEXT_PUBLIC_API_BASE_URL at all (S19.1,
+# docs/runtime-config.md) — it would otherwise fall back to `.env`'s own
+# NEXT_PUBLIC_API_BASE_URL=http://${MOCKOON_HOST}:${MOCKOON_PORT}, the same literal
+# the container build bakes into servers[0].url. Two swagger e2e specs assert that
+# exact baked value, so this pin exists defensively, to keep the host build's patch
+# step from drifting off that literal even if a future `.env`/`.env.production`
+# change moves the variable again; it does not override a "real production API"
+# value today, because there is none left to override.
 SWAGGER_SERVER_URL          = http://$(MOCKOON_HOST):$(MOCKOON_PORT)
 HOST_STACK_CMD              = env PORT=$(NEXT_PUBLIC_PROD_PORT) \
                               WEBSITE_DOMAIN=$(WEBSITE_DOMAIN) \
