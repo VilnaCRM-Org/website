@@ -47,8 +47,7 @@ export interface HeaderRule {
   readonly headers: ReadonlyArray<readonly [string, string]>;
 }
 
-export class ServingPolicy {
-  constructor(raw: unknown);
+export interface ServingPolicyInstance {
   readonly directories: readonly string[];
   readonly files: readonly string[];
   readonly extensions: readonly string[];
@@ -59,58 +58,105 @@ export class ServingPolicy {
   readonly page404Path: string;
 }
 
-export class RewriteSources {
-  static forRoute(route: string): string[];
-  static denied(files: readonly string[], sources: Iterable<string>): string[];
-}
+export declare const ServingPolicy: {
+  new (raw: unknown): ServingPolicyInstance;
+  readonly prototype: ServingPolicyInstance;
+};
+export type ServingPolicy = ServingPolicyInstance;
 
-export class HeaderSet {
-  constructor(securityHeaders: unknown, policy: ServingPolicy);
+export declare const RewriteSources: {
+  forRoute(route: string): string[];
+  denied(files: readonly string[], sources: Iterable<string>): string[];
+};
+
+export interface HeaderSetInstance {
   readonly security: ReadonlyArray<readonly [string, string]>;
   rules(): HeaderRule[];
 }
 
-export class RewriteTable {
-  constructor(routes: unknown, policy: ServingPolicy);
+export declare const HeaderSet: {
+  new (securityHeaders: unknown, policy: ServingPolicyInstance): HeaderSetInstance;
+  readonly prototype: HeaderSetInstance;
+};
+export type HeaderSet = HeaderSetInstance;
+
+export interface RewriteTableInstance {
   readonly routes: readonly RewriteEntry[];
   readonly denied: readonly RewriteEntry[];
   entries(): RewriteEntry[];
 }
 
-export class TomlWriter {
+export declare const RewriteTable: {
+  new (routes: unknown, policy: ServingPolicyInstance): RewriteTableInstance;
+  readonly prototype: RewriteTableInstance;
+};
+export type RewriteTable = RewriteTableInstance;
+
+type TomlScalar = string | number | boolean;
+type TomlEntries = ReadonlyArray<readonly [string, TomlScalar]>;
+
+export interface TomlWriterInstance {
   string(value: string): string;
-  value(value: string | number | boolean): string;
+  value(value: TomlScalar): string;
   key(name: string): string;
-  pairs(entries: ReadonlyArray<readonly [string, string | number | boolean]>): string;
-  table(name: string, entries: ReadonlyArray<readonly [string, string | number | boolean]>): string;
-  arrayTable(
-    name: string,
-    entries: ReadonlyArray<readonly [string, string | number | boolean]>
-  ): string;
+  pairs(entries: TomlEntries): string;
+  table(name: string, entries: TomlEntries): string;
+  arrayTable(name: string, entries: TomlEntries): string;
 }
 
-export class YamlWriter {
-  scalar(value: string | number | boolean): string;
+export declare const TomlWriter: {
+  new (): TomlWriterInstance;
+  readonly prototype: TomlWriterInstance;
+};
+export type TomlWriter = TomlWriterInstance;
+
+export interface YamlWriterInstance {
+  scalar(value: TomlScalar): string;
   key(name: string): string;
   lines(value: Readonly<Record<string, unknown>>, indent?: number): string[];
   document(value: Readonly<Record<string, unknown>>): string;
 }
 
-export class EdgeConfig {
-  constructor(policy: ServingPolicy, headers: HeaderSet);
+export declare const YamlWriter: {
+  new (): YamlWriterInstance;
+  readonly prototype: YamlWriterInstance;
+};
+export type YamlWriter = YamlWriterInstance;
+
+export interface EdgeConfigInstance {
   value(): Record<string, unknown>;
   render(): string;
 }
 
-export class NotFoundDocument {
-  constructor(notFound: NotFoundPolicy);
+export declare const EdgeConfig: {
+  new (policy: ServingPolicyInstance, headers: HeaderSetInstance): EdgeConfigInstance;
+  readonly prototype: EdgeConfigInstance;
+};
+export type EdgeConfig = EdgeConfigInstance;
+
+export interface NotFoundDocumentInstance {
   render(): string;
 }
 
-export class ServingConfigGenerator {
-  constructor(inputs: { policy: unknown; routes: unknown; securityHeaders: unknown });
+export declare const NotFoundDocument: {
+  new (notFound: NotFoundPolicy): NotFoundDocumentInstance;
+  readonly prototype: NotFoundDocumentInstance;
+};
+export type NotFoundDocument = NotFoundDocumentInstance;
+
+export interface ServingConfigGeneratorInstance {
   generate(): { toml: string; html: string; edge: string };
 }
+
+export declare const ServingConfigGenerator: {
+  new (inputs: {
+    policy: unknown;
+    routes: unknown;
+    securityHeaders: unknown;
+  }): ServingConfigGeneratorInstance;
+  readonly prototype: ServingConfigGeneratorInstance;
+};
+export type ServingConfigGenerator = ServingConfigGeneratorInstance;
 
 export interface ServingConfigResult {
   readonly ok: boolean;

@@ -114,74 +114,73 @@ export interface CliEnvironment {
 /** The usage line of the CLI. */
 export const USAGE: string;
 
-export class Annotation {
+export declare const Annotation: {
   /** A GitHub `::error::` workflow command with the message escaped. */
-  static error(message: string): string;
-}
+  error(message: string): string;
+};
 
-export class UriPath {
-  static isSafe(value: unknown): boolean;
-  static extension(value: string): string;
-}
+export declare const UriPath: {
+  isSafe(value: unknown): boolean;
+  extension(value: string): string;
+};
 
-export class Siblings {
-  static originalOf(value: string): string | null;
-  static of(value: string): string[];
-  static isCompressible(value: string): boolean;
-}
+export declare const Siblings: {
+  originalOf(value: string): string | null;
+  of(value: string): string[];
+  isCompressible(value: string): boolean;
+};
 
-export class Timestamp {
+export declare const Timestamp: {
   /** Epoch milliseconds of a strict ISO 8601 date-time. Throws otherwise. */
-  static parse(value: unknown, label: string): number;
-}
+  parse(value: unknown, label: string): number;
+};
 
-export class AllowList {
-  constructor(policy: unknown);
+export interface AllowListInstance {
   /** The exact files of the policy, sorted. */
-  get files(): string[];
+  readonly files: string[];
   /** Whether an original (not a `.br` / `.gz` sibling) is served. */
   isServed(value: string): boolean;
   /** Whether a path is a served original or the sibling of one. */
   isKept(value: string): boolean;
 }
 
-export class ChunkIndex {
-  static isChunk(value: string): boolean;
-  static of(paths: readonly string[]): string[];
-  static validate(value: unknown, label: string): string[];
-}
+export declare const AllowList: {
+  new (policy: unknown): AllowListInstance;
+  readonly prototype: AllowListInstance;
+};
+export type AllowList = AllowListInstance;
 
-export class RetentionManifest {
-  static parse(value: unknown): RetentionManifestDocument;
-}
+export declare const ChunkIndex: {
+  isChunk(value: string): boolean;
+  of(paths: readonly string[]): string[];
+  validate(value: unknown, label: string): string[];
+};
 
-export class RetentionPlanner {
-  static plan(input: PlanInput): RetentionPlan;
-}
+export declare const RetentionManifest: {
+  parse(value: unknown): RetentionManifestDocument;
+};
 
-export class ServedRoutes {
-  static of(
-    routes: unknown,
-    unrouted?: readonly string[]
-  ): { sources: string[]; targets: string[] };
-  static denySources(files: readonly string[], sources: readonly string[]): string[];
-}
+export declare const RetentionPlanner: {
+  plan(input: PlanInput): RetentionPlan;
+};
 
-export class ListingVerifier {
-  static verify(input: VerifyInput): string[];
-}
+export declare const ServedRoutes: {
+  of(routes: unknown, unrouted?: readonly string[]): { sources: string[]; targets: string[] };
+  denySources(files: readonly string[], sources: readonly string[]): string[];
+};
 
-export class ServedRootBuilder {
-  static build(input: BuildInput): BuildResult;
-}
+export declare const ListingVerifier: {
+  verify(input: VerifyInput): string[];
+};
 
-export class CliArguments {
-  static parse(argv: readonly string[]): ParsedArguments;
-}
+export declare const ServedRootBuilder: {
+  build(input: BuildInput): BuildResult;
+};
 
-export class ServedRootCli {
-  static run(
-    argv: readonly string[],
-    environment: CliEnvironment
-  ): { code: number; lines: string[] };
-}
+export declare const CliArguments: {
+  parse(argv: readonly string[]): ParsedArguments;
+};
+
+export declare const ServedRootCli: {
+  run(argv: readonly string[], environment: CliEnvironment): { code: number; lines: string[] };
+};

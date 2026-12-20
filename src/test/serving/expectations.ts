@@ -5,7 +5,10 @@ import { expect } from '@playwright/test';
 
 import { headerValue, type RawResponse } from './raw-http';
 
-/** Shared assertions of the serving spec: the 404 shape (WEB-FR-12), the six headers (WEB-FR-13). */
+/**
+ * Shared assertions of the serving spec: the 404 shape (WEB-FR-12), the six headers
+ * (WEB-FR-13).
+ */
 
 export const NOT_FOUND_MARKER: string = 'Page not found - VilnaCRM';
 export const NOT_FOUND_CONTENT_TYPE: string = 'text/html; charset=utf-8';

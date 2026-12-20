@@ -793,7 +793,7 @@ SERVING_DIR            ?= .serving
 SERVING_SITE           ?= $(SERVING_DIR)/site
 SERVING_MANIFEST       ?= $(SERVING_DIR)/retention-manifest.json
 SERVING_RELEASE        ?= $(shell git rev-parse HEAD 2>/dev/null)
-SERVING_RELEASE_DATE   ?= $(shell git show -s --format=%cI HEAD 2>/dev/null)
+SERVING_RELEASE_DATE   ?= $(shell TZ=UTC git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd HEAD 2>/dev/null)
 SERVING_COMPOSE         = $(DOCKER_COMPOSE) -f docker-compose.serving.yml
 SERVING_DIRECT_URL     ?= http://127.0.0.1:18080
 SERVING_EDGE_URL       ?= http://127.0.0.1:18081

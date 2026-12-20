@@ -329,7 +329,7 @@ test.describe('serving stack', () => {
       for (const encoding of ['gzip', 'br']) {
         const extension: string = encoding === 'gzip' ? 'gz' : 'br';
 
-        test(`Accept-Encoding: ${encoding} negotiates the .${extension} sibling when one exists`, async () => {
+        test(`Accept-Encoding: ${encoding} negotiates .${extension} when present`, async () => {
           const asset: string = await firstHashedAsset(layer.name);
           const sibling: string = join(SITE_ROOT, `${asset}.${extension}`);
           const response: RawResponse = await rawRequest(layer.url, asset, {

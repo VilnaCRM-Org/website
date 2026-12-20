@@ -476,7 +476,7 @@ describe('RetentionPlanner', () => {
     });
   });
 
-  test('a set beyond the two most recent previous releases is expired and its unshared paths are deleted', () => {
+  test('a set beyond the two newest previous releases is expired, unshared paths deleted', () => {
     const predecessor = manifestOf(
       entry('r1', daysBefore(40), [chunk('r1')]),
       entry('r2', daysBefore(30), [chunk('r2')]),
@@ -561,7 +561,7 @@ describe('RetentionPlanner', () => {
     expect(expired(9)).toEqual([]);
   });
 
-  test('an expired set sharing a hashed path with a retained or the current set keeps that path', () => {
+  test('an expired set sharing a hashed path with a retained or current set keeps it', () => {
     const shared = '/_next/static/media/font.woff2';
     const result = plan({
       current: { ...CURRENT, chunkIndex: [chunk('current'), shared] },
@@ -850,7 +850,7 @@ describe('ServedRoutes', () => {
     expect(() => ServedRoutes.of(bad)).toThrow(/^route /);
   });
 
-  test('denies the bare form of every top-level document that is not a route source (spike Q2)', () => {
+  test('denies the bare form of every top-level document not a route source (spike Q2)', () => {
     const served = ServedRoutes.of(routes);
     expect(ServedRoutes.denySources(allowList.files, served.sources)).toEqual([
       '/404',
@@ -1218,7 +1218,7 @@ describe('ServedRootBuilder', () => {
     }
   });
 
-  test('the first image holds one manifest entry whose chunk index is exact, written outside the root', () => {
+  test('the first image has one manifest entry with an exact chunk index, outside root', () => {
     const base = tmp();
     const dest = path.join(base, 'site');
     const manifestPath = path.join(base, 'meta', 'retention.json');
