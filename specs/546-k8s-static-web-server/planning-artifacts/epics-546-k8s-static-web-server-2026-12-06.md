@@ -198,7 +198,8 @@ Tasks:
   sees `/%73w.js`. In this story the edge run uses a local Traefik edge generated from the same
   source (`docker-compose.serving.yml`, `config/serving/edge-dynamic.yml`); every hostile row is
   the 404 shape there except the RFC 3986 equivalents of an allow-listed file (`/%73w.js`,
-  `/_next/%2E%2E/sw.js`), which are recorded with a body equal to that file. The before-decoding
+  `/_next/%2E%2E/sw.js`, `/_next/../sw.js`), which are recorded with a body equal to that file;
+  any such equivalent of any allow-listed file is answered as that file at the gateway. The before-decoding
   refusal of those spellings moves to the Cloudflare layer (T19.5.12), and the run of the same
   spec against the k3d gateway is T19.5.13. Static-web-server 2.44.4 sends no `Allow` on its own
   405 (Q9): the direct-server row requires the 405 and records the `Allow`, which must exclude
@@ -218,7 +219,7 @@ Acceptance:
 - Given a hand edit to the generated file, when CI runs, then it fails.
 - Given the hostile URI table and no edge fallback selected, when requested from the server and through the edge, then every row is the 404 shape.
 - Given the edge fallback selected because the server decodes `/%73w.js`, when the table is requested from the server, then the rows are recorded and not required; when requested through the edge (run in every case), then every row is the 404 shape.
-  Amended 2026-12-20: through the Traefik gateway the RFC 3986 equivalents of an allow-listed file are recorded with that file's body, and the 404 shape for them is required at the Cloudflare layer (T19.5.12); the k3d run is T19.5.13.
+  Amended 2026-12-20: through the Traefik gateway any RFC 3986 equivalent of an allow-listed file is answered as that file and the table's `/sw.js` equivalents are recorded with its body, and the 404 shape for them is required at the Cloudflare layer (T19.5.12); the k3d run is T19.5.13.
 - Given a POST, a PUT, a DELETE or an OPTIONS request, when requested through the edge, then the answer is 405 or 403 and never 200, `Allow` is asserted only on a server-generated 405, and with CloudFront on and its allowed methods GET and HEAD, as today, CloudFront answers 403 before the origin, recorded and not required to be 405; when requested from the direct server, then it is 405 with an `Allow` that excludes POST, PUT, PATCH, DELETE and TRACE (OPTIONS 405 or 204) and never 200 with a body, and the observed behaviour is recorded; the six security headers are present on every answer whose generating layer can add them (the server, the gateway response-header filter, CloudFront's response headers policy when CloudFront is on), and the row asserts status and `Allow` only where a layer cannot.
 - Given an image built after a release, when listed, then it holds the hashed assets of the releases inside the retention window (counted from the end of service of each release; for a Kubernetes release, the completion of its successor's rollout).
 - Given a set that stopped serving pages more than 14 days ago and lies beyond the two most recent previous releases, when the image is listed, then every path of it that no current or retained release references is absent.
@@ -350,15 +351,16 @@ Tasks:
 - T19.5.12 Raw-path refusal at the Cloudflare layer (WEB-FR-11, amendment of 2026-12-20): the
   gateway normalises `/%73w.js` to `/sw.js` before any rule (S19.3 spike Q3), so the website
   hosts get a Cloudflare custom rule on `raw.http.request.uri.path` that answers any path holding
-  a percent escape with the branded 404 shape (or a block that the run records), requested from
-  bootstrap-infrastructure (E3 zone rules) as a contract item; a test-zone check requests
-  `/%73w.js` and `/_next/%2E%2E/sw.js` and expects the 404 shape, never the body of `/sw.js`.
+  a percent escape or a dot segment (`/./`, `/../`, a trailing `/.` or `/..`) with the branded 404
+  shape (or a block that the run records), requested from bootstrap-infrastructure (E3 zone
+  rules) as a contract item; a test-zone check requests `/%73w.js`, `/_next/%2E%2E/sw.js` and
+  `/_next/../sw.js` and expects the 404 shape, never the body of `/sw.js`.
 - T19.5.13 Hostile table through the k3d gateway (T19.3.6, amendment of 2026-12-20): run
   `make test-serving` with `SERVING_EDGE_URL` pointed at the k3d gateway of the chart, with
   `config/serving/edge-dynamic.yml` reproduced by the gateway configuration (errors fallback for
   the 404 cache directives, method rule, header filter); every edge row is required to be the 404
-  shape except the two RFC 3986 equivalents, which are recorded as in S19.3 and covered by
-  T19.5.12.
+  shape except the three RFC 3986 equivalents of `/sw.js`, which are recorded as in S19.3 and
+  covered by T19.5.12.
 
 Acceptance:
 
@@ -373,7 +375,7 @@ Acceptance:
 - Given a failed verify gate of the website, when the Slack receiver test with a stub runs (S36.17), then the message names the commit author and the report link and the GitHub issue exists even when the stub fails.
 - Given the website chart, when rendered, then one dashboard object exists and its queries name existing series (S36.19).
 - Given a canary with no real requests, when the analysis runs (S36.6), then the probe set supplies the signal, failing probes abort, and no data at all pauses the Rollout and never passes it.
-- Given the hostile table of S19.3 and the k3d gateway, when `make test-serving` runs against it (T19.5.13), then every edge row is the 404 shape except the two RFC 3986 equivalents of `/sw.js`, which the Cloudflare raw-path rule answers with the 404 shape on the test zone (T19.5.12).
+- Given the hostile table of S19.3 and the k3d gateway, when `make test-serving` runs against it (T19.5.13), then every edge row is the 404 shape except the three RFC 3986 equivalents of `/sw.js`, which the Cloudflare raw-path rule answers with the 404 shape on the test zone (T19.5.12).
 
 Verification: helm-unittest, render fixtures, k3d install, Bats, `scripts/ci/check-edge-protection.sh`. Traces: WEB-FR-24 to 27, 29, 32, 43, 44, 46 (a), 47, 48, 50 to 53. Depends on S19.3, S3.10, S19.7, S7.8 (T19.5.9 also T19.10.1, S36.6, S36.17, S36.19). Task-level order: T19.5.1, then T19.10.1, then T19.5.9; the two stories reference each other only through these tasks, so there is no cycle.
 

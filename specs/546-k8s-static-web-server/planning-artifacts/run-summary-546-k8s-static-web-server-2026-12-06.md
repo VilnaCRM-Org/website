@@ -700,3 +700,4 @@ on review.
 | Iteration | Head       | FR/NFR                 | Code review           | Findings fixed |
 | --------- | ---------- | ---------------------- | --------------------- | -------------- |
 | 1         | `8105e501` | FAIL (7: encoded `/sw.js` at the edge, k3d run, direct 405 `Allow`, config parse failure test, three doc or test accuracy items) | FAIL (1 important: Compose ignores Make overrides; 8 nits) | Spec amendment (T19.5.12, T19.5.13, WEB-FR-11); all code findings in the next commit |
+| 2         | `e28180b7` | FAIL (2: the WEB-FR-11 amendment overclaimed the gateway; T19.5.12 missed unencoded dot segments) | FAIL (2 important: the nested make leaks `SERVING_*` into the bats sandbox; `js-yaml` loads before the Bun install in build-artifact; 5 nits) | Amendment narrowed and T19.5.12 extended to dot segments; code findings and 6 cubic threads in the next commit |
