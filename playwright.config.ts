@@ -65,6 +65,9 @@ export default defineConfig({
       name: 'serving',
       testDir: SERVING_TEST_DIR,
       fullyParallel: false,
+      // A request test that fails once must not pass on a retry: nothing here is flaky by
+      // design, and the workflow has no flake gate for this project.
+      retries: 0,
     },
 
     {

@@ -798,6 +798,10 @@ SERVING_COMPOSE         = $(DOCKER_COMPOSE) -f docker-compose.serving.yml
 SERVING_DIRECT_URL     ?= http://127.0.0.1:18080
 SERVING_EDGE_URL       ?= http://127.0.0.1:18081
 SERVING_WAIT_TRIES     ?= 60
+# Bound each readiness probe, as wait-for-prod does: a listener that accepts and never answers
+# would otherwise block the first curl and SERVING_WAIT_TRIES would never be reached.
+SERVING_PROBE_CONNECT_TIMEOUT ?= 5
+SERVING_PROBE_MAX_TIME ?= 10
 
 build-served-root: ## Build the static-server root (.serving/site) and its retention manifest from ./out (S19.3) — host-only
 	@test -d "$(OUT_DIR)" || { echo "build-served-root: $(OUT_DIR)/ is missing; run 'make build-out' first" >&2; exit 1; }
@@ -808,12 +812,12 @@ build-served-root: ## Build the static-server root (.serving/site) and its reten
 # Host-only in either EXEC_MODE: the stack publishes on the host's loopback (compose creates
 # no network; docker-compose.serving.yml explains why), which neither the dev nor the
 # Playwright container can reach. /health is the server's own probe, asked of both layers.
-start-serving: ## Start the local static server (127.0.0.1:18080) and its Traefik edge (127.0.0.1:18081), then wait for /health (S19.3)
+start-serving: ## Start the local static server (127.0.0.1:18080) and its Traefik edge (127.0.0.1:18081), then wait for /health (S19.3) — host-only
 	@test -d "$(SERVING_SITE)" || { echo "start-serving: $(SERVING_SITE)/ is missing; run 'make build-served-root' first" >&2; exit 1; }
-	$(SERVING_COMPOSE) up -d
+	$(SERVING_COMPOSE) up -d --force-recreate
 	@for url in $(SERVING_DIRECT_URL) $(SERVING_EDGE_URL); do \
 		tries=0; \
-		until curl -fsS "$$url/health" >/dev/null 2>&1; do \
+		until curl -fsS --connect-timeout $(SERVING_PROBE_CONNECT_TIMEOUT) --max-time $(SERVING_PROBE_MAX_TIME) "$$url/health" >/dev/null 2>&1; do \
 			tries=$$((tries + 1)); \
 			if [ "$$tries" -ge "$(SERVING_WAIT_TRIES)" ]; then \
 				echo "start-serving: $$url/health did not answer after $(SERVING_WAIT_TRIES) tries" >&2; \
@@ -825,13 +829,13 @@ start-serving: ## Start the local static server (127.0.0.1:18080) and its Traefi
 		echo "✅ $$url/health"; \
 	done
 
-stop-serving: ## Stop the local static server and its edge (S19.3)
+stop-serving: ## Stop the local static server and its edge (S19.3) — host-only
 	$(SERVING_COMPOSE) down
 
 # Request-only (raw node:http, no browser), so it runs with the host's Playwright runner
 # whatever EXEC_MODE says, against the URLs start-serving published. The spec records what
 # it observed in test-results/serving-observed.json.
-test-serving: ## Run the live-server regression spec against the local static server and edge (S19.3)
+test-serving: ## Run the live-server regression spec against the local static server and edge (S19.3) — host-only (needs host node_modules and Playwright)
 	env SERVING_DIRECT_URL="$(SERVING_DIRECT_URL)" SERVING_EDGE_URL="$(SERVING_EDGE_URL)" SERVING_SITE_ROOT="$(SERVING_SITE)" $(PLAYWRIGHT_BIN) test $(TEST_DIR_SERVING) --project=serving
 
 .PHONY: lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config

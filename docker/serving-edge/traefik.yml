@@ -11,6 +11,9 @@ entryPoints:
 providers:
   file:
     filename: /etc/traefik/dynamic.yml
+    # No file watching: the dynamic file is bind-mounted as a single file, which a watcher
+    # follows poorly once the generator replaces it. `make start-serving` recreates the
+    # containers instead, so a regenerated edge-dynamic.yml is always read at start.
     watch: false
 
 api:

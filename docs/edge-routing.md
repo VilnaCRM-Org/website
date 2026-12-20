@@ -12,15 +12,16 @@ static-web-server, and the generator owns it: `scripts/ci/generate-serving-confi
 writes `config/serving/static-web-server.toml` from `config/serving-policy.json` (the
 allow-list and cache classes), `config/routes.json` (the routes) and
 `config/security-headers.json`. Everything below this section describes the CloudFront
-function and **stays in force until S19.9**, when CloudFront is retired. Both lists are
-copied from one another mechanically, and a unit test pins the generated rewrites to the
-`ROUTE_MAP` read from `scripts/cloudfront_routing.js`.
+function and **stays in force until S19.9**, when CloudFront is retired. The generated
+rewrites come from `config/routes.json`; the CloudFront function keeps its own hand-written
+`ROUTE_MAP` in `scripts/cloudfront_routing.js`, and a parity test in the unit suite fails
+when the two lists disagree.
 
 What changes in the container:
 
 - **Allow-list by construction.** The served root is the build-time copy of the
   allow-listed files (`.serving/site`), so a path outside the list is a missing file
-  rather than a request-time decision. `/offline` has no rewrite; the server's implicit
+  rather than a request-time decision. `/offline` has no route rewrite to a file; the server's implicit
   `/X` to `X.html` lookup is closed with exact deny rewrites (`/offline`, `/index`,
   `/404` and their trailing-slash forms) that point at a missing file.
 - **404 shape at the edge.** The server alone cannot give a path-dependent

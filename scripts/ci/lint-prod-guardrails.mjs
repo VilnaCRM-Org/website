@@ -114,8 +114,12 @@ const SERVING_COVERAGE_MODULES = [
 const SERVING_TOML_MAX_BYTES = 16_384;
 const SERVING_HTML_MAX_BYTES = 4_096;
 const SERVING_OTHER_MAX_BYTES = 16_384;
-const SERVING_REWRITES = { min: 7, max: 64 };
-const SERVING_HEADER_RULES = { min: 2, max: 16 };
+// The lower bound of the rewrites is 1, not today's count: a valid route policy may emit fewer
+// blocks, and the generator-equality check below is what notices a dropped rewrite. The header
+// rules are not policy-dependent (`HeaderSet.rules()` always emits the same four), so a smaller
+// count is a generator regression and the floor is that count.
+const SERVING_REWRITES = { min: 1, max: 64 };
+const SERVING_HEADER_RULES = { min: 4, max: 16 };
 
 // A privileged workflow whose triggers are all PR-scoped is already watched: a
 // failure lands as a red check on the pull request. Every other trigger runs
@@ -880,7 +884,7 @@ function loadServingInputs(assertion) {
   return {
     policy: inputs.policy,
     routes: inputs.routes,
-    securityHeaders: inputs.securityHeaders.headers,
+    securityHeaders: inputs.securityHeaders?.headers,
   };
 }
 
@@ -942,11 +946,13 @@ function assertServingCoveragePinned() {
     return;
   }
   const code = stripComments(config);
+  // Only the client threshold object counts, and only a property key of it (a quoted path
+  // followed by `:` and a brace group): a decoy string elsewhere in the file, or a lookalike
+  // neighbour, cannot vouch for the pin. The last such key wins, as it does in JavaScript.
+  const threshold = /const CLIENT_COVERAGE_THRESHOLD\s*=\s*\{[\s\S]*?\n\};/.exec(code)?.[0] ?? '';
+  const pinnedGroups = [...threshold.matchAll(/(['"])([^'"]*)\1\s*:\s*(\{[^{}]*\})/g)];
   SERVING_COVERAGE_MODULES.forEach(module => {
-    const key = [`'${module}'`, `"${module}"`]
-      .map(spelling => code.indexOf(spelling))
-      .find(index => index !== -1);
-    const group = key === undefined ? '' : (/^[^{}]*\{[^{}]*\}/.exec(code.slice(key))?.[0] ?? '');
+    const group = pinnedGroups.filter(match => match[2] === module).at(-1)?.[3] ?? '';
     ['branches', 'functions', 'lines', 'statements'].forEach(counter => {
       if (!new RegExp(`${counter}:\\s*100\\b`).test(group)) {
         fail(

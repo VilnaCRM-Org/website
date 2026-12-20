@@ -98,8 +98,8 @@ Measured 2026-12-20 on amd64 with static-web-server 2.44.4 against a real `out/`
 - **Q5, branded 404.** `page404 = "/etc/static-web-server/404.html"`, outside the root,
   works with status 404 and is at no URL.
 - **Q6, health and metrics.** `health = true` gives `/health` 200 `OK` (`text/plain`).
-  Metrics would share the public port, so `metrics = false`; probes use `/health` and the
-  error ratio comes from edge metrics.
+  Metrics would share the public port, so `metrics = false`; probes use `/health`. The local Traefik
+  config enables no metrics; the error ratio is expected from the cluster gateway (S19.5).
 - **Q7, non-root and read-only.** Works as `user: 65532:65532`, `read_only: true`
   and port 8080. The image defaults to root and has no shell, so there is no in-container
   healthcheck.
@@ -194,13 +194,18 @@ make generate-serving-config                          # regenerate config/servin
 make generate-serving-config SERVING_CONFIG_CHECK=1   # fails when the files drift
 make build-out                                        # the export in out/
 make build-served-root                                # the allow-listed copy, .serving/site
-make start-serving                                    # compose up -d (serving file)
+make start-serving                                    # compose up -d --force-recreate (serving file)
 make test-serving                                     # the spec below, against both layers
 make stop-serving
 ```
 
-By hand, from the dev container (`bun x playwright test src/test/serving --project=serving`)
-or any host that has the repository dependencies:
+Traefik does not watch `config/serving/edge-dynamic.yml` (`watch: false`). After
+`make generate-serving-config`, run `make start-serving` again: it recreates both containers,
+so the edge reads the regenerated headers and routes.
+
+By hand, on the host (the stack publishes on the host's loopback, which the dev and
+Playwright containers cannot reach, so every serving target is host-only and needs the
+host's `node_modules` and Playwright install):
 
 ```bash
 docker compose -f docker-compose.serving.yml up -d

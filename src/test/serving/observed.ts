@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 /**
@@ -29,14 +29,25 @@ export class ObservedRecorder {
     current[section] = rows;
 
     mkdirSync(dirname(this.filePath), { recursive: true });
-    writeFileSync(this.filePath, `${JSON.stringify(current, null, 2)}\n`);
+    // Written beside the target and renamed over it, so a reader (or a retry after a crash)
+    // never sees a half-written artifact.
+    const staging: string = `${this.filePath}.${process.pid}.tmp`;
+
+    writeFileSync(staging, `${JSON.stringify(current, null, 2)}\n`);
+    renameSync(staging, this.filePath);
   }
 
   private read(): ObservedFile {
     try {
       return JSON.parse(readFileSync(this.filePath, 'utf8')) as ObservedFile;
-    } catch {
-      return {};
+    } catch (error) {
+      // Only a missing file means "nothing recorded yet"; a truncated or unreadable
+      // artifact must fail loudly instead of being replaced by a single row.
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return {};
+      }
+
+      throw error;
     }
   }
 }

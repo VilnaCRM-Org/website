@@ -165,7 +165,15 @@ function readDirectories(value) {
 
 function readFiles(value) {
   const files = requireUnique(requireList(value, 'policy.files'), 'policy.files');
-  return Object.freeze(files.map(file => requirePublicPath(file, 'policy.files entry')));
+  const paths = files.map(file => requirePublicPath(file, 'policy.files entry'));
+  for (const file of paths) {
+    // `json` is allow-listed by exact file, a source map never is: the extension deny-list
+    // must not be bypassable through the exact-file list.
+    if (extensionOf(file) === 'map') {
+      throw new Error(`policy.files must never contain a source map: ${file}`);
+    }
+  }
+  return Object.freeze(paths);
 }
 
 function readExtensions(value) {
@@ -245,11 +253,15 @@ function readServer(value) {
   if (!Number.isInteger(server.port) || server.port < 1 || server.port > 65535) {
     throw new Error('policy.server.port must be an integer between 1 and 65535');
   }
-  return Object.freeze({
-    port: server.port,
-    root: requirePublicPath(server.root, 'policy.server.root'),
-    configDir: requirePublicPath(server.configDir, 'policy.server.configDir'),
-  });
+  const root = requirePublicPath(server.root, 'policy.server.root');
+  const configDir = requirePublicPath(server.configDir, 'policy.server.configDir');
+  const fromRoot = path.posix.relative(root, configDir);
+  if (fromRoot === '' || (fromRoot !== '..' && !fromRoot.startsWith('../'))) {
+    throw new Error(
+      `policy.server.configDir must be outside policy.server.root (the 404 page is served at no URL): ${configDir}`
+    );
+  }
+  return Object.freeze({ port: server.port, root, configDir });
 }
 
 /** The validated allow-lists, cache classes, 404 page and server layout. */
@@ -659,9 +671,13 @@ export function runServingConfig({ root, check = false }) {
           'run `make generate-serving-config` and commit the result'
       );
     } else {
-      fs.mkdirSync(path.dirname(absolute), { recursive: true });
-      fs.writeFileSync(absolute, generated[kind]);
-      notes.push(`serving-config: wrote ${relativePath}`);
+      try {
+        fs.mkdirSync(path.dirname(absolute), { recursive: true });
+        fs.writeFileSync(absolute, generated[kind]);
+        notes.push(`serving-config: wrote ${relativePath}`);
+      } catch (error) {
+        errors.push(`::error::serving-config: could not write ${relativePath}: ${error.message}`);
+      }
     }
   }
   return { ok: errors.length === 0, notes, errors };

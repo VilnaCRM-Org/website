@@ -11,10 +11,11 @@ From S19.3 the generator owns the headers for a container that serves the export
 `config/security-headers.json` into a `**` header rule of
 `config/serving/static-web-server.toml`, so static-web-server adds them to every answer it
 generates, the 404 included (capability spike Q1). That closes, in the container, the gap
-that [CloudFront cannot close](#known-gap-origin-errors-of-400-and-above). Three answers
+that [CloudFront cannot close](#known-gap-origin-errors-of-400-and-above). Two answers
 need a second layer, because the server does not add the headers to them: its 405 for
-other methods carries none, so the edge adds the six headers to its own answers (the
-method deny, 403) with a `headers` middleware whose values equal the JSON
+other methods carries none, and the edge's own method deny (403) is not the server's
+answer at all. So the edge adds the six headers to every answer it makes with a `headers`
+middleware whose values equal the JSON
 (`config/serving/edge-dynamic.yml`, generated from the JSON by
 `scripts/ci/generate-serving-config.mjs`). The live spec asserts the six headers on every row it can.
 

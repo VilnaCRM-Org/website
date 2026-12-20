@@ -510,6 +510,11 @@ class Fs {
     return found.sort();
   }
 
+  /** A real directory: a symlink to one is refused, so a root can never lead elsewhere. */
+  static isRealDirectory(target) {
+    return fs.lstatSync(target, { throwIfNoEntry: false })?.isDirectory() === true;
+  }
+
   static isFile(target) {
     return fs.lstatSync(target, { throwIfNoEntry: false })?.isFile() === true;
   }
@@ -524,10 +529,12 @@ export class ServedRootBuilder {
   /**
    * Copies the allow-listed subset of `outDir` plus the retained predecessor chunks into
    * `destDir`, verifies the listing and, only when it is clean, writes the retention
-   * manifest to `manifestPath` (outside `destDir`). Deletes nothing: the destination must be
-   * empty or absent, and expired chunks are simply never copied. Throws on unusable input and
-   * returns `{errors, manifest, listing, plan}`; a non-empty `errors` means no manifest was
-   * written.
+   * manifest to `manifestPath` (outside `destDir`). Deletes nothing of the caller's: the
+   * destination must be empty or absent, and expired chunks are simply never copied. The
+   * root is staged beside `destDir` and renamed into place only once verified, so `destDir`
+   * either holds a complete verified root or does not exist; a failed build removes its own
+   * staging directory. Throws on unusable input and returns `{errors, manifest, listing,
+   * plan}`; a non-empty `errors` means no manifest was written and no root was published.
    */
   static build({
     outDir,
@@ -570,43 +577,54 @@ export class ServedRootBuilder {
       now,
     });
 
-    fs.mkdirSync(dest, { recursive: true });
-    for (const value of kept) {
-      Fs.copy(path.join(out, value), path.join(dest, value));
-    }
-    const fromCurrent = new Set(kept);
-    const retainedPaths = plan.keepPaths.filter(
-      item => !fromCurrent.has(item) && allowList.isServed(item)
-    );
-    for (const value of retainedPaths) {
-      for (const candidate of [value, ...Siblings.of(value)]) {
-        const source = path.join(predecessorDir, candidate);
-        if (Fs.isFile(source)) {
-          Fs.copy(source, path.join(dest, candidate));
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    const staging = fs.mkdtempSync(`${dest}.staging-`);
+    // mkdtemp makes the directory 0700; the published root must have the mode mkdir would give
+    // it, or a container user other than the builder could not read it.
+    fs.chmodSync(staging, 0o777 - process.umask());
+    let errors;
+    let listing;
+    try {
+      for (const value of kept) {
+        Fs.copy(path.join(out, value), path.join(staging, value));
+      }
+      const fromCurrent = new Set(kept);
+      const retainedPaths = plan.keepPaths.filter(
+        item => !fromCurrent.has(item) && allowList.isServed(item)
+      );
+      for (const value of retainedPaths) {
+        for (const candidate of [value, ...Siblings.of(value)]) {
+          const source = path.join(predecessorDir, candidate);
+          if (Fs.isFile(source)) {
+            Fs.copy(source, path.join(staging, candidate));
+          }
         }
       }
-    }
 
-    const listing = Fs.walk(dest);
-    const errors = ListingVerifier.verify({
-      listing,
-      allowListedCurrent: currentOriginals,
-      manifest: plan.manifest,
-      routeTargets: served.targets,
-      denyRewriteSources: denySources,
-      requireSiblings,
-      allowList,
-    });
-    if (errors.length === 0) {
-      fs.mkdirSync(path.dirname(manifestFile), { recursive: true });
-      fs.writeFileSync(manifestFile, `${JSON.stringify(plan.manifest, null, 2)}\n`);
+      listing = Fs.walk(staging);
+      errors = ListingVerifier.verify({
+        listing,
+        allowListedCurrent: currentOriginals,
+        manifest: plan.manifest,
+        routeTargets: served.targets,
+        denyRewriteSources: denySources,
+        requireSiblings,
+        allowList,
+      });
+      if (errors.length === 0) {
+        fs.mkdirSync(path.dirname(manifestFile), { recursive: true });
+        fs.writeFileSync(manifestFile, `${JSON.stringify(plan.manifest, null, 2)}\n`);
+        fs.renameSync(staging, dest);
+      }
+    } finally {
+      fs.rmSync(staging, { recursive: true, force: true });
     }
     return { errors, manifest: plan.manifest, listing, plan };
   }
 
   static #guard({ out, dest, manifestFile, predecessorDir }) {
-    if (!fs.statSync(out, { throwIfNoEntry: false })?.isDirectory()) {
-      throw new Error(`out directory ${out} does not exist`);
+    if (!Fs.isRealDirectory(out)) {
+      throw new Error(`out directory ${out} does not exist or is not a real directory`);
     }
     if (Fs.isInside(out, dest) || Fs.isInside(dest, out)) {
       throw new Error('the served root and out must not contain one another');
@@ -618,12 +636,16 @@ export class ServedRootBuilder {
       if (Fs.isInside(dest, predecessorDir) || Fs.isInside(predecessorDir, dest)) {
         throw new Error('the served root and the predecessor must not contain one another');
       }
-      if (!fs.statSync(predecessorDir, { throwIfNoEntry: false })?.isDirectory()) {
-        throw new Error(`predecessor directory ${predecessorDir} does not exist`);
+      if (!Fs.isRealDirectory(predecessorDir)) {
+        throw new Error(
+          `predecessor directory ${predecessorDir} does not exist or is not a real directory`
+        );
       }
     }
-    if (fs.existsSync(dest) && fs.readdirSync(dest).length > 0) {
-      throw new Error(`the served root ${dest} must be empty or absent`);
+    if (fs.lstatSync(dest, { throwIfNoEntry: false }) !== undefined) {
+      if (!Fs.isRealDirectory(dest) || fs.readdirSync(dest).length > 0) {
+        throw new Error(`the served root ${dest} must be empty or absent`);
+      }
     }
   }
 }

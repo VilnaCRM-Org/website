@@ -20,7 +20,21 @@ export const CLASS_2_CACHE: string = 'public, max-age=0, must-revalidate';
 /** Methods the static server must never advertise in `Allow` (WEB-FR-11). */
 export const FORBIDDEN_ALLOW: readonly string[] = ['POST', 'PUT', 'PATCH', 'DELETE', 'TRACE'];
 
-const NOINDEX_META: RegExp = /<meta[^>]+name=["']robots["'][^>]*content=["'][^"']*noindex/i;
+const META_TAG: RegExp = /<meta\b[^>]*>/gi;
+const ROBOTS_NAME: RegExp = /\sname\s*=\s*["']robots["']/i;
+const CONTENT_VALUE: RegExp = /\scontent\s*=\s*["']([^"']*)["']/i;
+
+/**
+ * True when a `<meta>` tag is named `robots` (its own `name` attribute, not `data-name`) and its
+ * `content` lists `noindex` as a whole directive, not `noindexing` or another tag's value.
+ */
+export function hasNoindexMeta(html: string): boolean {
+  return (html.match(META_TAG) ?? []).some(tag => {
+    const directives: string[] = (CONTENT_VALUE.exec(tag)?.[1] ?? '').toLowerCase().split(/[\s,]+/);
+
+    return ROBOTS_NAME.test(tag) && directives.includes('noindex');
+  });
+}
 
 export function securityHeaders(): Record<string, string> {
   const policy: { headers: Record<string, string> } = JSON.parse(
@@ -74,7 +88,7 @@ export function expectNotFoundShape(
 
   expect(html.length).toBeGreaterThan(0);
   expect(html).toContain(NOT_FOUND_MARKER);
-  expect(html).toMatch(NOINDEX_META);
+  expect(hasNoindexMeta(html)).toBe(true);
 }
 
 /** Tokens of an `Allow` header, upper-cased. */

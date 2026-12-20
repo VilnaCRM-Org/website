@@ -34,7 +34,8 @@ export function rawRequest(
   return new Promise<RawResponse>((resolve, reject) => {
     const req = request(
       {
-        host: target.hostname,
+        // `URL.hostname` keeps the brackets of an IPv6 literal; node:http wants it bare.
+        hostname: target.hostname.replace(/^\[|\]$/g, ''),
         port: target.port,
         method,
         // Passed through untouched: the point of this client.

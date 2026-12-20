@@ -350,42 +350,92 @@ describe('ServedRootCli.run', () => {
     expect(fs.existsSync(path.join(f.cwd, f.dest, 'sw.js'))).toBe(false);
   });
 
-  test('--now overrides the clock', () => {
-    const f = fixture();
-    const first = ServedRootCli.run(baseArguments(f), environment(f.cwd));
-    expect(first.code).toBe(0);
-    const prev = {
-      dest: path.join(f.cwd, f.dest),
-      manifest: path.join(f.cwd, f.manifest),
-    };
-    // r1 is the only previous release: it is guaranteed regardless of the clock, so the
-    // clock only shows up as a rejected malformed --now.
-    const second = ServedRootCli.run(
-      [
-        f.out,
-        'build/site2',
-        '--manifest',
-        'build/meta/second.json',
-        '--release',
-        'r2',
-        '--release-date',
-        FIXED_NOW,
-        '--now',
-        'later',
-        '--predecessor',
-        prev.dest,
-        '--predecessor-manifest',
-        prev.manifest,
-        '--predecessor-digest',
-        DIGEST,
-        '--predecessor-end-of-service',
-        FIXED_NOW,
-      ],
-      environment(f.cwd)
-    );
-    expect(second).toEqual({
-      code: 1,
-      lines: [expect.stringMatching(/^::error::now must be an ISO 8601 date-time/)],
+  describe('--now overrides the clock', () => {
+    // Four releases in a chain: r1 ends service a week before FIXED_NOW, r2 and r3 after it.
+    // The two newest closed releases are guaranteed, so only r1 can expire, and only once the
+    // clock is more than fourteen days past its end of service.
+    // Each step builds a release and closes its predecessor at the paired end of service.
+    const STEPS: ReadonlyArray<readonly [release: string, predecessorEndOfService: string]> = [
+      ['r2', '2026-01-25T00:00:00Z'],
+      ['r3', '2026-01-26T00:00:00Z'],
+      ['r4', '2026-01-27T00:00:00Z'],
+    ];
+
+    function buildChain(
+      f: ReturnType<typeof fixture>,
+      now: string[]
+    ): ReturnType<typeof ServedRootCli.run> {
+      expect(ServedRootCli.run(baseArguments(f), environment(f.cwd)).code).toBe(0);
+      let previous = { dest: f.dest, manifest: f.manifest };
+      let result = { code: 0, lines: [] as string[] };
+
+      for (const [release, predecessorEndOfService] of STEPS) {
+        const out = `out-${release}`;
+        const kept = Object.fromEntries(
+          Object.entries(OUT_FILES).filter(([file]) => file !== '/_next/static/chunks/a.js')
+        );
+        writeTree(path.join(f.cwd, out), {
+          ...kept,
+          [`/_next/static/chunks/${release}.js`]: release,
+        });
+        const dest = `build/site-${release}`;
+        const manifest = `build/meta/${release}.json`;
+        result = ServedRootCli.run(
+          [
+            out,
+            dest,
+            '--manifest',
+            manifest,
+            '--release',
+            release,
+            '--release-date',
+            FIXED_NOW,
+            ...(release === 'r4' ? now : []),
+            '--predecessor',
+            previous.dest,
+            '--predecessor-manifest',
+            previous.manifest,
+            '--predecessor-digest',
+            DIGEST,
+            '--predecessor-end-of-service',
+            predecessorEndOfService,
+          ],
+          environment(f.cwd)
+        );
+        previous = { dest, manifest };
+      }
+
+      return result;
+    }
+
+    test('keeps every release while the injected clock is within the window', () => {
+      const f = fixture();
+      expect(buildChain(f, [])).toEqual({
+        code: 0,
+        lines: [
+          'served root ready: 11 files, 3 retained release(s), 0 expired, 0 chunk path(s) pruned',
+        ],
+      });
+      expect(fs.existsSync(path.join(f.cwd, 'build/site-r4/_next/static/chunks/a.js'))).toBe(true);
+    });
+
+    test('expires the oldest release once --now is past its window', () => {
+      const f = fixture();
+      expect(buildChain(f, ['--now', '2026-02-20T00:00:00Z'])).toEqual({
+        code: 0,
+        lines: [
+          'served root ready: 10 files, 2 retained release(s), 1 expired, 1 chunk path(s) pruned',
+        ],
+      });
+      expect(fs.existsSync(path.join(f.cwd, 'build/site-r4/_next/static/chunks/a.js'))).toBe(false);
+    });
+
+    test('rejects a malformed --now before building anything', () => {
+      const f = fixture();
+      expect(buildChain(f, ['--now', 'later'])).toEqual({
+        code: 1,
+        lines: [expect.stringMatching(/^::error::now must be an ISO 8601 date-time/)],
+      });
     });
   });
 
@@ -468,7 +518,9 @@ describe('ServedRootCli.run', () => {
       environment(f.cwd)
     );
     expect(result.code).toBe(1);
-    expect(result.lines[0]).toMatch(/^::error::out directory .*absent does not exist$/);
+    expect(result.lines[0]).toMatch(
+      /^::error::out directory .*absent does not exist or is not a real directory$/
+    );
   });
 });
 

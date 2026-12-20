@@ -647,6 +647,21 @@ describe('policy validation refuses hostile or malformed input', () => {
     expect(new ServingPolicy(rawPolicy).files).toContain('/.well-known/security.txt');
   });
 
+  test.each(['/assets/app.js.map', '/APP.MAP', '/.well-known/x.map'])(
+    'refuses the source map %s in the exact-file list',
+    file => {
+      expect(() => new ServingPolicy(policyPushing('files', file))).toThrow(
+        `policy.files must never contain a source map: ${file}`
+      );
+    }
+  );
+
+  test('still allows other files that merely mention map', () => {
+    const { files } = new ServingPolicy(policyPushing('files', '/roadmap.txt'));
+    expect(files).toContain('/roadmap.txt');
+    expect(new ServingPolicy(policyPushing('files', '/.map')).files).toContain('/.map');
+  });
+
   test('refuses duplicate entries', () => {
     expect(() => new ServingPolicy(policyPushing('files', '/sw.js'))).toThrow(
       'policy.files must not contain duplicates'
@@ -796,12 +811,33 @@ describe('policy validation refuses hostile or malformed input', () => {
     ['relative root', ['server.root', 'srv'], /policy\.server\.root must start with "\/"/],
     ['traversing config dir', ['server.configDir', '/etc/../x'], /configDir must not contain/],
     ['missing server', ['server', undefined], /policy\.server must be a JSON object/],
+    [
+      'a config dir equal to the root',
+      ['server.configDir', '/srv/website/site'],
+      /configDir must be outside policy\.server\.root/,
+    ],
+    [
+      'a config dir under the root',
+      ['server.configDir', '/srv/website/site/conf'],
+      /configDir must be outside policy\.server\.root/,
+    ],
   ] as Array<[string, Patch, RegExp]>)(
     'refuses a bad server section: %s',
     (_label, patch, message) => {
       expect(() => new ServingPolicy(policyWith(patch))).toThrow(message);
     }
   );
+
+  test.each([
+    ['a sibling of the root', '/srv/website/conf'],
+    ['a prefix-sharing sibling', '/srv/website/site-conf'],
+    ['a parent of the root', '/srv/website'],
+    ['a dot-prefixed sibling', '/srv/website/..conf'],
+  ])('accepts a config dir that is %s', (_label, configDir) => {
+    expect(new ServingPolicy(policyWith(['server.configDir', configDir])).server.configDir).toBe(
+      configDir
+    );
+  });
 
   test('accepts the boundary ports 1 and 65535', () => {
     expect(new ServingPolicy(policyWith(['server.port', 1])).server.port).toBe(1);
@@ -1113,6 +1149,20 @@ describe('runServingConfig on a checkout copy', () => {
       '::error::serving-config: policy.extensions must never contain "map"',
     ]);
     expect(fs.existsSync(outputPath('toml'))).toBe(false);
+  });
+
+  test('reports a write failure as an error line per artefact instead of throwing', () => {
+    fs.mkdirSync(path.join(root, 'config'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'config/serving'), 'a file where the directory belongs');
+    const result = runServingConfig({ root });
+    expect(result.ok).toBe(false);
+    expect(result.notes).toEqual([]);
+    expect(result.errors).toHaveLength(3);
+    Object.values(SERVING_OUTPUTS).forEach((relativePath, index) => {
+      expect(result.errors[index]).toMatch(
+        new RegExp(`^::error::serving-config: could not write ${relativePath}: .+`)
+      );
+    });
   });
 
   test('reports malformed JSON as an error line', () => {

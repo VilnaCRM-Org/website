@@ -1478,6 +1478,24 @@ regenerate_serving_fixture() {
   [ "$status" -eq 0 ]
 }
 
+@test "generate-serving-config refuses the --root=<dir> form and any unknown argument" {
+  for argument in "--root=$FIXTURE" "--chek" "stray"; do
+    run node "$PROJECT_ROOT/scripts/ci/generate-serving-config.mjs" "$argument"
+    [ "$status" -eq 2 ]
+    assert_output_contains "::error::unknown argument $argument"
+    assert_output_contains 'usage: generate-serving-config.mjs'
+  done
+}
+
+@test "generate-serving-config refuses --root without a directory" {
+  run node "$PROJECT_ROOT/scripts/ci/generate-serving-config.mjs" --root
+  [ "$status" -eq 2 ]
+  assert_output_contains '::error::--root needs a directory'
+  run node "$PROJECT_ROOT/scripts/ci/generate-serving-config.mjs" --root --check
+  [ "$status" -eq 2 ]
+  assert_output_contains '::error::--root needs a directory'
+}
+
 # The committed outputs, as the generator declares them: the gate must hold the generator's own
 # list, never a copy of it, so a new generated output is covered without editing the gate.
 serving_output_files() {
@@ -1604,6 +1622,53 @@ JS
   [ "$status" -eq 1 ]
   assert_output_contains './scripts/ci/serving-config.mjs at 100'
   refute_output_contains './scripts/ci/served-root.mjs at 100'
+}
+
+@test "B2 does not accept a decoy string elsewhere in jest.config.ts for the real pin" {
+  # The real key is removed and an all-100 object follows the module name in an unrelated
+  # constant: only a property key of the client threshold may satisfy the pin.
+  sed -i "/scripts\/ci\/serving-config.mjs'/d" "$FIXTURE/jest.config.ts"
+  printf "%s\n" "const DECOY = ['./scripts/ci/serving-config.mjs', { branches: 100, functions: 100, lines: 100, statements: 100 }];" >> "$FIXTURE/jest.config.ts"
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains './scripts/ci/serving-config.mjs at 100'
+  refute_output_contains './scripts/ci/served-root.mjs at 100'
+}
+
+@test "B2 reports a null security-headers file instead of crashing" {
+  printf 'null\n' > "$FIXTURE/config/security-headers.json"
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[B2]'
+  assert_output_contains 'the serving-config generator rejects the committed inputs'
+  refute_output_contains 'TypeError'
+}
+
+@test "D2 fails when a generated TOML loses header rules the generator always emits" {
+  python3 - "$FIXTURE/config/serving/static-web-server.toml" <<'PY'
+import re, sys
+path = sys.argv[1]
+with open(path, encoding='utf-8') as fh:
+    text = fh.read()
+blocks = re.split(r'(?m)^(?=\[\[advanced\.headers\]\]$)', text)
+with open(path, 'w', encoding='utf-8') as fh:
+    fh.write(''.join(blocks[:3]))
+PY
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[D2]'
+  assert_output_contains '[[advanced.headers]] has 2 entries; the policy can only produce 4 to 16'
+}
+
+@test "D2 accepts a valid route policy that emits fewer rewrites than the committed one" {
+  printf '{"/": "/index.html"}\n' > "$FIXTURE/config/routes.json"
+  regenerate_serving_fixture
+
+  run_guardrails
+  refute_output_contains '[[advanced.rewrites]]'
 }
 
 @test "D2 fails when a generated output is edited by hand" {

@@ -131,7 +131,11 @@ export declare const Siblings: {
 };
 
 export declare const Timestamp: {
-  /** Epoch milliseconds of a strict ISO 8601 date-time. Throws otherwise. */
+  /**
+   * Epoch milliseconds of a canonical UTC date-time: the `toISOString()` form, with or
+   * without `.000` (`2026-12-20T00:00:00Z`). Offsets such as `+02:00`, other precisions and
+   * non-canonical spellings throw.
+   */
   parse(value: unknown, label: string): number;
 };
 

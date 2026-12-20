@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 
 import { expect, test } from '@playwright/test';
 
@@ -353,10 +353,15 @@ test.describe('serving stack', () => {
             );
           }
 
-          if (encoding === 'gzip' && headerValue(response.headers, 'content-encoding') === 'gzip') {
+          const decode: ((body: Buffer) => Buffer) | undefined = {
+            gzip: gunzipSync,
+            br: brotliDecompressSync,
+          }[headerValue(response.headers, 'content-encoding') ?? ''];
+
+          if (decode !== undefined) {
             const identity: RawResponse = await rawRequest(layer.url, asset);
 
-            expect(gunzipSync(response.body).equals(identity.body)).toBe(true);
+            expect(decode(response.body).equals(identity.body)).toBe(true);
           }
         });
       }

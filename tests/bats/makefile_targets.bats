@@ -1846,7 +1846,7 @@ JSON
   assert_output_contains '===== lint-serving-config ====='
 }
 
-@test "build-served-root clears the destination and builds from out/ with the HEAD release" {
+@test "build-served-root clears the destination and builds from out/ with an explicit release identity" {
   mkdir -p "$MAKEFILE_SANDBOX/out" "$MAKEFILE_SANDBOX/.serving/site"
   : > "$MAKEFILE_SANDBOX/.serving/site/leftover.txt"
   reset_command_log
@@ -1856,6 +1856,22 @@ JSON
   # The CLI refuses a non-empty destination, so a previous build must be gone.
   [ ! -e "$MAKEFILE_SANDBOX/.serving/site/leftover.txt" ]
   assert_log_contains 'node scripts/ci/build-served-root.mjs out .serving/site --manifest .serving/retention-manifest.json --release abc123 --release-date 2026-12-20T10:00:00Z'
+}
+
+@test "build-served-root derives the release identity from HEAD when none is supplied" {
+  mkdir -p "$MAKEFILE_SANDBOX/out"
+  git -C "$MAKEFILE_SANDBOX" init -q
+  GIT_AUTHOR_DATE='2026-12-20T10:00:00+02:00' GIT_COMMITTER_DATE='2026-12-20T10:00:00+02:00' \
+    git -C "$MAKEFILE_SANDBOX" -c user.name=t -c user.email=t@example.test -c commit.gpgsign=false \
+    commit -q --allow-empty -m release
+  local head
+  head="$(git -C "$MAKEFILE_SANDBOX" rev-parse HEAD)"
+  reset_command_log
+
+  run_make_target build-served-root
+  [ "$status" -eq 0 ]
+  # The commit date is rendered in UTC whatever the author's offset was.
+  assert_log_contains "--release $head --release-date 2026-12-20T08:00:00Z"
 }
 
 @test "build-served-root refuses to run without an export or without a release identity" {
@@ -1881,8 +1897,10 @@ JSON
   run_make_target start-serving
   [ "$status" -eq 0 ]
   assert_log_contains 'docker compose -f docker-compose.serving.yml up -d'
-  assert_log_contains 'curl -fsS http://127.0.0.1:18080/health'
-  assert_log_contains 'curl -fsS http://127.0.0.1:18081/health'
+  assert_log_contains 'docker compose -f docker-compose.serving.yml up -d --force-recreate'
+  # Every probe is bounded, so a listener that accepts and never answers cannot hang the wait.
+  assert_log_contains 'curl -fsS --connect-timeout 5 --max-time 10 http://127.0.0.1:18080/health'
+  assert_log_contains 'curl -fsS --connect-timeout 5 --max-time 10 http://127.0.0.1:18081/health'
   # The stack creates no network, so no network target may sit in front of it.
   run grep -E 'network' "$COMMAND_LOG"
   [ "$status" -ne 0 ]

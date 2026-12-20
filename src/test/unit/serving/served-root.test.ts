@@ -1419,6 +1419,95 @@ describe('ServedRootBuilder', () => {
     expect(() => build({ out: linked })).toThrow(/passwd\.js is a link or special file/);
   });
 
+  describe('root safety and atomic publication', () => {
+    function stagingLeftovers(dest: string): string[] {
+      return fs.readdirSync(path.dirname(dest)).filter(name => name.startsWith('site.staging-'));
+    }
+
+    test('refuses an out that is a symlink to a directory', () => {
+      const real = makeOut('r1');
+      const link = path.join(tmp(), 'out-link');
+      fs.symlinkSync(real, link);
+      expect(() => build({ out: link })).toThrow(/out directory .* is not a real directory/);
+    });
+
+    test('refuses a predecessor directory that is a symlink', () => {
+      const real = tmp();
+      const link = path.join(tmp(), 'predecessor-link');
+      fs.symlinkSync(real, link);
+      expect(() =>
+        build({
+          out: makeOut('r2'),
+          release: 'r2',
+          predecessor: {
+            dir: link,
+            manifest: { schema: 1, predecessorDigest: null, entries: [] },
+            digest: DIGEST,
+            endOfService: NOW,
+            aborted: false,
+          },
+        })
+      ).toThrow(/predecessor directory .* is not a real directory/);
+    });
+
+    test('refuses a served root that is a symlink, even to an empty directory', () => {
+      const target = tmp();
+      const link = path.join(tmp(), 'site-link');
+      fs.symlinkSync(target, link);
+      expect(() => build({ out: makeOut('r1'), dest: link })).toThrow(/must be empty or absent/);
+      expect(fs.readdirSync(target)).toEqual([]);
+    });
+
+    test('refuses a served root that is a regular file', () => {
+      const file = path.join(tmp(), 'site');
+      fs.writeFileSync(file, 'x');
+      expect(() => build({ out: makeOut('r1'), dest: file })).toThrow(/must be empty or absent/);
+    });
+
+    test('publishes the verified root in one rename and leaves no staging directory', () => {
+      const dest = path.join(tmp(), 'site');
+      const result = build({ out: makeOut('r1'), dest });
+      expect(result.errors).toEqual([]);
+      expect(fs.existsSync(path.join(dest, 'index.html'))).toBe(true);
+      expect(stagingLeftovers(dest)).toEqual([]);
+      // Readable by another user (the container), as a plain mkdir would have made it.
+      expect(fs.statSync(dest).mode.toString(8).slice(-3)).toBe(
+        (0o777 - process.umask()).toString(8)
+      );
+    });
+
+    test('a failed listing publishes nothing and cleans its staging directory', () => {
+      const out = makeOut('r1');
+      fs.rmSync(path.join(out, 'swagger.html'));
+      const dest = path.join(tmp(), 'site');
+      const result = build({ out, dest });
+      expect(result.errors).not.toEqual([]);
+      expect(fs.existsSync(dest)).toBe(false);
+      expect(stagingLeftovers(dest)).toEqual([]);
+    });
+
+    test('a copy failure part-way publishes nothing and cleans its staging directory', () => {
+      const dest = path.join(tmp(), 'site');
+      const real = fs.copyFileSync;
+      let copied = 0;
+      const spy = jest.spyOn(fs, 'copyFileSync').mockImplementation((...args) => {
+        copied += 1;
+        if (copied === 3) {
+          throw new Error('disk full');
+        }
+        return real(...args);
+      });
+      try {
+        expect(() => build({ out: makeOut('r1'), dest })).toThrow('disk full');
+      } finally {
+        spy.mockRestore();
+      }
+      expect(copied).toBe(3);
+      expect(fs.existsSync(dest)).toBe(false);
+      expect(stagingLeftovers(dest)).toEqual([]);
+    });
+  });
+
   describe('with a predecessor', () => {
     function seed() {
       const base = tmp();
