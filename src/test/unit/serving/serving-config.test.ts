@@ -539,13 +539,10 @@ describe('the generated 404 document', () => {
     expect(new NotFoundDocument(notFound).render()).toContain(
       '<html lang="en"><head><meta charset="utf-8"><meta name="viewport"'
     );
-    const latin = new ServingPolicy(
-      policyWith(['notFound.contentType', 'text/html; charset=iso-8859-1'])
+    const upper = new ServingPolicy(
+      policyWith(['notFound.contentType', 'text/html; charset=UTF-8'])
     );
-    expect(latin.notFound.charset).toBe('iso-8859-1');
-    const html = new NotFoundDocument(latin.notFound).render();
-    expect(html).toContain('<meta charset="iso-8859-1">');
-    expect(html).not.toContain('charset="utf-8"');
+    expect(new NotFoundDocument(upper.notFound).render()).toContain('<meta charset="UTF-8">');
   });
 
   test('keeps the CloudFront contrast: near-black text on a white background', () => {
@@ -798,22 +795,27 @@ describe('policy validation refuses hostile or malformed input', () => {
     [
       'a content type that is not HTML',
       ['notFound.contentType', 'text/plain; charset=utf-8'],
-      /notFound\.contentType must be "text\/html; charset=<name>"/,
+      /notFound\.contentType must be "text\/html; charset=utf-8"/,
     ],
     [
       'a content type without a charset',
       ['notFound.contentType', 'text/html'],
-      /notFound\.contentType must be "text\/html; charset=<name>"/,
+      /notFound\.contentType must be "text\/html; charset=utf-8"/,
     ],
     [
       'a content type with a trailing parameter',
       ['notFound.contentType', 'text/html; charset=utf-8; x=y'],
-      /notFound\.contentType must be "text\/html; charset=<name>"/,
+      /notFound\.contentType must be "text\/html; charset=utf-8"/,
+    ],
+    [
+      'a content type with a non-UTF-8 charset',
+      ['notFound.contentType', 'text/html; charset=iso-8859-1'],
+      /notFound\.contentType must be "text\/html; charset=utf-8"/,
     ],
     [
       'a content type with a markup charset',
       ['notFound.contentType', 'text/html; charset="><x'],
-      /notFound\.contentType must be "text\/html; charset=<name>"/,
+      /notFound\.contentType must be "text\/html; charset=utf-8"/,
     ],
     [
       'cache control',

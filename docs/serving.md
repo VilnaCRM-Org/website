@@ -227,7 +227,7 @@ make generate-serving-config                          # regenerate config/servin
 make generate-serving-config SERVING_CONFIG_CHECK=1   # fails when the files drift
 make build-out                                        # the export in out/
 make build-served-root                                # the allow-listed copy, .serving/site
-make start-serving                                    # compose up -d --force-recreate (serving file)
+make start-serving                                    # compose up -d --force-recreate
 make test-serving                                     # the spec below, against both layers
 make stop-serving
 ```
@@ -238,13 +238,14 @@ so the edge reads the regenerated headers and routes.
 
 `SERVING_SITE` (passed as its absolute path, `SERVING_SITE_ABS`, because Compose reads a bare
 `dir/site` as a named volume), `SERVING_DIRECT_PORT` and `SERVING_EDGE_PORT` are passed to
-Compose on its command line, which interpolates them (defaults `.serving/site`, `18080`, `18081`), so an override
-of any of them reaches the stack, the readiness probes and the spec alike. The URLs are derived
+Compose on its command line, which interpolates them (defaults `.serving/site`, `18080`,
+`18081`), so an override of any of them reaches the stack, the readiness probes and the spec
+alike. The URLs are derived
 from the ports (the ports are the override point; override a URL alone on the command line to
 aim the spec elsewhere). Make exports none of them globally (nested makes see nothing);
 `test-serving` hands the two URLs to its Playwright child explicitly. The container port,
-the served root and the config directory in `docker-compose.serving.yml` come from the policy `server`
-block; `make lint-serving-config` fails when they disagree.
+the served root and the config directory in `docker-compose.serving.yml` come from the policy
+`server` block; `make lint-serving-config` fails when they disagree.
 
 By hand, on the host (the stack publishes on the host's loopback, which the dev and
 Playwright containers cannot reach, so the serving targets are host-only; only the live test

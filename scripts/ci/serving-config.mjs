@@ -77,7 +77,7 @@ const HTML_ROOT_FILE = /^\/[^/]+\.html$/;
 const PATH_CHARACTERS = /^[A-Za-z0-9._~/-]+$/;
 const SEGMENT_NAME = /^[A-Za-z0-9_-]+$/;
 const EXTENSION_NAME = /^[a-z0-9]+$/;
-const HTML_CONTENT_TYPE = /^text\/html; charset=([A-Za-z0-9_-]+)$/;
+const HTML_CONTENT_TYPE = /^text\/html; charset=(utf-8)$/i;
 const COLOUR = /^#[0-9A-Fa-f]{3,8}$/;
 const IMMUTABLE_SOURCE = /^\/[A-Za-z0-9_/-]+\/\*\*$/;
 const REVALIDATE_SOURCE = '**';
@@ -253,7 +253,7 @@ function readNotFound(value) {
   const charset = HTML_CONTENT_TYPE.exec(contentType)?.[1];
   if (charset === undefined) {
     throw new Error(
-      `policy.notFound.contentType must be "text/html; charset=<name>": ${contentType}`
+      `policy.notFound.contentType must be "text/html; charset=utf-8" (the document is written as UTF-8): ${contentType}`
     );
   }
   return Object.freeze({
