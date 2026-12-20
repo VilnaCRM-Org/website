@@ -666,6 +666,27 @@ describe('lint-runtime-config script', () => {
       }
     });
 
+    it('resolves a relative outDir against the cwd parameter, not process.cwd() (positive, #571 pass 15)', () => {
+      const tempCwd = makeTempDir('lint-runtime-config-relcwd-');
+      try {
+        const mockExit = jest.spyOn(process, 'exit').mockImplementation(() => {
+          throw new Error('process.exit was called');
+        });
+        const stderr = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+        const relativeDir = 'nested-out';
+        fs.mkdirSync(path.join(tempCwd, relativeDir));
+        fs.writeFileSync(path.join(tempCwd, relativeDir, 'chunk.js'), 'https://api.vilnacrm.com');
+        const expectedPath = path.join(tempCwd, relativeDir, 'chunk.js');
+
+        expect(() => run(relativeDir, tempCwd)).toThrow('process.exit was called');
+
+        expect(stderr.mock.calls.some(call => String(call[0]).includes(expectedPath))).toBe(true);
+        expect(mockExit).toHaveBeenCalledWith(1);
+      } finally {
+        fs.rmSync(tempCwd, { recursive: true, force: true });
+      }
+    });
+
     it('exits non-zero, naming the variable and the file, when a dotenv value contains an unescaped $ reference (negative, #571 pass 13)', () => {
       const cwd = makeTempDir('lint-runtime-config-run-cwd-');
       try {

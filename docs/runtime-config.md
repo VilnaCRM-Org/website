@@ -252,14 +252,15 @@ sandbox against a real `bun x next build` export, not estimated):
   unlikely to be the pacing factor for container startup — the dominant cost is almost
   certainly image pull and `next build`/export itself (the measured build+export above
   took ~35 s end to end), not this init step.
-- **Startup-probe note.** The init step exits non-zero on every failure mode above
-  (unsafe target, invalid/missing config, a document with the wrong block count) and
-  never partially renders a broken target — `copyBuildOutput` only starts after
-  validation succeeds. The orchestrator must therefore treat this step the way it treats
-  any init container: the pod must not become `Ready` (and the main container must not
-  start serving) until the init step exits `0`; a non-zero exit must block startup rather
-  than let the web server serve `RUNTIME_CONFIG_TARGET_DIR`'s stale or partially-emptied
-  contents.
+- **Startup-probe note.** Config validation, the production-loopback guard and the
+  target-dir safety check all run before `copyBuildOutput` starts and leave the target
+  untouched on failure. A failure in `copyBuildOutput` or `renderAll` themselves — a
+  malformed later HTML document, or an I/O error — still exits non-zero, but only after
+  the copy has already started, and can leave the target incomplete; that is safe only
+  because the orchestrator must treat this step the way it treats any init container: the
+  pod must not become `Ready` (and the main container must not start serving) until the
+  init step exits `0`, so a non-zero exit blocks startup rather than letting the web
+  server serve `RUNTIME_CONFIG_TARGET_DIR`'s stale or partially-rendered contents.
 - **Precompressed siblings.** The real export above shipped **no `.br`/`.gz` sibling
   files** anywhere under `out/` (`next export` does not generate them, and nothing else
   in this build pipeline does either). `renderAll` only rewrites `*.html` documents in
@@ -347,10 +348,11 @@ deliberate choice this change does not revisit: adding another gate to it would 
 separately-reviewed change. `CLAUDE.md` is edited only for the retired-AWS-workflow text —
 the `smoke-prod`/post-deploy wording, the job-log secrets-scan section, the OIDC-exemption
 wording, and the workflow-concurrency wording — and for assertion G of `make
-lint-prod-guardrails`. `CLAUDE.md` does carry a one-line description for most Make targets
-(the `## ...` help text, mirrored into the fenced command lists under "Development" and
-"Testing"), but it has no entry at all for `lint-runtime-config`; that target's help text
-lives only beside it in the Makefile's `##` comment. The `make` target
+lint-prod-guardrails`. `CLAUDE.md` carries selected one-line descriptions and command
+examples for some Make targets under "Development" and "Testing" — it does not mirror the
+Makefile's `## ...` help text for most targets, and many targets have no `CLAUDE.md` entry
+at all, including `lint-runtime-config`. The Makefile's `##` comment beside each target is
+the canonical help text. The `make` target
 itself stays `EXEC_MODE=host`-friendly for local use (the
 script needs nothing beyond `node:fs`/`node:path`, the same reason `lint-pins` and
 `lint-placeholders` run host-only), but in CI the scan runs by calling

@@ -55,8 +55,11 @@ export function scanOutDir(
 ): LiteralHit[];
 
 /**
- * Scans `outDir` (default `out`, relative to `cwd`) and exits non-zero, naming every hit,
- * if any is found; exits non-zero before scanning if `outDir` does not exist or is not a
- * directory, and exits non-zero without scanning if a leak-check candidate contains a `$`.
+ * Scans `outDir` (default `out`), resolved against `cwd` (default `process.cwd()`) via
+ * `path.resolve(cwd, outDir)` -- a relative `outDir` is therefore scanned under `cwd`,
+ * never under `process.cwd()` when a different `cwd` is passed -- and exits non-zero,
+ * naming every hit, if any is found; exits non-zero before scanning if the resolved
+ * directory does not exist or is not a directory, and exits non-zero without scanning if
+ * a leak-check candidate contains a `$`.
  */
 export function run(outDir?: string, cwd?: string): void;

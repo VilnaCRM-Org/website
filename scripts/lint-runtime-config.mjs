@@ -289,7 +289,8 @@ export function scanOutDir(
 // therefore report a false-positive clean pass if the build never ran — this check fails
 // the gate instead, before any scan, so a missing export cannot read as a verified one.
 export function run(outDir = process.argv[2] ?? 'out', cwd = process.cwd()) {
-  if (!fs.existsSync(outDir) || !fs.statSync(outDir).isDirectory()) {
+  const resolvedOutDir = path.resolve(cwd, outDir);
+  if (!fs.existsSync(resolvedOutDir) || !fs.statSync(resolvedOutDir).isDirectory()) {
     reportError(`❌ ${outDir} does not exist or is not a directory; nothing was scanned`);
     process.exit(1);
     throw new Error(`${outDir} does not exist or is not a directory`);
@@ -304,7 +305,7 @@ export function run(outDir = process.argv[2] ?? 'out', cwd = process.cwd()) {
     throw error;
   }
 
-  const hits = scanOutDir(outDir, candidatesByVar);
+  const hits = scanOutDir(resolvedOutDir, candidatesByVar);
   if (hits.length === 0) {
     report(`✅ No build-time runtime-config values found in ${outDir}`);
     return;

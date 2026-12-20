@@ -121,9 +121,12 @@ locale and the contact/policy links.
   `.br`/`.gz` precompressed sibling for any file, so a future precompression step must
   keep those siblings in sync with this script's HTML rewrite itself; and whichever path
   S19.3/S7.8 picks, the orchestrator's startup/readiness probe must not mark the pod Ready
-  until this step exits `0` — every failure mode here exits non-zero before
-  `copyBuildOutput` starts, so a blocked probe never serves a stale or partially-emptied
-  target directory.
+  until this step exits `0`: config validation, the production-loopback guard and the
+  target-dir safety check all run before any copy or write and leave the target untouched
+  on failure, but a copy or rewrite failure (a malformed later HTML document, or an I/O
+  error) exits non-zero only after `copyBuildOutput` has already started and can leave the
+  target incomplete — that is safe only because the init container's non-zero exit keeps
+  the pod from becoming Ready, so the incomplete mount is never served.
 - `src/config/env.ts`'s https-or-loopback transport check (#378) now has two copies in
   spirit — one on the remaining build-time locale/contact fields (none of which need it)
   and one in `src/config/runtime/schema.ts` for `graphqlApiUrl`/`tracePropagationTargets`.
