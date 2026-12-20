@@ -885,6 +885,16 @@ OUT_DIR ?= out
 # re-interprets the characters it substitutes. (Make's own expansion of a literal `$` in
 # an exported value is a separate, documented limit this does not touch: this trick only
 # protects what Make hands to the shell, not what Make itself read out of the makefile.)
+#
+# The same trick protects the positional `OUT_DIR` argument below (and
+# `RUNTIME_CONFIG_TARGET_DIR` on render-runtime-config, further down): both are forwarded as
+# `"$$OUT_DIR"`/`"$$RUNTIME_CONFIG_TARGET_DIR"`, never `"$(OUT_DIR)"`, so a path containing a
+# space or an embedded `"` (e.g. `build"archive`) still reaches the script as the one argument
+# it is, rather than being torn apart by the recipe shell re-parsing a raw textual
+# substitution. The bare `export` directive above the dotenv chain already puts both
+# variables into the recipe's own shell environment -- `OUT_DIR` via its `?=` default below,
+# `RUNTIME_CONFIG_TARGET_DIR` via whatever origin (environment or command line) supplied it --
+# so no further wiring is needed for either to be visible there.
 lint-runtime-config: ## Fail if a build-time env value or the legacy API origin leaked into out/ (S19.1)
 	$(DEV_READY) $(PM_EXEC_ENV) \
 		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_GRAPHQL_API_URL)),NEXT_PUBLIC_GRAPHQL_API_URL="$$NEXT_PUBLIC_GRAPHQL_API_URL") \
@@ -893,7 +903,7 @@ lint-runtime-config: ## Fail if a build-time env value or the legacy API origin 
 		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_SENTRY_DSN)),NEXT_PUBLIC_SENTRY_DSN="$$NEXT_PUBLIC_SENTRY_DSN") \
 		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE)),NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE="$$NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE") \
 		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_GA_MEASUREMENT_ID)),NEXT_PUBLIC_GA_MEASUREMENT_ID="$$NEXT_PUBLIC_GA_MEASUREMENT_ID") \
-		node scripts/lint-runtime-config.mjs "$(OUT_DIR)"
+		node scripts/lint-runtime-config.mjs "$$OUT_DIR"
 
 # Container-start init step (T19.1.5): copies OUT_DIR into RUNTIME_CONFIG_TARGET_DIR
 # and rewrites the runtime-config data block in every document from RUNTIME_*.
@@ -913,7 +923,7 @@ render-runtime-config: ## Render the runtime-config data block into RUNTIME_CONF
 		RUNTIME_ANALYTICS_ID="$$RUNTIME_ANALYTICS_ID" \
 		RUNTIME_TRACE_PROPAGATION_TARGETS="$$RUNTIME_TRACE_PROPAGATION_TARGETS" \
 		RUNTIME_ENVIRONMENT="$$RUNTIME_ENVIRONMENT" \
-		node scripts/render-runtime-config.mjs "$(OUT_DIR)" "$(RUNTIME_CONFIG_TARGET_DIR)"
+		node scripts/render-runtime-config.mjs "$$OUT_DIR" "$$RUNTIME_CONFIG_TARGET_DIR"
 
 # SEQUENTIAL, as the help string says: generate-localization must lead so eslint
 # and tsc don't resolve a module that isn't written yet (it's also a lint-deps

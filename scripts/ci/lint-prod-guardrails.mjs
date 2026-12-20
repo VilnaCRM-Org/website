@@ -918,7 +918,20 @@ function assertRetiredAwsWorkflowsStayRetired(workflows, localActions) {
   workflows.forEach(workflow => {
     const location = `${WORKFLOW_DIR}/${workflow.file}`;
     jobsOf(workflow.doc).forEach(([jobId, job]) => {
-      const { resolved } = resolveSteps(stepsOfJob(job), localActions);
+      const { resolved, unresolved } = resolveSteps(stepsOfJob(job), localActions);
+      // Unlike assertion E, this runs for every workflow regardless of trigger (G has no
+      // `pull_request` exemption), so a PR-only workflow calling an unresolvable local
+      // action -- one with no readable action.yml under ACTIONS_DIR, which E's own check
+      // never reaches for a PR-only workflow because it returns before resolving any step
+      // -- is no longer invisible to this gate either.
+      unresolved.forEach(uses => {
+        fail(
+          'G',
+          `${location} job "${jobId}" calls the local action ${uses}, which has no readable ` +
+            `action.yml under ${ACTIONS_DIR}/, so this gate cannot prove the job assumes no ` +
+            `AWS role. Place the action under ${ACTIONS_DIR}/<name>/action.yml.`
+        );
+      });
       resolved
         .filter(assumesAwsRoleDirectly)
         .forEach(step =>

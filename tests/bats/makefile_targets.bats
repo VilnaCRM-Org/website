@@ -1408,6 +1408,41 @@ STUB
   [ "$(grep -cx 'node' "$ARGV_SEEN")" -eq 1 ]
 }
 
+# Issue #571 pass 21 item 2: OUT_DIR used to be forwarded as `"$(OUT_DIR)"`, Make's own
+# textual substitution into the recipe's command line -- the same defect class as the
+# RUNTIME_SENTRY_DSN quoting fix above, but for this positional path argument instead of an
+# env assignment. A path containing an embedded `"` broke the recipe shell's own quoting
+# (the embedded quote was read as closing the argument early, splitting one path into
+# several shell words); forwarding as `"$$OUT_DIR"` instead lets the recipe shell's own
+# parameter expansion -- over a value the blanket `export` already placed in its
+# environment -- deliver it untouched. Only inspecting argv boundaries directly
+# (`create_argv_recording_docker_stub`) proves the whole value arrived as one argument.
+@test "lint-runtime-config forwards an OUT_DIR containing a quote and a space byte-for-byte" {
+  reset_command_log
+  create_argv_recording_docker_stub
+
+  run_make_target lint-runtime-config OUT_DIR='build"archive dir'
+  [ "$status" -eq 0 ]
+  [ "$(grep -cx 'build"archive dir' "$ARGV_SEEN")" -eq 1 ]
+  [ "$(grep -cx 'node' "$ARGV_SEEN")" -eq 1 ]
+}
+
+# Same fix, for render-runtime-config's two positional arguments (OUT_DIR AND
+# RUNTIME_CONFIG_TARGET_DIR): both used to be forwarded as `"$(OUT_DIR)"` /
+# `"$(RUNTIME_CONFIG_TARGET_DIR)"` and both are now `"$$OUT_DIR"` / `"$$RUNTIME_CONFIG_TARGET_DIR"`.
+@test "render-runtime-config forwards OUT_DIR and RUNTIME_CONFIG_TARGET_DIR containing a quote and a space byte-for-byte" {
+  reset_command_log
+  create_argv_recording_docker_stub
+
+  run_make_target render-runtime-config \
+    OUT_DIR='build"archive dir' \
+    RUNTIME_CONFIG_TARGET_DIR='target"dir with space'
+  [ "$status" -eq 0 ]
+  [ "$(grep -cx 'build"archive dir' "$ARGV_SEEN")" -eq 1 ]
+  [ "$(grep -cx 'target"dir with space' "$ARGV_SEEN")" -eq 1 ]
+  [ "$(grep -cx 'node' "$ARGV_SEEN")" -eq 1 ]
+}
+
 @test "contract targets shell out to Node and cover fetch, lint, checksum and baseline refresh" {
   reset_command_log
 

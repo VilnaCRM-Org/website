@@ -112,7 +112,13 @@ YAML
 
   run_guardrails
   [ "$status" -eq 1 ]
+  # G also fails on this fixture's own AWS role assumption and its message happens to
+  # include the workflow's (renamed) `name:` too, so asserting the bare string alone would
+  # pass even if A had wrongly stayed quiet. Require A's own tag and its specific
+  # missing-coverage message to prove A actually rejected the rename.
+  assert_output_contains '[A]'
   assert_output_contains 'example deploy renamed'
+  assert_output_contains 'on.workflow_run.workflows'
 }
 
 @test "accepts a new privileged workflow once it is added to the alert list" {
@@ -180,7 +186,12 @@ YAML
 
   run_guardrails
   [ "$status" -eq 1 ]
+  # G also fails on this fixture's own AWS role assumption (its message names the same
+  # workflow too), so require A's own tag and its specific missing-coverage message to
+  # prove A actually rejected it, not just that the overall gate went red.
+  assert_output_contains '[A]'
   assert_output_contains 'rogue deploy'
+  assert_output_contains 'on.workflow_run.workflows'
 }
 
 @test "accepts a release-cutting workflow when a release-audit workflow exists" {
@@ -275,7 +286,12 @@ YAML
 
   run_guardrails
   [ "$status" -eq 1 ]
+  # G also fails on this fixture's own AWS role assumption and its message names the same
+  # file, so require A's own tag and its specific missing-coverage message to prove A
+  # actually rejected the fake listener, not just that the overall gate went red.
+  assert_output_contains '[A]'
   assert_output_contains 'example-deploy.yml'
+  assert_output_contains 'on.workflow_run.workflows'
 }
 
 @test "detects a role assumed through the AWS CLI rather than the action" {
@@ -1381,4 +1397,68 @@ YAML
   [ "$status" -eq 1 ]
   assert_output_contains '[G]'
   assert_output_contains '.github/actions/group/loop is a symlink'
+}
+
+# Issue #571 pass 21 item 3: `assertRoleAssumingJobsDeclareEnvironment` (assertion E)
+# returns before resolving any step at all when every one of a workflow's triggers is
+# `pull_request`, and `assertRetiredAwsWorkflowsStayRetired` (assertion G) used to destructure
+# only `resolved` out of `resolveSteps`, discarding `unresolved` -- so a pull_request-only
+# workflow calling a local action with no readable action.yml under ACTIONS_DIR/ was never
+# inspected by either assertion. G has no trigger exemption, so it is the one that must
+# catch this.
+@test "fails closed on a pull_request-only workflow calling an unresolved local action" {
+  cat >"$FIXTURE/.github/workflows/pr-only-unresolved.yml" <<'YAML'
+name: pr only unresolved
+on:
+  pull_request:
+    branches:
+      - main
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/does-not-exist
+YAML
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[G]'
+  assert_output_contains 'pr-only-unresolved.yml job "build"'
+  assert_output_contains 'does-not-exist'
+  assert_output_contains 'cannot prove the job assumes no'
+  # Neither A nor E ever looked at this job: A is exempt because every trigger is watched,
+  # and E returns before resolving any step for a pull_request-only workflow.
+  refute_output_contains '[A]'
+  refute_output_contains '[E]'
+}
+
+@test "accepts a pull_request-only workflow calling a local action that resolves cleanly" {
+  # The negative of the test above: a local action that DOES resolve, is composite, and
+  # assumes no AWS role must stay quiet -- the fix must not turn every local-action call
+  # on a pull_request-only workflow red, only an unresolvable one.
+  mkdir -p "$FIXTURE/.github/actions/say-hello"
+  cat >"$FIXTURE/.github/actions/say-hello/action.yml" <<'YAML'
+name: say hello
+runs:
+  using: composite
+  steps:
+    - run: echo hello
+      shell: bash
+YAML
+  cat >"$FIXTURE/.github/workflows/pr-only-resolved.yml" <<'YAML'
+name: pr only resolved
+on:
+  pull_request:
+    branches:
+      - main
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/say-hello
+YAML
+
+  run_guardrails
+  [ "$status" -eq 0 ]
+  assert_output_contains 'prod-guardrails: OK'
 }

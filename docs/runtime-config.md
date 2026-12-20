@@ -315,22 +315,35 @@ they must be documented separately, because they pick up `RUNTIME_GRAPHQL_API_UR
 differently:
 
 - **`make render-runtime-config`** runs it locally with `OUT_DIR` (default `out`) and
-  `RUNTIME_CONFIG_TARGET_DIR`, forwarding the Make-resolved `RUNTIME_*` variables as
-  `VAR="$(VAR)"`. This repository's Makefile loads `.env` and then unconditionally
-  `-include`s `.env.production`, and `.env.production` now declares
-  `RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql` too (below), so that later
-  include's assignment wins Make's own variable resolution by default. Only a
-  **command-line override** — `make render-runtime-config RUNTIME_GRAPHQL_API_URL=...` —
-  beats it. A plain shell `export RUNTIME_GRAPHQL_API_URL=...` does **not**: Make resolves
-  a variable a Makefile (or an included fragment) itself assigns before it ever looks at
-  the inherited process environment, so a file-sourced assignment for a name
-  `.env.production` already declares always wins over an `export` of the same name made
-  before `make` runs. A local `make render-runtime-config` run with no command-line
-  override therefore now renders the production endpoint rather than failing with
-  "RUNTIME_GRAPHQL_API_URL is required". Anything that wants the local Apollo mock instead
-  must supply the command-line override; `docker-compose.test.yml`'s `prod` service does
-  not go through `make render-runtime-config` at all for exactly this reason (see that
-  file's comment on the service).
+  `RUNTIME_CONFIG_TARGET_DIR`, forwarding the resolved `RUNTIME_*` variables as
+  `VAR="$$VAR"` (never `VAR="$(VAR)"`: the latter has Make itself substitute the value
+  into the recipe's command line, so the recipe's own shell re-parses whatever the value
+  contains, losing a literal `"` in it; `VAR="$$VAR"` instead has the recipe's shell expand
+  an ordinary parameter expansion of a variable Make already placed, untouched, into the
+  recipe's own environment). This repository's Makefile loads `.env` and then
+  unconditionally `-include`s `.env.production`, and `.env.production` now declares
+  `RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql` too (below) — a plain `=`
+  assignment that would otherwise win Make's own last-assignment-wins resolution over an
+  exported value of the same name, because a plain assignment from an included file
+  normally beats an environment-origin variable. The Makefile defeats that for the six
+  `RUNTIME_*` variables (issue #571 pass 19): it captures each one's `$(origin)` and
+  `$(value)` **before** the `include .env` / `-include .env.production` chain runs, and
+  afterwards, only when the captured origin was `environment` or `environment override`
+  (i.e. the caller's shell — not a dotenv file — set it), restores the captured value over
+  whatever the dotenv chain just assigned. A plain shell `export RUNTIME_GRAPHQL_API_URL=...`
+  — including an explicit empty `export RUNTIME_GRAPHQL_API_URL=`, which still counts as an
+  `environment`-origin value and is restored the same way — therefore now **does** beat
+  `.env.production`'s checked-in default. A **command-line override** —
+  `make render-runtime-config RUNTIME_GRAPHQL_API_URL=...` — still beats both: its origin is
+  `command line`, which Make itself already refuses to let a plain-assignment dotenv line
+  override, so there is nothing to restore there. A local `make render-runtime-config` run
+  with no shell export and no command-line override renders the production endpoint from
+  `.env.production`'s default rather than failing with "RUNTIME_GRAPHQL_API_URL is
+  required". Anything that wants the local Apollo mock instead must either export
+  `RUNTIME_GRAPHQL_API_URL` itself before invoking `make` or supply the command-line
+  override; `docker-compose.test.yml`'s `prod` service does not go through
+  `make render-runtime-config` at all for exactly this reason (see that file's comment on
+  the service).
 - **`node scripts/render-runtime-config.mjs out <target>` invoked directly** — which is
   what the `production` Dockerfile stage's own `CMD` does, against the hardcoded target
   `/tmp/site`, always (issue #571 item 1, pass 17) — reads only `process.env`:
@@ -585,9 +598,11 @@ Three checked-in paths now keep a working endpoint with no manual step:
   config, no secret (#212). Because this repository's own Makefile unconditionally
   `-include`s `.env.production` on every invocation, dev or CI, `make render-runtime-config`
   picks this value up automatically: it is the resolved default for a **local**
-  `make render-runtime-config` run with no command-line override — see the T19.1.5 section
-  above for the mechanics, and `tests/bats/makefile_targets.bats`'s "forwards the six
-  RUNTIME\_\* vars" test for the proof against a real `make` run. A pipeline that instead
+  `make render-runtime-config` run with no shell `export` and no command-line override —
+  the Makefile restores a genuinely shell-exported `RUNTIME_GRAPHQL_API_URL` over this
+  file's default (issue #571 pass 19, see the T19.1.5 section above for the mechanics), and
+  a command-line override beats both. `tests/bats/makefile_targets.bats`'s "forwards the
+  six RUNTIME\_\* vars" test proves this against a real `make` run. A pipeline that instead
   invokes `node scripts/render-runtime-config.mjs` **directly** gets none of this: the
   script reads only `process.env` and never `.env.production`, so that invocation style
   must export `RUNTIME_GRAPHQL_API_URL` (and supply the target directory argument) itself,

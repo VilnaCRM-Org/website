@@ -318,9 +318,22 @@ HTML
 
   # Deliberately NOT set: this is the direct-invocation path (outside `make`) the
   # fallback exists for, and the ambient shell running bats must not supply it either.
+  # RUNTIME_ENVIRONMENT is pinned to a non-production value (never left to whatever the
+  # ambient shell happens to export) because the fallback renders a loopback
+  # (http://localhost:4000/graphql): an ambient RUNTIME_ENVIRONMENT=production would make
+  # the real renderer's `assertNoProductionLoopback` reject it, failing this case for a
+  # reason that has nothing to do with the fallback it exists to prove. The other four
+  # RUNTIME_* fields are unset explicitly for the same reason: an ambient value for any of
+  # them could fail -- or silently change -- the real schema validation this case also
+  # exercises for real.
   run env \
     -C "$SCRIPT_SANDBOX" \
     -u RUNTIME_GRAPHQL_API_URL \
+    -u RUNTIME_SENTRY_DSN \
+    -u RUNTIME_SENTRY_TRACES_SAMPLE_RATE \
+    -u RUNTIME_ANALYTICS_ID \
+    -u RUNTIME_TRACE_PROPAGATION_TARGETS \
+    RUNTIME_ENVIRONMENT=test \
     PATH="$STUB_BIN_DIR:$PATH" \
     COMMAND_LOG="$COMMAND_LOG" \
     BIN_DIR="$STUB_BIN_DIR" \
