@@ -703,9 +703,15 @@ on review.
 | 2         | `e28180b7` | FAIL (2: the WEB-FR-11 amendment overclaimed the gateway; T19.5.12 missed unencoded dot segments) | FAIL (2 important: the nested make leaks `SERVING_*` into the bats sandbox; `js-yaml` loads before the Bun install in build-artifact; 5 nits) | Amendment narrowed and T19.5.12 extended to dot segments; code findings and 6 cubic threads in the next commit |
 | 3         | `59150f69` | FAIL (3: the Cloudflare contract in `docs/serving.md` lagged T19.5.12; two test-precision nits) | FAIL (1 important: `.serving/` missing from the eslint, prettier and docker ignores; 7 nits incl. `/health` public through the edge) | All fixed in `0600778a` and `417241de` |
 | 4         | `af47b0b2` | PASS (0 new findings)  | PASS (0 important; 8 nits, 1 pre-existing) | None needed; the nits are recorded below as follow-ups |
+| 5         | `bace9fb7` | PASS (0 new findings)  | PASS (0 important; 2 nits) | None needed; three cubic threads on `af47b0b2` were fixed in `bace9fb7` first |
 
-Gate result: PASS on iteration 4 of 5. Commits after `af47b0b2` change only this log and one
-commit header, so the gate was not run again.
+Gate result: PASS on iterations 4 and 5. `bace9fb7` changed code (the 404 charset pinned to
+utf-8, B2 fails closed on a refused key-reversed regeneration), so the gate ran again. Commits
+after `bace9fb7` change only this log and one commit header.
+
+Iteration-5 nits (not blocking): B2's message for a refused key-reversed run blames the
+committed inputs rather than key-order dependence; one rewrapped `docs/serving.md` paragraph
+has a short line.
 
 Follow-up nits from the iteration-4 code review (not blocking):
 
