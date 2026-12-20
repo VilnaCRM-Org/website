@@ -29,6 +29,13 @@ const config = {
     'src/features/landing/components/auth-section/validations/password.ts',
     'src/features/landing/helpers/normalizeLink.ts',
     'src/features/swagger/hooks/useSwagger.ts',
+    // The static-server rules of S19.3 (docs/serving.md): the generator that decides what the
+    // origin answers, and the served-root builder that decides what it keeps. Both are held
+    // at 100% coverage by jest.config.ts and by guardrail B2; the mutation floor makes their
+    // assertions meaningful rather than merely executed. Their specs are named in
+    // jest.mutation.config.ts.
+    'scripts/ci/serving-config.mjs',
+    'scripts/ci/served-root.mjs',
   ],
   // Force-include the gitignored, recipe-generated i18n bundle (#328) so it
   // reaches the sandbox — Stryker's in-process Jest runner bypasses the Jest

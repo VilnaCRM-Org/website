@@ -273,7 +273,7 @@ TEST_ENV=server bun x jest src/test/apollo-server/<spec>.test.ts
 ```bash
 make format               # Prettier (run before lint)
 make lint                 # lint-next + lint-tsc + lint-md + lint-deps + lint-api-versions
-                          #   + lint-ui-toolkit + lint-docker-policy + lint-headers
+                          #   + lint-ui-toolkit + lint-docker-policy + lint-headers + lint-serving-config
                           #   + lint-security-txt + lint-prod-guardrails + lint-pins
                           #   + lint-workflow-pins + lint-placeholders
 make lint-next            # ESLint (flat config, eslint.config.mjs)
@@ -284,8 +284,9 @@ make lint-api-versions    # user-service version invariant (hermetic; see below)
 make lint-ui-toolkit      # installed @vilnacrm/ui-toolkit digests (hermetic; docs/ui-toolkit.md)
 make lint-docker-policy   # Dockerfile registry (no Docker Hub) + digest-pin policy
 make lint-headers         # edge security-header policy (config/security-headers.json)
+make lint-serving-config  # generated static-server config (config/serving/*) matches the generator (S19.3)
 make lint-security-txt    # RFC 9116 security.txt fields + Expires runway
-make lint-prod-guardrails # production-safety invariants (see #383 below)
+make lint-prod-guardrails # production-safety invariants (see #383 below; B2/D2 cover the serving config)
 make lint-pins            # Node/Bun/Playwright pin drift across .nvmrc, engines, Dockerfiles
 make lint-workflow-pins   # every workflow resolves Node through .nvmrc (parses the YAML)
 make lint-placeholders    # no template placeholder token in src/, pages/, public/, .env*, README

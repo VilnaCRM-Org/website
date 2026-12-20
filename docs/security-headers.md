@@ -4,6 +4,25 @@ How the production site emits its security headers, where the policy lives, and 
 the CI gate keeps the two in sync. Introduced by issue #377 (OWASP A05:2021 Security
 Misconfiguration, OWASP Secure Headers Project, ASVS V14.4).
 
+## Owner in the container build (S19.3)
+
+From S19.3 the generator owns the headers for a container that serves the export:
+`scripts/ci/generate-serving-config.mjs` copies the six values of
+`config/security-headers.json` into a `**` header rule of
+`config/serving/static-web-server.toml`, so static-web-server adds them to every answer it
+generates, the 404 included (capability spike Q1). That closes, in the container, the gap
+that [CloudFront cannot close](#known-gap-origin-errors-of-400-and-above). Three answers
+need a second layer, because the server does not add the headers to them: its 405 for
+other methods carries none, so the edge adds the six headers to its own answers (the
+method deny, 403) with a `headers` middleware whose values equal the JSON
+(`config/serving/edge-dynamic.yml`, generated from the JSON by
+`scripts/ci/generate-serving-config.mjs`). The live spec asserts the six headers on every row it can.
+
+`appliedBy` of `config/security-headers.json` names the generator beside the two
+CloudFront functions. The CloudFront sections below, including the association table and
+`make lint-headers`, describe the current production path and **stay in force until
+S19.9**. See [`serving.md`](serving.md) for the edge contract.
+
 ## Why the edge
 
 The site is a static export (`output: 'export'` in `next.config.js`), which makes the

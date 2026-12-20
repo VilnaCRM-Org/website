@@ -1,0 +1,65 @@
+# Local serving stack for S19.3 (WEB-FR-8 to 15): the production static server
+# (static-web-server, SWS) behind a Traefik edge that stands in for the cluster
+# gateway until S19.5. Nothing here is a deployed artifact; the digests below are
+# the pins S19.7 builds on (docs/serving.md).
+#
+#   direct server  http://127.0.0.1:18080   (SERVING_DIRECT_URL)
+#   edge           http://127.0.0.1:18081   (SERVING_EDGE_URL)
+#
+# Topology: no compose network is created. Developer hosts whose Docker address
+# pools are exhausted cannot create one, and a user-defined network is not needed
+# anyway: the edge shares the server's network namespace (`network_mode:
+# service:sws`), so it reaches the server on 127.0.0.1:8080 and both published
+# ports belong to the server container. This works unchanged on GitHub runners.
+#
+# Prerequisites: `make build-served-root` (writes .serving/site) and
+# `make generate-serving-config` (writes config/serving/*, including the edge's
+# dynamic configuration edge-dynamic.yml).
+name: website-serving
+
+services:
+  sws:
+    # SWS 2.44.4. The OCI index digest carries linux/amd64 and linux/arm64.
+    image: ghcr.io/static-web-server/static-web-server:2.44.4@sha256:9816c7236b4ff2b591f0866870943efd56887803bf6fd4e7d7195790933b58d9
+    container_name: website-serving-sws
+    pull_policy: missing
+    # The image has no shell, so there is no in-container healthcheck: the
+    # host-side wait polls /health (make test-serving), and `edge` only depends on
+    # the container having started.
+    user: '65532:65532'
+    read_only: true
+    network_mode: bridge
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: ['--config-file', '/etc/static-web-server/static-web-server.toml']
+    volumes:
+      - ./.serving/site:/srv/website/site:ro
+      - ./config/serving:/etc/static-web-server:ro
+    ports:
+      - '127.0.0.1:18080:8080'
+      # The edge shares this network namespace, so its entrypoint is published here.
+      - '127.0.0.1:18081:8081'
+    restart: 'no'
+
+  edge:
+    # Traefik v3.6.25 from the ECR Public docker/library namespace, the registry
+    # the other pinned bases of this repository use (scripts/ci/ecr-mirror.sh).
+    image: public.ecr.aws/docker/library/traefik:v3.6.25@sha256:31267173a15b4944e797a76ffd9c419707c8d8b32fe5b610f80cd0cfa05f372d
+    container_name: website-serving-edge
+    pull_policy: missing
+    network_mode: 'service:sws'
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # With a static file present Traefik ignores CLI flags; the version check and
+    # anonymous usage reporting are switched off inside traefik.yml.
+    volumes:
+      - ./docker/serving-edge/traefik.yml:/etc/traefik/traefik.yml:ro
+      - ./config/serving/edge-dynamic.yml:/etc/traefik/dynamic.yml:ro
+    depends_on:
+      - sws
+    restart: 'no'

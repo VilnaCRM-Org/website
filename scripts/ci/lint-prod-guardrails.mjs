@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Production-safety guardrail gate (issues #383, #375, #380 and #571).
 //
-// Seven invariants only ever hold in production, where no PR check watches
+// Nine invariants only ever hold in production, where no PR check watches
 // them, so each has already regressed silently at least once in this class of
 // repo. This gate is hermetic (it reads committed files, never the network) and
 // therefore runs inside `make lint` on every PR:
@@ -12,6 +12,12 @@
 //   B. The CloudFront edge handler must keep its allow-list + synthetic 404 and
 //      must stay pinned inside the 100%-coverage `edge` Jest layer, so it can
 //      never silently degrade into an unconditional origin pass-through.
+//   B2. The static-server configuration (S19.3, WEB-FR-18) must be generated, not
+//      hand-written: every output the generator declares is committed, the generator is
+//      deterministic (two in-memory runs from the committed inputs are byte-identical),
+//      and `jest.config.ts` still pins `scripts/ci/serving-config.mjs` and
+//      `scripts/ci/served-root.mjs` at 100% coverage on their own, so neither rule set can
+//      silently lose its tests.
 //   C. `next.config.js` must not enable productionBrowserSourceMaps, which
 //      publishes readable application source to the CDN.
 //   D. Every CloudFront Function source must fit the service's 10 KB function
@@ -19,6 +25,10 @@
 //      verbatim from `main`, so an oversized one is rejected at apply time and
 //      the distribution keeps running whatever version it had — which is how the
 //      `/en` rewrite shipped in git and 404'd in production (docs/edge-routing.md).
+//   D2. Every committed generated output equals what the generator emits now (a hand edit
+//      or a stale regeneration is drift), and each is sane in size: the TOML small, the 404
+//      document non-empty and small, and the rewrite and header-rule counts inside the range
+//      the policy can produce. A truncated or runaway file fails here before a server loads it.
 //   E. Every job that assumes an AWS role in a workflow reachable from any
 //      trigger other than `pull_request` must declare a GitHub `environment:`
 //      (a string, or a mapping with `name`), so the environment's protection
@@ -78,6 +88,8 @@ import path from 'node:path';
 
 import yaml from 'js-yaml';
 
+import { SERVING_INPUTS, SERVING_OUTPUTS, ServingConfigGenerator } from './serving-config.mjs';
+
 const WORKFLOW_DIR = '.github/workflows';
 const ACTIONS_DIR = '.github/actions';
 const EDGE_SCRIPT = 'scripts/cloudfront_routing.js';
@@ -90,6 +102,20 @@ const JEST_CONFIG = 'jest.config.ts';
 const CLOUDFRONT_FUNCTION_MAX_BYTES = 10_000;
 const CLOUDFRONT_FUNCTIONS = [EDGE_SCRIPT, HEADERS_SCRIPT];
 const NEXT_CONFIG = 'next.config.js';
+
+// Assertions B2 and D2 (S19.3). The two modules whose 100% coverage is pinned path by path in
+// jest.config.ts, and the size envelope of the generated outputs. The envelope is generous on
+// purpose (the committed TOML is about 2.5 KB with 13 rewrites and 4 header rules): it exists
+// to catch a truncated, emptied or runaway file, not to police ordinary growth of the policy.
+const SERVING_COVERAGE_MODULES = [
+  './scripts/ci/serving-config.mjs',
+  './scripts/ci/served-root.mjs',
+];
+const SERVING_TOML_MAX_BYTES = 16_384;
+const SERVING_HTML_MAX_BYTES = 4_096;
+const SERVING_OTHER_MAX_BYTES = 16_384;
+const SERVING_REWRITES = { min: 7, max: 64 };
+const SERVING_HEADER_RULES = { min: 2, max: 16 };
 
 // A privileged workflow whose triggers are all PR-scoped is already watched: a
 // failure lands as a red check on the pull request. Every other trigger runs
@@ -830,6 +856,169 @@ function assertEdgeCoverageStaysPinned() {
   });
 }
 
+// Reads and parses the three generator inputs, or reports why it cannot. The same parse the
+// generator's own `runServingConfig` does, repeated here so the gate holds the generator to
+// account without calling its writer: a gate that runs the writer repairs what it checks.
+function loadServingInputs(assertion) {
+  const inputs = {};
+  for (const [name, relative] of Object.entries(SERVING_INPUTS)) {
+    const raw = readIfPresent(relative);
+    if (raw === null) {
+      fail(
+        assertion,
+        `${relative} is missing; the generated server configuration cannot be verified.`
+      );
+      return null;
+    }
+    try {
+      inputs[name] = JSON.parse(raw);
+    } catch (error) {
+      fail(assertion, `${relative} is not valid JSON (${error.message}).`);
+      return null;
+    }
+  }
+  return {
+    policy: inputs.policy,
+    routes: inputs.routes,
+    securityHeaders: inputs.securityHeaders.headers,
+  };
+}
+
+function generateServingConfig(assertion, inputs) {
+  try {
+    return new ServingConfigGenerator(inputs).generate();
+  } catch (error) {
+    fail(assertion, `the serving-config generator rejects the committed inputs: ${error.message}`);
+    return null;
+  }
+}
+
+// One regeneration per run, shared by B2 and D2 once B2 has proved it deterministic.
+let servingRegeneration = null;
+
+function assertServingConfigGenerated() {
+  const inputs = loadServingInputs('B2');
+  if (inputs === null) {
+    return;
+  }
+  const first = generateServingConfig('B2', inputs);
+  const second = first === null ? null : generateServingConfig('B2', inputs);
+  if (first === null || second === null) {
+    return;
+  }
+  const kinds = Object.keys(first);
+  const declared = Object.keys(SERVING_OUTPUTS);
+  if (kinds.length !== declared.length || !declared.every(kind => kinds.includes(kind))) {
+    fail('B2', `the generator emits [${kinds}] but SERVING_OUTPUTS declares [${declared}].`);
+  }
+  kinds.forEach(kind => {
+    if (first[kind] !== second[kind]) {
+      fail(
+        'B2',
+        `the serving-config generator is not deterministic: two runs over the same inputs ` +
+          `emit different ${kind} output.`
+      );
+    }
+  });
+  servingRegeneration = first;
+  Object.values(SERVING_OUTPUTS).forEach(relative => {
+    if (readIfPresent(relative) === null) {
+      fail(
+        'B2',
+        `${relative} is missing; run \`make generate-serving-config\` and commit the result.`
+      );
+    }
+  });
+  assertServingCoveragePinned();
+}
+
+// Same comment-stripped, exact-spelling reading as assertEdgeCoverageStaysPinned's threshold: the
+// path-keyed group must name the module as Jest resolves it (a plain relative path) and pin
+// all four counters at 100 inside its own braces, so a neighbour's 100 cannot vouch for it.
+function assertServingCoveragePinned() {
+  const config = readIfPresent(JEST_CONFIG);
+  if (config === null) {
+    fail('B2', `${JEST_CONFIG} is missing; the serving-config coverage pins cannot be verified.`);
+    return;
+  }
+  const code = stripComments(config);
+  SERVING_COVERAGE_MODULES.forEach(module => {
+    const key = [`'${module}'`, `"${module}"`]
+      .map(spelling => code.indexOf(spelling))
+      .find(index => index !== -1);
+    const group = key === undefined ? '' : (/^[^{}]*\{[^{}]*\}/.exec(code.slice(key))?.[0] ?? '');
+    ['branches', 'functions', 'lines', 'statements'].forEach(counter => {
+      if (!new RegExp(`${counter}:\\s*100\\b`).test(group)) {
+        fail(
+          'B2',
+          `${JEST_CONFIG} no longer pins ${module} at 100 for ${counter} in its own ` +
+            'path-keyed coverage threshold.'
+        );
+      }
+    });
+  });
+}
+
+function countMatches(text, pattern) {
+  return [...text.matchAll(pattern)].length;
+}
+
+function assertWithin(assertion, label, count, range) {
+  if (count < range.min || count > range.max) {
+    fail(
+      assertion,
+      `${label} has ${count} entries; the policy can only produce ${range.min} to ${range.max}.`
+    );
+  }
+}
+
+function assertServingOutputSize(kind, relative, content) {
+  const bytes = Buffer.byteLength(content, 'utf8');
+  const limit =
+    { toml: SERVING_TOML_MAX_BYTES, html: SERVING_HTML_MAX_BYTES }[kind] ?? SERVING_OTHER_MAX_BYTES;
+  if (bytes === 0 || bytes > limit) {
+    fail(
+      'D2',
+      `${relative} is ${bytes} bytes; a generated ${kind} output must be 1 to ${limit} bytes.`
+    );
+  }
+  if (kind === 'toml') {
+    assertWithin(
+      'D2',
+      `${relative} [[advanced.rewrites]]`,
+      countMatches(content, /^\[\[advanced\.rewrites\]\]$/gm),
+      SERVING_REWRITES
+    );
+    assertWithin(
+      'D2',
+      `${relative} [[advanced.headers]]`,
+      countMatches(content, /^\[\[advanced\.headers\]\]$/gm),
+      SERVING_HEADER_RULES
+    );
+  }
+}
+
+function assertServingOutputsMatchGenerator() {
+  if (servingRegeneration === null) {
+    return;
+  }
+  Object.entries(SERVING_OUTPUTS).forEach(([kind, relative]) => {
+    const committed = readIfPresent(relative);
+    if (committed === null) {
+      return;
+    }
+    if (committed !== servingRegeneration[kind]) {
+      fail(
+        'D2',
+        `${relative} differs from what the generator emits from the committed inputs; ` +
+          'it was edited by hand or the inputs changed without regenerating it. Run ' +
+          '`make generate-serving-config` and commit the result.'
+      );
+    }
+    assertServingOutputSize(kind, relative, committed);
+  });
+}
+
 function assertNoProductionSourceMaps() {
   const config = readIfPresent(NEXT_CONFIG);
   if (config === null) {
@@ -952,8 +1141,10 @@ const localActions = loadLocalActions();
 assertPrivilegedWorkflowsAreAlerted(workflows);
 assertEdgeAllowListIntact();
 assertEdgeCoverageStaysPinned();
+assertServingConfigGenerated();
 assertNoProductionSourceMaps();
 assertEdgeFunctionsFitQuota();
+assertServingOutputsMatchGenerator();
 assertRoleAssumingJobsDeclareEnvironment(workflows, localActions);
 assertCredentialsMaskedBeforePersisting(workflows, localActions);
 assertRetiredAwsWorkflowsStayRetired(workflows, localActions);

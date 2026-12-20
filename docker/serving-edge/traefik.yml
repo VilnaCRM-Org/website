@@ -1,0 +1,20 @@
+# Static configuration of the local edge (S19.3, WEB-FR-11 to 13). Traefik ignores
+# CLI flags when this file exists, so everything is declared here.
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+entryPoints:
+  web:
+    address: ':8081'
+
+providers:
+  file:
+    filename: /etc/traefik/dynamic.yml
+    watch: false
+
+api:
+  dashboard: false
+
+log:
+  level: INFO

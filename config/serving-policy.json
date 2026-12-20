@@ -1,0 +1,60 @@
+{
+  "directories": ["_next", "en", "images", "layout"],
+  "files": [
+    "/404.html",
+    "/en.html",
+    "/favicon.svg",
+    "/index.html",
+    "/offline.html",
+    "/sw.js",
+    "/supportUkraine.svg",
+    "/swagger-schema.json",
+    "/swagger.html",
+    "/vercel.svg",
+    "/.well-known/security.txt",
+    "/robots.txt",
+    "/sitemap.xml",
+    "/version.json"
+  ],
+  "extensions": [
+    "css",
+    "html",
+    "ico",
+    "jpg",
+    "js",
+    "png",
+    "svg",
+    "webmanifest",
+    "webp",
+    "woff2",
+    "xml"
+  ],
+  "cacheClasses": {
+    "revalidate": {
+      "source": "**",
+      "cacheControl": "public, max-age=0, must-revalidate"
+    },
+    "immutable": {
+      "source": "/_next/static/**",
+      "cacheControl": "public, max-age=31536000, immutable"
+    }
+  },
+  "notFound": {
+    "status": 404,
+    "contentType": "text/html; charset=utf-8",
+    "cacheControl": "public, max-age=60",
+    "hashedMissCacheControl": "no-store",
+    "title": "Page not found - VilnaCRM",
+    "heading": "This page does not exist",
+    "message": "The address may be mistyped, or the page may have been moved.",
+    "linkText": "Back to the home page",
+    "linkHref": "/",
+    "background": "#fff",
+    "foreground": "#1A1C1E"
+  },
+  "server": {
+    "port": 8080,
+    "root": "/srv/website/site",
+    "configDir": "/etc/static-web-server"
+  }
+}

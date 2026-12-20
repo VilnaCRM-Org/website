@@ -140,6 +140,11 @@ Linting & Formatting
   make lint-pins: fails when the Node, Bun, or Playwright pins drift between pin sites
   make lint-workflow-pins: fails when a workflow stops resolving Node through .nvmrc
   make lint-headers: verifies the edge security-header policy reaches every response
+  make lint-serving-config: fails when config/serving/* differs from the generator output
+  make generate-serving-config: rewrites config/serving/* (SERVING_CONFIG_CHECK=1 verifies instead)
+  make build-served-root: builds the static-server root (.serving/site) from ./out
+  make start-serving / stop-serving: run the local static server (:18080) and its Traefik edge (:18081)
+  make test-serving: runs the live-server regression spec against both (see docs/serving.md)
   make lint-security-txt: validates the RFC 9116 security.txt fields and Expires runway
   make lint-prod-guardrails: enforces the production-safety invariants (issue #383)
   make lint-placeholders: fails on template placeholder tokens in sources, env files and the README

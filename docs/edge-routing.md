@@ -5,6 +5,36 @@ why its rationale lives here rather than in the file. The companion for the resp
 is [`security-headers.md`](security-headers.md); the decision to put a static export behind
 S3 and CloudFront at all is [ADR 0001](adr/0001-static-export-s3-cloudfront.md).
 
+## Routing in the container build (S19.3)
+
+From S19.3 the routing is also generated for a container that serves the export with
+static-web-server, and the generator owns it: `scripts/ci/generate-serving-config.mjs`
+writes `config/serving/static-web-server.toml` from `config/serving-policy.json` (the
+allow-list and cache classes), `config/routes.json` (the routes) and
+`config/security-headers.json`. Everything below this section describes the CloudFront
+function and **stays in force until S19.9**, when CloudFront is retired. Both lists are
+copied from one another mechanically, and a unit test pins the generated rewrites to the
+`ROUTE_MAP` read from `scripts/cloudfront_routing.js`.
+
+What changes in the container:
+
+- **Allow-list by construction.** The served root is the build-time copy of the
+  allow-listed files (`.serving/site`), so a path outside the list is a missing file
+  rather than a request-time decision. `/offline` has no rewrite; the server's implicit
+  `/X` to `X.html` lookup is closed with exact deny rewrites (`/offline`, `/index`,
+  `/404` and their trailing-slash forms) that point at a missing file.
+- **404 shape at the edge.** The server alone cannot give a path-dependent
+  `cache-control` on its 404; the gateway's `errors` middleware does (`max-age=60`, and
+  `no-store` under `/_next/static/`). Only GET and HEAD are served; every other method is
+  denied at the edge with 403 or 405.
+- **Escapes.** The server decodes `/%73w.js`, and Traefik normalises unreserved escapes
+  and dot segments before routing, so the rejection of a `%` spelling is a Cloudflare raw
+  path rule, not a function in this repository. The measurements, the one recorded
+  deviation and the contract for S19.5 are in [`serving.md`](serving.md).
+
+Run the live checks with `docker-compose.serving.yml` and
+`src/test/serving/serving.spec.ts` (see [`serving.md`](serving.md)).
+
 ## The 10 KB budget
 
 CloudFront Functions cap a function at **10 KB of source**, and the quota is not adjustable.

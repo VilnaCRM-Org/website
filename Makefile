@@ -155,6 +155,8 @@ TEST_DIR_VISUAL             = $(TEST_DIR_BASE)/visual
 # a subfolder of e2e, so `make test-e2e` does not run the axe suite a second
 # time on every browser and shard.
 TEST_DIR_A11Y               = $(TEST_DIR_BASE)/a11y
+# Live-server spec of the static server and its edge (S19.3); its own Playwright project.
+TEST_DIR_SERVING            = $(TEST_DIR_BASE)/serving
 # The component-level half of the gate lives in the client Jest suite, so it
 # already runs under test-unit-client; this pattern lets `make test-a11y` run
 # just that spec.
@@ -339,7 +341,7 @@ NETWORK_NAME                = website-network
 # Dev-side lint and test phases are grouped so local developers and agents can
 # run the same CI stages as the pipeline. The parallel runners execute each
 # target concurrently, group their output, and aggregate exit codes.
-CI_LINT_TARGETS             = lint-next lint-tsc lint-md lint-api-versions lint-ui-toolkit lint-headers lint-prod-guardrails lint-pins lint-workflow-pins lint-placeholders
+CI_LINT_TARGETS             = lint-next lint-tsc lint-md lint-api-versions lint-ui-toolkit lint-headers lint-serving-config lint-prod-guardrails lint-pins lint-workflow-pins lint-placeholders
 CI_TEST_TARGETS             = ci-test-unit-client ci-test-unit-server ci-test-integration ci-test-contract
 CI_LINT_RUNNER              = ./scripts/ci/run-parallel.sh ci-lint
 CI_TEST_RUNNER              = ./scripts/ci/run-parallel.sh ci-test
@@ -769,7 +771,70 @@ generate-routes: ## Regenerate config/routes.json from pages/ (issue #333) — h
 generate-sitemap: ## Regenerate public/sitemap.xml from config/routes.json (issue #339) — host-only; SITEMAP_CHECK=1 verifies instead of writing
 	@node scripts/ci/generate-sitemap.mjs $(if $(filter 1 true TRUE,$(SITEMAP_CHECK)),--check)
 
-.PHONY: lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config
+# ===== Static-server configuration and local serving stack (S19.3, docs/serving.md) =====
+# generate-serving-config WRITES config/serving/* from config/serving-policy.json,
+# config/routes.json and config/security-headers.json. Host-only and dependency-free like
+# generate-sitemap above, and the same Make-variable spelling of `--check` for the same
+# reason. Unlike the sitemap it IS gated: lint-serving-config is the verify-only run (it
+# writes nothing, so it cannot repair the artefact it checks) and belongs in `lint` and
+# CI_LINT_TARGETS; the writer itself never does.
+generate-serving-config: ## Regenerate config/serving/* (server config + 404 document) from the policy — host-only; SERVING_CONFIG_CHECK=1 verifies instead of writing (S19.3)
+	@node scripts/ci/generate-serving-config.mjs $(if $(filter 1 true TRUE,$(SERVING_CONFIG_CHECK)),--check)
+
+lint-serving-config: ## Fail when the committed config/serving/* differs from what the generator emits (S19.3)
+	@node scripts/ci/generate-serving-config.mjs --check
+
+# The served root is the allow-listed subset of $(OUT_DIR) plus the retained hashed chunks of
+# earlier releases, with its listing verified and the retention manifest written beside it
+# (T19.3.5). The CLI refuses a non-empty destination, so the recipe clears it first. The
+# release id and its date come from HEAD, overridable for a build outside a git checkout;
+# the predecessor flags of the CLI are added by the image build (S19.7), not here.
+SERVING_DIR            ?= .serving
+SERVING_SITE           ?= $(SERVING_DIR)/site
+SERVING_MANIFEST       ?= $(SERVING_DIR)/retention-manifest.json
+SERVING_RELEASE        ?= $(shell git rev-parse HEAD 2>/dev/null)
+SERVING_RELEASE_DATE   ?= $(shell git show -s --format=%cI HEAD 2>/dev/null)
+SERVING_COMPOSE         = $(DOCKER_COMPOSE) -f docker-compose.serving.yml
+SERVING_DIRECT_URL     ?= http://127.0.0.1:18080
+SERVING_EDGE_URL       ?= http://127.0.0.1:18081
+SERVING_WAIT_TRIES     ?= 60
+
+build-served-root: ## Build the static-server root (.serving/site) and its retention manifest from ./out (S19.3) — host-only
+	@test -d "$(OUT_DIR)" || { echo "build-served-root: $(OUT_DIR)/ is missing; run 'make build-out' first" >&2; exit 1; }
+	@[ -n "$(SERVING_RELEASE)" ] && [ -n "$(SERVING_RELEASE_DATE)" ] || { echo "build-served-root: no git HEAD to name the release; pass SERVING_RELEASE and SERVING_RELEASE_DATE" >&2; exit 1; }
+	rm -rf "$(SERVING_SITE)"
+	node scripts/ci/build-served-root.mjs "$(OUT_DIR)" "$(SERVING_SITE)" --manifest "$(SERVING_MANIFEST)" --release "$(SERVING_RELEASE)" --release-date "$(SERVING_RELEASE_DATE)"
+
+# Host-only in either EXEC_MODE: the stack publishes on the host's loopback (compose creates
+# no network; docker-compose.serving.yml explains why), which neither the dev nor the
+# Playwright container can reach. /health is the server's own probe, asked of both layers.
+start-serving: ## Start the local static server (127.0.0.1:18080) and its Traefik edge (127.0.0.1:18081), then wait for /health (S19.3)
+	@test -d "$(SERVING_SITE)" || { echo "start-serving: $(SERVING_SITE)/ is missing; run 'make build-served-root' first" >&2; exit 1; }
+	$(SERVING_COMPOSE) up -d
+	@for url in $(SERVING_DIRECT_URL) $(SERVING_EDGE_URL); do \
+		tries=0; \
+		until curl -fsS "$$url/health" >/dev/null 2>&1; do \
+			tries=$$((tries + 1)); \
+			if [ "$$tries" -ge "$(SERVING_WAIT_TRIES)" ]; then \
+				echo "start-serving: $$url/health did not answer after $(SERVING_WAIT_TRIES) tries" >&2; \
+				$(SERVING_COMPOSE) logs --no-color >&2 || true; \
+				exit 1; \
+			fi; \
+			sleep 1; \
+		done; \
+		echo "✅ $$url/health"; \
+	done
+
+stop-serving: ## Stop the local static server and its edge (S19.3)
+	$(SERVING_COMPOSE) down
+
+# Request-only (raw node:http, no browser), so it runs with the host's Playwright runner
+# whatever EXEC_MODE says, against the URLs start-serving published. The spec records what
+# it observed in test-results/serving-observed.json.
+test-serving: ## Run the live-server regression spec against the local static server and edge (S19.3)
+	env SERVING_DIRECT_URL="$(SERVING_DIRECT_URL)" SERVING_EDGE_URL="$(SERVING_EDGE_URL)" SERVING_SITE_ROOT="$(SERVING_SITE)" $(PLAYWRIGHT_BIN) test $(TEST_DIR_SERVING) --project=serving
+
+.PHONY: lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
 
 # The user-service inventory invariant (issue #381, F4): every consumer of the
 # upstream contracts — the GraphQL schema behind the Apollo mock and the OpenAPI
@@ -941,7 +1006,7 @@ render-runtime-config: ## Render the runtime-config data block into RUNTIME_CONF
 # `node` reading worktree Dockerfiles the dev image would only see stale — which
 # is why its YAML half split into lint-workflow-pins (#447), the one that needs
 # a node_modules import.
-lint: generate-localization lint-next lint-tsc lint-md lint-deps lint-api-versions lint-ui-toolkit lint-docker-policy lint-headers lint-security-txt lint-prod-guardrails lint-pins lint-workflow-pins lint-placeholders ## Runs all linters: ESLint, TypeScript, Markdown, dependency-cruiser, the API version invariant, the Dockerfile registry/digest policy, the security-header gate, the RFC 9116 security.txt gate, the production-safety guardrails, the version-pin drift gate, the workflow Node-pin gate and the placeholder-token gate in sequence.
+lint: generate-localization lint-next lint-tsc lint-md lint-deps lint-api-versions lint-ui-toolkit lint-docker-policy lint-headers lint-serving-config lint-security-txt lint-prod-guardrails lint-pins lint-workflow-pins lint-placeholders ## Runs all linters: ESLint, TypeScript, Markdown, dependency-cruiser, the API version invariant, the Dockerfile registry/digest policy, the security-header gate, the generated server-config drift gate, the RFC 9116 security.txt gate, the production-safety guardrails, the version-pin drift gate, the workflow Node-pin gate and the placeholder-token gate in sequence.
 
 # Diverges from the npm-tool lint gates (lint-next/tsc/md/deps), same reason as
 # lint-metrics below: not in `lint`/CI_LINT_TARGETS because the drift check

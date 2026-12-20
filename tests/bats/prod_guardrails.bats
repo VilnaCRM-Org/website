@@ -35,6 +35,12 @@ setup() {
   cp "$PROJECT_ROOT/scripts/cloudfront_routing.js" "$FIXTURE/scripts/cloudfront_routing.js"
   cp "$PROJECT_ROOT/scripts/cloudfront_security_headers.js" \
     "$FIXTURE/scripts/cloudfront_security_headers.js"
+  # Assertions B2/D2 (S19.3): the three generator inputs and the committed outputs. The
+  # generator itself is imported by the gate from its own directory, never from the fixture.
+  mkdir -p "$FIXTURE/config"
+  cp "$PROJECT_ROOT/config/serving-policy.json" "$PROJECT_ROOT/config/routes.json" \
+    "$PROJECT_ROOT/config/security-headers.json" "$FIXTURE/config/"
+  cp -R "$PROJECT_ROOT/config/serving" "$FIXTURE/config/serving"
 }
 
 # Grows a fixture file by exactly $2 bytes of block comment. Comments are the
@@ -1461,4 +1467,212 @@ YAML
   run_guardrails
   [ "$status" -eq 0 ]
   assert_output_contains 'prod-guardrails: OK'
+}
+
+# --- Assertions B2 and D2: the generated static-server configuration (S19.3, WEB-FR-18) ----
+
+# Regenerates the fixture's outputs from its (possibly edited) inputs, so a test can change an
+# input and still present a gate with outputs that are not drifted.
+regenerate_serving_fixture() {
+  run node "$PROJECT_ROOT/scripts/ci/generate-serving-config.mjs" --root "$FIXTURE"
+  [ "$status" -eq 0 ]
+}
+
+# The committed outputs, as the generator declares them: the gate must hold the generator's own
+# list, never a copy of it, so a new generated output is covered without editing the gate.
+serving_output_files() {
+  node --input-type=module -e "
+    import { SERVING_OUTPUTS } from '$PROJECT_ROOT/scripts/ci/serving-config.mjs';
+    console.log(Object.values(SERVING_OUTPUTS).join('\n'));
+  "
+}
+
+@test "B2 and D2 stay quiet on the committed generated configuration" {
+  run_guardrails
+  [ "$status" -eq 0 ]
+  refute_output_contains '[B2]'
+  refute_output_contains '[D2]'
+}
+
+@test "B2 fails when a declared generated output is not committed" {
+  # Every declared output is removed in turn: a file that exists in the repository but is
+  # absent from the gate's list would otherwise never be noticed.
+  local file
+  while IFS= read -r file; do
+    cp -R "$PROJECT_ROOT/config/serving/." "$FIXTURE/config/serving/"
+    rm -f "$FIXTURE/$file"
+
+    run_guardrails
+    [ "$status" -eq 1 ]
+    assert_output_contains '[B2]'
+    assert_output_contains "$file is missing"
+    assert_output_contains 'make generate-serving-config'
+  done < <(serving_output_files)
+}
+
+@test "B2 fails when a generator input is missing or unreadable" {
+  rm -f "$FIXTURE/config/serving-policy.json"
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[B2]'
+  assert_output_contains 'config/serving-policy.json is missing'
+
+  cp "$PROJECT_ROOT/config/serving-policy.json" "$FIXTURE/config/serving-policy.json"
+  printf '{ not json' > "$FIXTURE/config/routes.json"
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[B2]'
+  assert_output_contains 'config/routes.json is not valid JSON'
+}
+
+@test "B2 reports an input the generator refuses instead of crashing the gate" {
+  # An empty allow-list is a refusal of the generator (WEB-FR-8); the gate must name it and
+  # still run the unrelated assertions.
+  python3 - "$FIXTURE/config/serving-policy.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+with open(path, encoding='utf-8') as fh:
+    policy = json.load(fh)
+policy['files'] = []
+with open(path, 'w', encoding='utf-8') as fh:
+    json.dump(policy, fh)
+PY
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[B2]'
+  assert_output_contains 'the serving-config generator rejects the committed inputs'
+}
+
+@test "B2 fails when the generator is not deterministic" {
+  # The gate imports the generator that sits beside it, so run a copy of the gate with a
+  # generator patched to stamp every run differently. Patching the prototype from the
+  # outside keeps this case independent of how the generator builds its output.
+  mkdir -p "$FIXTURE/scripts/ci"
+  cp "$PROJECT_ROOT/scripts/ci/lint-prod-guardrails.mjs" "$PROJECT_ROOT/scripts/ci/serving-config.mjs" \
+    "$FIXTURE/scripts/ci/"
+  ln -s "$PROJECT_ROOT/node_modules" "$FIXTURE/node_modules"
+  cat >>"$FIXTURE/scripts/ci/serving-config.mjs" <<'JS'
+
+const realGenerate = ServingConfigGenerator.prototype.generate;
+ServingConfigGenerator.prototype.generate = function generate() {
+  const out = realGenerate.call(this);
+  return { ...out, toml: `${out.toml}# ${Math.random()}\n` };
+};
+JS
+
+  run node "$FIXTURE/scripts/ci/lint-prod-guardrails.mjs" "$FIXTURE"
+  [ "$status" -eq 1 ]
+  assert_output_contains '[B2]'
+  assert_output_contains 'is not deterministic'
+}
+
+@test "B2 fails when a serving module is dropped from the path-keyed coverage pins" {
+  local module
+  for module in serving-config served-root; do
+    cp "$PROJECT_ROOT/jest.config.ts" "$FIXTURE/jest.config.ts"
+    sed -i "/scripts\/ci\/$module.mjs'/d" "$FIXTURE/jest.config.ts"
+
+    run_guardrails
+    [ "$status" -eq 1 ]
+    assert_output_contains '[B2]'
+    assert_output_contains "./scripts/ci/$module.mjs at 100"
+  done
+}
+
+@test "B2 fails when a serving module coverage counter drops below 100" {
+  local module counter
+  for module in serving-config served-root; do
+    for counter in branches functions lines statements; do
+      cp "$PROJECT_ROOT/jest.config.ts" "$FIXTURE/jest.config.ts"
+      sed -i "/scripts\/ci\/$module.mjs'/ s/$counter: 100/$counter: 99/" "$FIXTURE/jest.config.ts"
+
+      run_guardrails
+      [ "$status" -eq 1 ]
+      assert_output_contains '[B2]'
+      assert_output_contains "./scripts/ci/$module.mjs at 100 for $counter"
+    done
+  done
+}
+
+@test "B2 does not take another module's 100 or a commented pin for its own" {
+  # The pin has to sit inside the module's own braces and be live code: the neighbouring
+  # entry's counters, or a commented-out copy, must not vouch for it.
+  sed -i "/scripts\/ci\/serving-config.mjs'/ s#^  '#  // '#" "$FIXTURE/jest.config.ts"
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains './scripts/ci/serving-config.mjs at 100'
+  refute_output_contains './scripts/ci/served-root.mjs at 100'
+}
+
+@test "D2 fails when a generated output is edited by hand" {
+  local file
+  while IFS= read -r file; do
+    cp -R "$PROJECT_ROOT/config/serving/." "$FIXTURE/config/serving/"
+    printf '\n# hand edit\n' >> "$FIXTURE/$file"
+
+    run_guardrails
+    [ "$status" -eq 1 ]
+    assert_output_contains '[D2]'
+    assert_output_contains "$file differs from what the generator emits"
+    assert_output_contains 'make generate-serving-config'
+  done < <(serving_output_files)
+}
+
+@test "D2 fails when an input changed and the outputs were not regenerated" {
+  python3 - "$FIXTURE/config/routes.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+with open(path, encoding='utf-8') as fh:
+    routes = json.load(fh)
+routes['/home'] = '/index.html'
+with open(path, 'w', encoding='utf-8') as fh:
+    json.dump(routes, fh)
+PY
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[D2]'
+  assert_output_contains 'static-web-server.toml differs from what the generator emits'
+}
+
+@test "D2 fails when a regenerated TOML holds more rewrites than the policy can produce" {
+  python3 - "$FIXTURE/config/routes.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+with open(path, encoding='utf-8') as fh:
+    routes = json.load(fh)
+for number in range(80):
+    routes[f'/page-{number}'] = '/index.html'
+with open(path, 'w', encoding='utf-8') as fh:
+    json.dump(routes, fh)
+PY
+  regenerate_serving_fixture
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[D2]'
+  assert_output_contains '[[advanced.rewrites]]'
+  refute_output_contains 'differs from what the generator emits'
+}
+
+@test "D2 fails when the regenerated 404 document outgrows its size ceiling" {
+  python3 - "$FIXTURE/config/serving-policy.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+with open(path, encoding='utf-8') as fh:
+    policy = json.load(fh)
+policy['notFound']['message'] = 'x' * 6000
+with open(path, 'w', encoding='utf-8') as fh:
+    json.dump(policy, fh)
+PY
+  regenerate_serving_fixture
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains '[D2]'
+  assert_output_contains '404.html is'
+  assert_output_contains 'must be 1 to'
+  refute_output_contains 'differs from what the generator emits'
 }

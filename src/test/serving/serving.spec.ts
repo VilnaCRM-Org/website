@@ -1,0 +1,365 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
+
+import { expect, test } from '@playwright/test';
+
+import {
+  allowTokens,
+  CLASS_1_CACHE,
+  CLASS_2_CACHE,
+  expectNotFoundShape,
+  expectSixHeaders,
+  FORBIDDEN_ALLOW,
+  hasNotFoundMarker,
+  hasSixHeaders,
+  NOT_FOUND_CACHE,
+  NOT_FOUND_CONTENT_TYPE,
+} from './expectations';
+import { ObservedRecorder } from './observed';
+import { headerValue, rawRequest, type RawResponse } from './raw-http';
+
+/**
+ * Live-server regression spec for S19.3 (WEB-FR-8 to 15; epic T19.3.6).
+ *
+ * Request-only: no browser is launched. It runs against two layers of the local
+ * stack in `docker-compose.serving.yml`, or against any deployment that exposes
+ * the same two URLs (the k3d run of S19.5 sets `SERVING_EDGE_URL`):
+ *
+ *   direct  the static server on its own           (SERVING_DIRECT_URL)
+ *   edge    the gateway in front of it              (SERVING_EDGE_URL)
+ *
+ * Spike Q3 selected the edge fallback: the server decodes `/%73w.js` to
+ * `/sw.js`. So the direct rows of the hostile table are RECORDED, never required
+ * (only "never 5xx" is asserted), and the edge rows are required, apart from the
+ * two RFC 3986 equivalents of `/sw.js` that Traefik normalises before routing; see
+ * `docs/serving.md`. Every observed answer goes to
+ * `test-results/serving-observed.json`.
+ */
+
+const DIRECT_URL: string = process.env.SERVING_DIRECT_URL ?? 'http://127.0.0.1:18080';
+const EDGE_URL: string = process.env.SERVING_EDGE_URL ?? 'http://127.0.0.1:18081';
+const SITE_ROOT: string = process.env.SERVING_SITE_ROOT ?? '.serving/site';
+
+type Layer = 'direct' | 'edge';
+
+const LAYERS: ReadonlyArray<{ readonly name: Layer; readonly url: string }> = [
+  { name: 'direct', url: DIRECT_URL },
+  { name: 'edge', url: EDGE_URL },
+];
+
+const recorder: ObservedRecorder = new ObservedRecorder();
+
+interface GoodRow {
+  readonly path: string;
+  readonly contains?: string;
+}
+
+// `/en` is the English landing (lang="en") and `/en/docs/api` the docs page named
+// after #333.
+const GOOD_ROWS: readonly GoodRow[] = [
+  { path: '/en', contains: 'lang="en"' },
+  { path: '/en/docs/api' },
+  { path: '/' },
+  { path: '/en/' },
+  { path: '/swagger' },
+  { path: '/swagger/' },
+  { path: '/offline.html' },
+];
+
+interface HostileRow {
+  readonly path: string;
+  /** Under `/_next/static/` after the layer normalised the path: `no-store`. */
+  readonly hashed?: boolean;
+  /** RFC 3986 equivalent of `/sw.js`; the Traefik edge serves it as `/sw.js`. */
+  readonly swEquivalent?: boolean;
+}
+
+const HOSTILE_ROWS: readonly HostileRow[] = [
+  { path: '/secret.json' },
+  { path: '/.env' },
+  { path: '/x.map' },
+  { path: '/offline' },
+  { path: '/index' },
+  { path: '/%2Eenv' },
+  { path: '/%2e%2e/etc/passwd' },
+  { path: '/_next/../secret.json' },
+  { path: '/en/%2E%2E/x' },
+  { path: '/a%2Fb' },
+  { path: '/a%25b' },
+  { path: '/secret%2Ejson' },
+  { path: '/%73w.js', swEquivalent: true },
+  { path: '/_next/%2E%2E/sw.js', swEquivalent: true },
+  { path: '/_next/static/missing.js', hashed: true },
+];
+
+const DENIED_METHODS: readonly string[] = ['POST', 'PUT', 'PATCH', 'DELETE', 'TRACE', 'OPTIONS'];
+
+function url(layer: Layer): string {
+  return layer === 'direct' ? DIRECT_URL : EDGE_URL;
+}
+
+function summary(response: RawResponse): Record<string, string | number | boolean | null> {
+  return {
+    status: response.status,
+    contentType: headerValue(response.headers, 'content-type') ?? null,
+    cacheControl: headerValue(response.headers, 'cache-control') ?? null,
+    allow: headerValue(response.headers, 'allow') ?? null,
+    sixHeaders: hasSixHeaders(response),
+    notFoundMarker: hasNotFoundMarker(response),
+    bodyBytes: response.body.length,
+  };
+}
+
+async function waitFor(base: string): Promise<void> {
+  const deadline: number = Date.now() + 60_000;
+  let lastError: unknown;
+
+  while (Date.now() < deadline) {
+    try {
+      const health: RawResponse = await rawRequest(base, '/health');
+
+      if (health.status === 200) {
+        return;
+      }
+      lastError = new Error(`/health answered ${health.status}`);
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise<void>(done => {
+      setTimeout(done, 500);
+    });
+  }
+
+  throw new Error(`${base} did not become healthy: ${String(lastError)}`);
+}
+
+async function firstHashedAsset(layer: Layer): Promise<string> {
+  const home: RawResponse = await rawRequest(url(layer), '/');
+  const match: RegExpMatchArray | null = home.body
+    .toString('utf8')
+    .match(/\/_next\/static\/[^"'\s)\\]+\.(?:js|css)/);
+
+  expect(match, 'the home page references no hashed asset').not.toBeNull();
+
+  return (match as RegExpMatchArray)[0];
+}
+
+test.describe('serving stack', () => {
+  test.beforeAll(async () => {
+    await Promise.all([waitFor(DIRECT_URL), waitFor(EDGE_URL)]);
+  });
+
+  for (const layer of LAYERS) {
+    test.describe(`${layer.name}: served pages`, () => {
+      for (const row of GOOD_ROWS) {
+        test(`GET ${row.path} is 200`, async () => {
+          const response: RawResponse = await rawRequest(layer.url, row.path);
+
+          recorder.record(`${layer.name}.pages`, row.path, summary(response));
+
+          expect(response.status).toBe(200);
+          expect(headerValue(response.headers, 'content-type')).toContain('text/html');
+          expectSixHeaders(response);
+
+          if (row.contains !== undefined) {
+            expect(response.body.toString('utf8')).toContain(row.contains);
+          }
+        });
+      }
+    });
+  }
+
+  test.describe('hostile paths: direct server (recorded, never 5xx)', () => {
+    for (const row of HOSTILE_ROWS) {
+      for (const method of ['GET', 'HEAD']) {
+        test(`${method} ${row.path}`, async () => {
+          const response: RawResponse = await rawRequest(DIRECT_URL, row.path, { method });
+
+          recorder.record(`direct.hostile.${method}`, row.path, summary(response));
+
+          // Q3: the direct answer is recorded, not required, because the server
+          // may decode the path (`/%73w.js` -> `/sw.js`). Never a server error.
+          expect(response.status).toBeLessThan(500);
+        });
+      }
+    }
+  });
+
+  test.describe('hostile paths: edge (the 404 shape is required)', () => {
+    for (const row of HOSTILE_ROWS) {
+      test(`GET ${row.path}`, async () => {
+        const response: RawResponse = await rawRequest(EDGE_URL, row.path);
+
+        recorder.record('edge.hostile.GET', row.path, summary(response));
+
+        if (row.swEquivalent === true) {
+          // Documented deviation (docs/serving.md, Q3): Traefik normalises
+          // percent-encoded unreserved characters and dot segments before
+          // routing, so these RFC 3986 equivalents of /sw.js are answered as
+          // /sw.js. The Cloudflare raw-path rule is the contract; here the
+          // answer is recorded and must be exactly /sw.js or the 404 shape.
+          if (response.status === 200) {
+            const worker: RawResponse = await rawRequest(EDGE_URL, '/sw.js');
+
+            expect(response.body.equals(worker.body)).toBe(true);
+          } else {
+            expectNotFoundShape(response, { hashed: false, head: false });
+          }
+
+          return;
+        }
+
+        expectNotFoundShape(response, { hashed: row.hashed === true, head: false });
+      });
+
+      test(`HEAD ${row.path}`, async () => {
+        const response: RawResponse = await rawRequest(EDGE_URL, row.path, { method: 'HEAD' });
+
+        recorder.record('edge.hostile.HEAD', row.path, summary(response));
+
+        if (row.swEquivalent === true && response.status === 200) {
+          expectSixHeaders(response);
+          expect(response.body.length).toBe(0);
+
+          return;
+        }
+
+        expectNotFoundShape(response, { hashed: row.hashed === true, head: true });
+      });
+    }
+
+    test('a 404 under /_next/static/ is no-store and any other 404 is max-age=60', async () => {
+      const hashed: RawResponse = await rawRequest(EDGE_URL, '/_next/static/chunks/nope.js');
+      const page: RawResponse = await rawRequest(EDGE_URL, '/nope');
+
+      expect(headerValue(hashed.headers, 'cache-control')).toBe('no-store');
+      expect(headerValue(page.headers, 'cache-control')).toBe(NOT_FOUND_CACHE);
+      expect(headerValue(page.headers, 'content-type')).toBe(NOT_FOUND_CONTENT_TYPE);
+    });
+  });
+
+  test.describe('methods other than GET and HEAD', () => {
+    for (const method of DENIED_METHODS) {
+      test(`direct ${method} is 405 (OPTIONS 405 or 204) and never 200 with a body`, async () => {
+        const response: RawResponse = await rawRequest(DIRECT_URL, '/', { method });
+
+        recorder.record('direct.methods', method, summary(response));
+
+        const allowed: number[] = method === 'OPTIONS' ? [405, 204] : [405];
+
+        expect(allowed).toContain(response.status);
+
+        if (response.status === 200) {
+          expect(response.body.length).toBe(0);
+        }
+
+        for (const token of allowTokens(response)) {
+          expect(FORBIDDEN_ALLOW).not.toContain(token);
+        }
+      });
+
+      test(`edge ${method} is 403 or 405 with the six headers and never 200`, async () => {
+        const response: RawResponse = await rawRequest(EDGE_URL, '/', { method });
+
+        recorder.record('edge.methods', method, summary(response));
+
+        expect([403, 405]).toContain(response.status);
+        expectSixHeaders(response);
+
+        // `Allow` is asserted only on an answer the server generated (405); a
+        // gateway 403 cannot carry it.
+        if (response.status === 405) {
+          for (const token of allowTokens(response)) {
+            expect(FORBIDDEN_ALLOW).not.toContain(token);
+          }
+        }
+      });
+    }
+  });
+
+  for (const layer of LAYERS) {
+    test.describe(`${layer.name}: cache classes`, () => {
+      test('a hashed asset found in the home page is immutable (class 1)', async () => {
+        const asset: string = await firstHashedAsset(layer.name);
+        const response: RawResponse = await rawRequest(layer.url, asset);
+
+        recorder.record(`${layer.name}.cache`, asset, summary(response));
+
+        expect(response.status).toBe(200);
+        expect(headerValue(response.headers, 'cache-control')).toBe(CLASS_1_CACHE);
+        expectSixHeaders(response);
+      });
+
+      for (const path of ['/', '/sw.js', '/robots.txt']) {
+        test(`${path} is revalidated (class 2)`, async () => {
+          const response: RawResponse = await rawRequest(layer.url, path);
+
+          recorder.record(`${layer.name}.cache`, path, summary(response));
+
+          expect(response.status).toBe(200);
+          expect(headerValue(response.headers, 'cache-control')).toBe(CLASS_2_CACHE);
+          expectSixHeaders(response);
+        });
+      }
+
+      test('If-Modified-Since answers 304 with the six headers', async () => {
+        const fresh: RawResponse = await rawRequest(layer.url, '/robots.txt');
+        const lastModified: string | undefined = headerValue(fresh.headers, 'last-modified');
+
+        // The server sends Last-Modified and no ETag, so it is the validator.
+        expect(lastModified, 'robots.txt carries no Last-Modified').toBeDefined();
+
+        const response: RawResponse = await rawRequest(layer.url, '/robots.txt', {
+          headers: { 'if-modified-since': lastModified as string },
+        });
+
+        recorder.record(`${layer.name}.cache`, '/robots.txt If-Modified-Since', {
+          ...summary(response),
+          etag: headerValue(fresh.headers, 'etag') ?? null,
+        });
+
+        expect(response.status).toBe(304);
+        expect(response.body.length).toBe(0);
+        expectSixHeaders(response);
+      });
+    });
+
+    test.describe(`${layer.name}: pre-compressed siblings`, () => {
+      for (const encoding of ['gzip', 'br']) {
+        const extension: string = encoding === 'gzip' ? 'gz' : 'br';
+
+        test(`Accept-Encoding: ${encoding} negotiates the .${extension} sibling when one exists`, async () => {
+          const asset: string = await firstHashedAsset(layer.name);
+          const sibling: string = join(SITE_ROOT, `${asset}.${extension}`);
+          const response: RawResponse = await rawRequest(layer.url, asset, {
+            headers: { 'accept-encoding': encoding },
+          });
+          const siblingExists: boolean = existsSync(sibling);
+
+          recorder.record(`${layer.name}.compression`, `${asset} ${encoding}`, {
+            ...summary(response),
+            siblingOnDisk: siblingExists,
+            contentEncoding: headerValue(response.headers, 'content-encoding') ?? null,
+            vary: headerValue(response.headers, 'vary') ?? null,
+          });
+
+          expect(response.status).toBe(200);
+
+          if (siblingExists) {
+            expect(headerValue(response.headers, 'content-encoding')).toBe(encoding);
+            expect(headerValue(response.headers, 'vary')?.toLowerCase()).toContain(
+              'accept-encoding'
+            );
+          }
+
+          if (encoding === 'gzip' && headerValue(response.headers, 'content-encoding') === 'gzip') {
+            const identity: RawResponse = await rawRequest(layer.url, asset);
+
+            expect(gunzipSync(response.body).equals(identity.body)).toBe(true);
+          }
+        });
+      }
+    });
+  }
+});
