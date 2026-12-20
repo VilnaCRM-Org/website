@@ -236,14 +236,14 @@ Traefik does not watch `config/serving/edge-dynamic.yml` (`watch: false`). After
 `make generate-serving-config`, run `make start-serving` again: it recreates both containers,
 so the edge reads the regenerated headers and routes.
 
-`SERVING_SITE` (exported as its absolute path, `SERVING_SITE_ABS`, because Compose reads a bare
-`dir/site` as a named volume), `SERVING_DIRECT_PORT` and `SERVING_EDGE_PORT` are exported to
-Compose, which interpolates them (defaults `.serving/site`, `18080`, `18081`), so an override
+`SERVING_SITE` (passed as its absolute path, `SERVING_SITE_ABS`, because Compose reads a bare
+`dir/site` as a named volume), `SERVING_DIRECT_PORT` and `SERVING_EDGE_PORT` are passed to
+Compose on its command line, which interpolates them (defaults `.serving/site`, `18080`, `18081`), so an override
 of any of them reaches the stack, the readiness probes and the spec alike. The URLs are derived
 from the ports (the ports are the override point; override a URL alone on the command line to
-aim the spec elsewhere), and the release identity and URLs are never exported to child
-processes. The container port, the served
-root and the config directory in `docker-compose.serving.yml` come from the policy `server`
+aim the spec elsewhere). Make exports none of them globally (nested makes see nothing);
+`test-serving` hands the two URLs to its Playwright child explicitly. The container port,
+the served root and the config directory in `docker-compose.serving.yml` come from the policy `server`
 block; `make lint-serving-config` fails when they disagree.
 
 By hand, on the host (the stack publishes on the host's loopback, which the dev and

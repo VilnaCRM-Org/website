@@ -800,8 +800,8 @@ SERVING_RELEASE_DATE   ?= $(shell TZ=UTC git show -s --date=format-local:%Y-%m-%
 # exported SERVING_*_PORT would leak into nested makes (bats, test-bats) and pin the recipes
 # under test.
 SERVING_COMPOSE         = env SERVING_SITE_ABS="$(SERVING_SITE_ABS)" SERVING_DIRECT_PORT="$(SERVING_DIRECT_PORT)" SERVING_EDGE_PORT="$(SERVING_EDGE_PORT)" $(DOCKER_COMPOSE) -f docker-compose.serving.yml
-# Host ports of the two layers. docker-compose.serving.yml interpolates SERVING_SITE and these
-# ports, so an override reaches the stack and the readiness/spec URLs below alike. The URLs can
+# Host ports of the two layers. docker-compose.serving.yml interpolates SERVING_SITE_ABS (the
+# absolute form of SERVING_SITE) and these ports, so an override reaches the stack and the readiness/spec URLs below alike. The URLs can
 # still be overridden alone to aim the spec at another deployment (the k3d run of S19.5).
 SERVING_DIRECT_PORT    ?= 18080
 SERVING_EDGE_PORT      ?= 18081
