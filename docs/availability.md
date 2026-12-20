@@ -39,12 +39,11 @@ push to main ──▶ deploy.yml ──▶ CodePipeline (AWS) ──▶ S3 buck
   `production` Dockerfile image's own `CMD` always runs the init step that rewrites that
   block (issue #571 item 1, unconditionally since pass 17, defaulting an unset or empty
   `RUNTIME_GRAPHQL_API_URL` to the real `https://api.vilnacrm.com/graphql` — the same
-  value the CodePipeline above used to bake into the export directly) — but this
-  retired S3-and-CloudFront deploy path, described above, published the static export
-  directly and ran no container at all, so nothing in it ever invoked that `CMD`: the
-  published export carried the neutral `.invalid` placeholder, exactly as
-  `pages/_document.tsx` always embeds it, regardless of the Docker image's own
-  capability. This is also why pass 17 checked the same production value into
+  value the CodePipeline above used to bake into the export directly) — but the retired
+  S3-and-CloudFront path ran no container, so it would never have invoked that `CMD`: an
+  export of this build published that way would carry the neutral `.invalid` placeholder
+  `pages/_document.tsx` embeds, regardless of the Docker image's own capability. This is
+  also why pass 17 checked the same production value into
   `.env.production` as a `RUNTIME_GRAPHQL_API_URL` default: a future static-export
   pipeline that runs `make render-runtime-config` (which loads `.env.production` through
   this repository's own Makefile include chain) now has a working default checked in
@@ -144,9 +143,9 @@ no way for a probe to tell an old build from a new one — are listed in the
   second origin and no failover; the S3 bucket was the single copy in the account.
 - **Rebuild** was redundant by construction: every commit on `main` was a complete input to
   the pipeline, so the bucket could be repopulated from any revision without a backup.
-- **Deploy path** has no redundancy — one pipeline, one role. A broken pipeline stops
-  new publishes but does not affect what is already serving, which is why "the deploy did
-  not happen" is a separate failure mode from the two that take the site down.
+- **Deploy path** had no redundancy — one pipeline, one role. A broken pipeline stopped
+  new publishes but did not affect what was already serving, which is why "the deploy did
+  not happen" was a separate failure mode from the two that take the site down.
 
 ## Related
 
