@@ -9,8 +9,9 @@
  *
  * Usage: `node scripts/ci/generate-serving-config.mjs` (idempotent; writes the three
  * artefacts), or `--check` to verify them without touching the working tree. `--root <dir>`
- * points the run at another checkout (used by the unit spec). Dependency-free on purpose,
- * like the other generators in this folder.
+ * points the run at another checkout (used by the unit spec). The generator itself is
+ * dependency-free (`served-root.mjs` shares it before any install); only the `docker-compose`
+ * check lazily loads js-yaml, so `--check` needs node_modules.
  */
 import fs from 'node:fs';
 import path from 'node:path';

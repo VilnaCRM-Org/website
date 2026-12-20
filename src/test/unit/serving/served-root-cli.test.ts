@@ -436,6 +436,8 @@ describe('ServedRootCli.run', () => {
         code: 1,
         lines: [expect.stringMatching(/^::error::now must be an ISO 8601 date-time/)],
       });
+      expect(fs.existsSync(path.join(f.cwd, 'build/site-r4'))).toBe(false);
+      expect(fs.existsSync(path.join(f.cwd, 'build/meta/r4.json'))).toBe(false);
     });
   });
 

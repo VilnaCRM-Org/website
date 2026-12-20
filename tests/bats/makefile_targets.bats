@@ -1805,7 +1805,7 @@ JSON
   assert_log_contains 'node scripts/ci/generate-serving-config.mjs'
   run grep -- '--check' "$COMMAND_LOG"
   [ "$status" -ne 0 ]
-  # Dependency-free and host-only like generate-sitemap: no container, no package manager.
+  # Host-only like generate-sitemap: no container, no package manager.
   run grep -E 'docker|bun' "$COMMAND_LOG"
   [ "$status" -ne 0 ]
 
@@ -1828,8 +1828,9 @@ JSON
   run_make_target lint-serving-config
   [ "$status" -eq 0 ]
   assert_log_contains 'node scripts/ci/generate-serving-config.mjs --check'
-  run grep -E 'docker|bun' "$COMMAND_LOG"
-  [ "$status" -ne 0 ]
+  # The compose check parses YAML with js-yaml, so the gate runs through the dev container
+  # like lint-workflow-pins and works on a runner with no host node_modules.
+  assert_log_contains 'docker'
 }
 
 @test "lint-serving-config is part of lint and CI_LINT_TARGETS, the writer is not" {
@@ -1932,14 +1933,16 @@ STUB
   mkdir -p "$MAKEFILE_SANDBOX/custom/site"
   cat > "$STUB_BIN_DIR/docker" <<'STUB'
 #!/usr/bin/env bash
-printf 'docker %s SITE=%s DIRECT=%s EDGE=%s\n' "$*" "${SERVING_SITE:-}" "${SERVING_DIRECT_PORT:-}" "${SERVING_EDGE_PORT:-}" >> "${COMMAND_LOG:?}"
+printf 'docker %s SITE=%s DIRECT=%s EDGE=%s\n' "$*" "${SERVING_SITE_ABS:-}" "${SERVING_DIRECT_PORT:-}" "${SERVING_EDGE_PORT:-}" >> "${COMMAND_LOG:?}"
 STUB
   chmod +x "$STUB_BIN_DIR/docker"
   reset_command_log
 
   run_make_target start-serving SERVING_SITE=custom/site SERVING_DIRECT_PORT=19080 SERVING_EDGE_PORT=19081
   [ "$status" -eq 0 ]
-  assert_log_contains 'up -d --force-recreate SITE=custom/site DIRECT=19080 EDGE=19081'
+  # A bare relative path would be a named volume to compose, so it receives the absolute one.
+  assert_log_contains "up -d --force-recreate SITE=$MAKEFILE_SANDBOX/custom/site DIRECT=19080 EDGE=19081"
+  ! grep -q -- 'SITE=custom/site' "$COMMAND_LOG"
   assert_log_contains 'http://127.0.0.1:19080/health'
   assert_log_contains 'http://127.0.0.1:19081/health'
 
@@ -1948,7 +1951,24 @@ STUB
   mkdir -p "$MAKEFILE_SANDBOX/.serving/site"
   run_make_target start-serving
   [ "$status" -eq 0 ]
-  assert_log_contains 'SITE=.serving/site DIRECT=18080 EDGE=18081'
+  assert_log_contains "SITE=$MAKEFILE_SANDBOX/.serving/site DIRECT=18080 EDGE=18081"
+}
+
+@test "serving release and URL inputs do not leak through the Makefile export or the environment" {
+  # The bare `export` of the Makefile would hand the release identity and the URLs to nested
+  # makes (`make test-bats`), pinning the recipes that bats then tests.
+  run env SERVING_RELEASE=leak SERVING_RELEASE_DATE=leak SERVING_DIRECT_URL=http://leak SERVING_EDGE_URL=http://leak \
+    make -C "$MAKEFILE_SANDBOX" --eval 'show-env: ; @env' show-env
+  [ "$status" -eq 0 ]
+  run grep -E '^SERVING_(RELEASE|RELEASE_DATE|DIRECT_URL|EDGE_URL)=' <<<"$output"
+  [ "$status" -ne 0 ]
+
+  # The URLs are derived from the ports, whatever the environment says.
+  run env SERVING_DIRECT_URL=http://leak SERVING_EDGE_URL=http://leak \
+    make -C "$MAKEFILE_SANDBOX" test-serving -n SERVING_DIRECT_PORT=19080
+  [ "$status" -eq 0 ]
+  assert_output_contains 'SERVING_DIRECT_URL="http://127.0.0.1:19080"'
+  assert_output_contains 'SERVING_EDGE_URL="http://127.0.0.1:18081"'
 }
 
 @test "stop-serving takes the serving compose project down" {

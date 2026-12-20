@@ -70,7 +70,7 @@ export function rawRequest(
   });
 }
 
-/** First value of a (possibly repeated) response header, or `undefined`. */
+/** A response header as one string (repeated values joined with `, `), or `undefined`. */
 export function headerValue(headers: IncomingHttpHeaders, name: string): string | undefined {
   const value: string | string[] | undefined = headers[name.toLowerCase()];
 

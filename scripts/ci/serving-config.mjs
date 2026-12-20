@@ -16,9 +16,8 @@
  * which carries the same six headers and the same error query paths as the server).
  */
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
-
-import yaml from 'js-yaml';
 
 /** Query paths the edge layer requests so the 404 page gets its own cache-control. */
 export const ERROR_PATH_PAGE = '/__errors/404-page';
@@ -661,6 +660,13 @@ function readJson(root, relativePath) {
  * stack behind fails `make lint-serving-config` instead of surfacing as a dead container.
  */
 export class ComposeContract {
+  /**
+   * js-yaml is loaded on the first compose check, never at import: the generator core is
+   * also the dependency of `served-root.mjs`, which `make build-served-root` runs before any
+   * package install (build-artifact.yml), so importing it must need nothing from node_modules.
+   */
+  static #yaml;
+
   static #VOLUME = /^(.+):(\/[^:]+):ro$/;
   static #PORT = /(?:^|:)(\d+)$/;
 
@@ -668,7 +674,8 @@ export class ComposeContract {
   static problems(composeText, server) {
     let document;
     try {
-      document = yaml.load(composeText);
+      ComposeContract.#yaml ??= createRequire(import.meta.url)('js-yaml');
+      document = ComposeContract.#yaml.load(composeText);
     } catch (error) {
       return [`${SERVING_COMPOSE} is not valid YAML: ${error.reason}`];
     }
@@ -696,11 +703,13 @@ export class ComposeContract {
         problems.push(`services.sws.volumes must mount ${expected} read-only (policy ${label})`);
       }
     }
-    const containerPorts = (Array.isArray(service.ports) ? service.ports : []).map(port =>
-      ComposeContract.#PORT.exec(String(port))?.[1]
+    const containerPorts = (Array.isArray(service.ports) ? service.ports : []).map(
+      port => ComposeContract.#PORT.exec(String(port))?.[1]
     );
     if (!containerPorts.includes(String(server.port))) {
-      problems.push(`services.sws.ports must publish container port ${server.port} (policy server.port)`);
+      problems.push(
+        `services.sws.ports must publish container port ${server.port} (policy server.port)`
+      );
     }
     return problems;
   }

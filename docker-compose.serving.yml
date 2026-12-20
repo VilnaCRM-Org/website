@@ -5,7 +5,7 @@
 #
 #   direct server  http://127.0.0.1:18080   (host port SERVING_DIRECT_PORT)
 #   edge           http://127.0.0.1:18081   (host port SERVING_EDGE_PORT)
-# The served root is SERVING_SITE (default ./.serving/site). The Makefile exports all three,
+# The served root is SERVING_SITE_ABS (the Makefile exports the absolute path of SERVING_SITE, default ./.serving/site). The Makefile exports all three,
 # so `make start-serving SERVING_EDGE_PORT=...` and the compose file cannot drift. The port
 # 8080, the root and the config directory below come from config/serving-policy.json
 # `server`; `make lint-serving-config` fails when they disagree.
@@ -39,7 +39,7 @@ services:
       - no-new-privileges:true
     command: ['--config-file', '/etc/static-web-server/static-web-server.toml']
     volumes:
-      - ${SERVING_SITE:-./.serving/site}:/srv/website/site:ro
+      - ${SERVING_SITE_ABS:-./.serving/site}:/srv/website/site:ro
       - ./config/serving:/etc/static-web-server:ro
     ports:
       - '127.0.0.1:${SERVING_DIRECT_PORT:-18080}:8080'

@@ -1697,6 +1697,33 @@ JS
   refute_output_contains 'TypeError'
 }
 
+@test "build-served-root runs with no node_modules in reach (it runs before the dependency install)" {
+  local sandbox="$BATS_TEST_TMPDIR/no-deps"
+  mkdir -p "$sandbox/scripts/ci" "$sandbox/config" "$sandbox/out/en"
+  cp "$PROJECT_ROOT"/scripts/ci/{build-served-root,served-root,serving-config}.mjs "$sandbox/scripts/ci/"
+  cp "$PROJECT_ROOT"/config/{serving-policy,routes}.json "$sandbox/config/"
+  local file
+  while read -r file; do
+    mkdir -p "$sandbox/out/$(dirname "$file")"
+    printf 'x' > "$sandbox/out/$file"
+  done < <(node -e 'const p=require(process.argv[1]);const r=require(process.argv[2]);console.log([...p.files,...Object.values(r)].join("\n"))' \
+    "$PROJECT_ROOT/config/serving-policy.json" "$PROJECT_ROOT/config/routes.json" | sed 's#^/##')
+
+  run env -C "$sandbox" node scripts/ci/build-served-root.mjs out site --manifest meta.json --release r1 --release-date 2026-12-20T00:00:00Z
+  refute_output_contains 'ERR_MODULE_NOT_FOUND'
+  [ "$status" -eq 0 ]
+}
+
+@test "B2 reports a dropped coverage pin even when the generator inputs are unusable" {
+  printf 'null\n' > "$FIXTURE/config/security-headers.json"
+  sed -i "/scripts\/ci\/served-root.mjs'/d" "$FIXTURE/jest.config.ts"
+
+  run_guardrails
+  [ "$status" -eq 1 ]
+  assert_output_contains 'the serving-config generator rejects the committed inputs'
+  assert_output_contains './scripts/ci/served-root.mjs at 100'
+}
+
 @test "D2 fails when a generated TOML loses header rules the generator always emits" {
   python3 - "$FIXTURE/config/serving/static-web-server.toml" <<'PY'
 import re, sys

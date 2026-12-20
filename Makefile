@@ -773,16 +773,18 @@ generate-sitemap: ## Regenerate public/sitemap.xml from config/routes.json (issu
 
 # ===== Static-server configuration and local serving stack (S19.3, docs/serving.md) =====
 # generate-serving-config WRITES config/serving/* from config/serving-policy.json,
-# config/routes.json and config/security-headers.json. Host-only and dependency-free like
-# generate-sitemap above, and the same Make-variable spelling of `--check` for the same
+# config/routes.json and config/security-headers.json. Host-only like generate-sitemap above
+# (the compose check parses YAML with js-yaml, so it needs the host's node_modules; the
+# generator core itself imports nothing, which keeps build-served-root install-free), and the same Make-variable spelling of `--check` for the same
 # reason. Unlike the sitemap it IS gated: lint-serving-config is the verify-only run (it
 # writes nothing, so it cannot repair the artefact it checks) and belongs in `lint` and
-# CI_LINT_TARGETS; the writer itself never does.
+# CI_LINT_TARGETS; the writer itself never does. lint-serving-config needs js-yaml, so like
+# lint-workflow-pins it goes through the package manager and obeys EXEC_MODE.
 generate-serving-config: ## Regenerate config/serving/* (server config + 404 document) from the policy — host-only; SERVING_CONFIG_CHECK=1 verifies instead of writing (S19.3)
 	@node scripts/ci/generate-serving-config.mjs $(if $(filter 1 true TRUE,$(SERVING_CONFIG_CHECK)),--check)
 
 lint-serving-config: ## Fail when the committed config/serving/* differs from what the generator emits (S19.3)
-	@node scripts/ci/generate-serving-config.mjs --check
+	@$(DEV_READY) $(PM_EXEC) node scripts/ci/generate-serving-config.mjs --check
 
 # The served root is the allow-listed subset of $(OUT_DIR) plus the retained hashed chunks of
 # earlier releases, with its listing verified and the retention manifest written beside it
@@ -800,9 +802,17 @@ SERVING_COMPOSE         = $(DOCKER_COMPOSE) -f docker-compose.serving.yml
 # still be overridden alone to aim the spec at another deployment (the k3d run of S19.5).
 SERVING_DIRECT_PORT    ?= 18080
 SERVING_EDGE_PORT      ?= 18081
-SERVING_DIRECT_URL     ?= http://127.0.0.1:$(SERVING_DIRECT_PORT)
-SERVING_EDGE_URL       ?= http://127.0.0.1:$(SERVING_EDGE_PORT)
-export SERVING_SITE SERVING_DIRECT_PORT SERVING_EDGE_PORT
+# The URLs are plain `=` derived from the ports: the ports are the override point, and an
+# inherited SERVING_*_URL from a parent make (the bare `export` above) cannot pin them.
+SERVING_DIRECT_URL      = http://127.0.0.1:$(SERVING_DIRECT_PORT)
+SERVING_EDGE_URL        = http://127.0.0.1:$(SERVING_EDGE_PORT)
+# Compose resolves a relative bind source against its own project directory and treats a
+# bare `dir/site` (no `./`) as a named volume, so it gets the absolute path.
+SERVING_SITE_ABS        = $(abspath $(SERVING_SITE))
+export SERVING_SITE_ABS SERVING_DIRECT_PORT SERVING_EDGE_PORT
+# Release identity and URLs are recipe inputs only; the bare `export` must not leak them into
+# nested makes (bats, test-bats) where they would pin the recipes under test.
+unexport SERVING_RELEASE SERVING_RELEASE_DATE SERVING_DIRECT_URL SERVING_EDGE_URL SERVING_SITE
 SERVING_WAIT_TRIES     ?= 60
 # Bound each readiness probe, as wait-for-prod does: a listener that accepts and never answers
 # would otherwise block the first curl and SERVING_WAIT_TRIES would never be reached.

@@ -1500,6 +1500,58 @@ describe('ServedRootBuilder', () => {
       expect(files.map(modeOf)).toEqual(files.map(() => '644'));
     });
 
+    test('a failed publication of the manifest takes the published root back out', () => {
+      const base = tmp();
+      const dest = path.join(base, 'site');
+      const manifestPath = path.join(base, 'meta', 'retention.json');
+      const real = fs.renameSync;
+      let renames = 0;
+      const spy = jest.spyOn(fs, 'renameSync').mockImplementation((...args) => {
+        renames += 1;
+        if (renames === 2) {
+          throw new Error('manifest rename refused');
+        }
+        return real(...args);
+      });
+      try {
+        expect(() => build({ out: makeOut('r1'), dest, manifestPath })).toThrow(
+          'manifest rename refused'
+        );
+      } finally {
+        spy.mockRestore();
+      }
+      expect(renames).toBe(2);
+      expect(fs.existsSync(dest)).toBe(false);
+      expect(fs.readdirSync(path.dirname(manifestPath))).toEqual([]);
+      expect(stagingLeftovers(dest)).toEqual([]);
+    });
+
+    test('a pre-existing empty served root survives a failed build as it was', () => {
+      const dest = path.join(tmp(), 'site');
+      fs.mkdirSync(dest);
+      const out = makeOut('r1');
+      fs.rmSync(path.join(out, 'swagger.html'));
+      expect(build({ out, dest }).errors).not.toEqual([]);
+      expect(fs.readdirSync(dest)).toEqual([]);
+    });
+
+    test('sweeps the staging directories an interrupted build left, and only those', () => {
+      const base = tmp();
+      const dest = path.join(base, 'site');
+      const stale = path.join(base, 'site.staging-abandoned');
+      fs.mkdirSync(path.join(stale, 'deep'), { recursive: true });
+      fs.writeFileSync(path.join(stale, 'deep', 'a.js'), 'x');
+      const unrelated = path.join(base, 'other.staging-keep');
+      fs.mkdirSync(unrelated);
+      const lookalike = path.join(base, 'site-keep');
+      fs.mkdirSync(lookalike);
+      expect(build({ out: makeOut('r1'), dest }).errors).toEqual([]);
+      expect(fs.existsSync(stale)).toBe(false);
+      expect(fs.existsSync(unrelated)).toBe(true);
+      expect(fs.existsSync(lookalike)).toBe(true);
+      expect(stagingLeftovers(dest)).toEqual([]);
+    });
+
     test('writes the manifest only after the root is renamed into place', () => {
       const base = tmp();
       const dest = path.join(base, 'site');
@@ -1513,6 +1565,7 @@ describe('ServedRootBuilder', () => {
         spy.mockRestore();
       }
       expect(fs.existsSync(manifestPath)).toBe(false);
+      expect(fs.readdirSync(path.dirname(manifestPath))).toEqual([]);
       expect(fs.existsSync(dest)).toBe(false);
       expect(stagingLeftovers(dest)).toEqual([]);
     });

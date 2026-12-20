@@ -919,6 +919,9 @@ function reverseKeyOrder(value) {
 let servingRegeneration = null;
 
 function assertServingConfigGenerated() {
+  // Independent of the inputs and the generator: a dropped coverage pin is reported even
+  // while an input is unreadable or the generator throws (the collect-all contract).
+  assertServingCoveragePinned();
   const inputs = loadServingInputs('B2');
   if (inputs === null) {
     return;
@@ -965,7 +968,6 @@ function assertServingConfigGenerated() {
       );
     }
   });
-  assertServingCoveragePinned();
 }
 
 // Same comment-stripped, exact-spelling reading as assertEdgeCoverageStaysPinned's threshold: the

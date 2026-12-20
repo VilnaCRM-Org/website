@@ -24,6 +24,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import process from 'node:process';
 
 import { RewriteSources, UNMAPPED_ROUTES } from './serving-config.mjs';
 
@@ -513,6 +514,21 @@ class Fs {
   }
 
   /** A real directory: a symlink to one is refused, so a root can never lead elsewhere. */
+  /**
+   * Removes the staging directories (`<dest>.staging-*`) an interrupted earlier build left
+   * beside `dest`: a Ctrl-C or a kill skips the `finally` that cleans them, and nothing else
+   * would ever delete a full copy of the site.
+   */
+  static sweepStaging(dest) {
+    const parent = path.dirname(dest);
+    const prefix = `${path.basename(dest)}.staging-`;
+    for (const name of fs.readdirSync(parent)) {
+      if (name.startsWith(prefix)) {
+        fs.rmSync(path.join(parent, name), { recursive: true, force: true });
+      }
+    }
+  }
+
   static isRealDirectory(target) {
     return fs.lstatSync(target, { throwIfNoEntry: false })?.isDirectory() === true;
   }
@@ -551,8 +567,11 @@ export class ServedRootBuilder {
    * manifest to `manifestPath` (outside `destDir`). Deletes nothing of the caller's: the
    * destination must be empty or absent, and expired chunks are simply never copied. The
    * root is staged beside `destDir` and renamed into place only once verified, so `destDir`
-   * either holds a complete verified root or does not exist; a failed build removes its own
-   * staging directory. Throws on unusable input and returns `{errors, manifest, listing,
+   * either holds a complete verified root or is left as it was (absent, or the empty
+   * directory it was); the manifest is staged first and renamed after the root, and a failure
+   * of that last rename removes the published root again, so the two appear together or not
+   * at all. A failed build removes its own staging directory and manifest file, and the next
+   * build sweeps the staging directories an interrupted one left. Throws on unusable input and returns `{errors, manifest, listing,
    * plan}`; a non-empty `errors` means no manifest was written and no root was published.
    */
   static build({
@@ -597,7 +616,9 @@ export class ServedRootBuilder {
     });
 
     fs.mkdirSync(path.dirname(dest), { recursive: true });
+    Fs.sweepStaging(dest);
     const staging = fs.mkdtempSync(`${dest}.staging-`);
+    const manifestStaged = `${manifestFile}.tmp-${process.pid}`;
     // mkdtemp makes the directory 0700; the modes are fixed explicitly after the copy.
     let errors;
     let listing;
@@ -630,12 +651,19 @@ export class ServedRootBuilder {
         allowList,
       });
       if (errors.length === 0) {
-        fs.renameSync(staging, dest);
         fs.mkdirSync(path.dirname(manifestFile), { recursive: true });
-        fs.writeFileSync(manifestFile, `${JSON.stringify(plan.manifest, null, 2)}\n`);
+        fs.writeFileSync(manifestStaged, `${JSON.stringify(plan.manifest, null, 2)}\n`);
+        fs.renameSync(staging, dest);
+        try {
+          fs.renameSync(manifestStaged, manifestFile);
+        } catch (error) {
+          fs.rmSync(dest, { recursive: true, force: true });
+          throw error;
+        }
       }
     } finally {
       fs.rmSync(staging, { recursive: true, force: true });
+      fs.rmSync(manifestStaged, { force: true });
     }
     return { errors, manifest: plan.manifest, listing, plan };
   }

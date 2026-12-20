@@ -1,4 +1,5 @@
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -92,6 +93,7 @@ const HOSTILE_ROWS: readonly HostileRow[] = [
   { path: '/secret%2Ejson' },
   { path: '/%73w.js', swEquivalent: true },
   { path: '/_next/%2E%2E/sw.js', swEquivalent: true },
+  { path: '/_next/../sw.js', swEquivalent: true },
   { path: '/_next/static/missing.js', hashed: true },
 ];
 
@@ -113,8 +115,12 @@ function summary(response: RawResponse): Record<string, string | number | boolea
   };
 }
 
+const READY_WAIT_MS: number = 60_000;
+/** Headroom the readiness hook gets beyond the polling deadline. */
+const HOOK_HEADROOM_MS: number = 30_000;
+
 async function waitFor(base: string): Promise<void> {
-  const deadline: number = Date.now() + 60_000;
+  const deadline: number = Date.now() + READY_WAIT_MS;
   let lastError: unknown;
 
   while (Date.now() < deadline) {
@@ -149,6 +155,8 @@ async function firstHashedAsset(layer: Layer): Promise<string> {
 
 test.describe('serving stack', () => {
   test.beforeAll(async () => {
+    // The hook's own timeout (30 s by default) would cut the 60 s readiness wait short.
+    test.setTimeout(READY_WAIT_MS + HOOK_HEADROOM_MS);
     await Promise.all([waitFor(DIRECT_URL), waitFor(EDGE_URL)]);
   });
 
@@ -205,6 +213,9 @@ test.describe('serving stack', () => {
             const worker: RawResponse = await rawRequest(EDGE_URL, '/sw.js');
 
             expect(response.body.equals(worker.body)).toBe(true);
+            expectSixHeaders(response);
+            // /sw.js is class 2 (revalidated on every use), whatever spelling reached it.
+            expect(headerValue(response.headers, 'cache-control')).toBe(CLASS_2_CACHE);
           } else {
             expectNotFoundShape(response, { hashed: false, head: false });
           }
@@ -359,6 +370,14 @@ test.describe('serving stack', () => {
             expect(headerValue(response.headers, 'vary')?.toLowerCase()).toContain(
               'accept-encoding'
             );
+          } else {
+            // No sibling is produced until T19.16.2: say so in the report and hold the one
+            // thing that is true without it, that nothing is compressed at request time.
+            test.info().annotations.push({
+              type: 'compression-sibling-absent',
+              description: `${asset}.${extension} is not on disk; negotiation is only recorded`,
+            });
+            expect(headerValue(response.headers, 'content-encoding')).toBeUndefined();
           }
 
           const decode: ((body: Buffer) => Buffer) | undefined = {
@@ -396,6 +415,7 @@ test.describe('a configuration that does not parse', () => {
     expect(image).toBeDefined();
 
     const directory: string = mkdtempSync(join(tmpdir(), 'serving-broken-'));
+    const name: string = `serving-broken-${randomUUID()}`;
 
     try {
       chmodSync(directory, 0o755);
@@ -406,6 +426,8 @@ test.describe('a configuration that does not parse', () => {
         [
           'run',
           '--rm',
+          '--name',
+          name,
           '--read-only',
           '--network',
           'none',
@@ -422,6 +444,8 @@ test.describe('a configuration that does not parse', () => {
         { encoding: 'utf8', timeout: TIMEOUT_MS }
       );
     } finally {
+      // A timed-out run leaves the container behind; --rm only fires on exit.
+      spawnSync('docker', ['rm', '-f', name], { encoding: 'utf8' });
       rmSync(directory, { recursive: true, force: true });
     }
   }

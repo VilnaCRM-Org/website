@@ -92,7 +92,8 @@ Measured 2026-12-20 on amd64 with static-web-server 2.44.4 against a real `out/`
   `%2E%2E`, `%2F`, `%25`, `%00` and `/secret%2Ejson` give 404. _Fallback chosen:_ the edge
   fallback. Direct-server hostile rows are recorded, not required (see "Percent-escapes at
   the edge" for the one deviation). The Cloudflare raw-path refusal is tracked by the spec
-  amendment in `specs/546-k8s-static-web-server/` (S19.5 task T19.5.12), and the k3d edge
+  amendment in `specs/546-k8s-static-web-server/` (S19.5 task T19.5.12, which also covers dot
+  segments), and the k3d edge
   run of the full hostile table is T19.5.13.
 - **Q4, `/.well-known/security.txt`.** `ignore-hidden-files = false` serves it. Other
   dotfiles are kept out by the served-root allow-list and the listing test, not by the
@@ -158,19 +159,23 @@ own the real gateway; nothing below is deployed by this repository.
 Traefik 3.6 normalises percent-encoded unreserved characters and dot segments **before**
 routers and middlewares run (verified: even a local Yaegi plugin sees `/sw.js`;
 `sanitizePath: false` does not change it). Through the Traefik edge,
-`/%73w.js` and `/_next/%2E%2E/sw.js` are therefore RFC 3986 section 6.2.2 equivalents of
-`/sw.js` and are answered as `/sw.js`. Every other hostile row is the 404 shape.
+`/%73w.js`, `/_next/%2E%2E/sw.js` and the raw, unencoded `/_next/../sw.js` are therefore
+RFC 3986 section 6.2.2 equivalents of `/sw.js` and are answered as `/sw.js` (200, the six
+headers, class 2 `public, max-age=0, must-revalidate`). Measured: the direct server answers
+`/%73w.js` with 200 and the other two with 404; the edge answers all three with 200. Every
+other hostile row is the 404 shape.
 
 This is a documented deviation from WEB-FR-11 at the local edge, and is visible to the
 owner (the Cloudflare rule and the full hostile table at the edge are tracked as T19.5.12
 and T19.5.13 of the spec amendment in `specs/546-k8s-static-web-server/`): the spec
-records those two rows and asserts that the body equals `/sw.js`
-byte for byte (or, if a later Traefik refuses, the 404 shape). The contract is held one
-layer out: a Cloudflare WAF custom rule on
+records those three rows and asserts that a 200 body equals `/sw.js` byte for byte, with the
+six headers and the class 2 cache directive (or, if a later Traefik refuses, the 404 shape).
+The contract is held one layer out: a Cloudflare WAF custom rule on
 `raw.http.request.uri.path contains "%"` that answers the 404 (or refuses) before the
 request reaches the gateway. `bootstrap-infrastructure` owns that rule for S19.5 and E3.
-Until it exists, an escaped spelling of an allow-listed file is reachable at the
-gateway, though never any file outside the allow-list.
+Until it exists (and T19.5.12 also covers dot segments), any RFC 3986 equivalent of any
+allow-listed file is answered as that file at the gateway, though never a file outside the
+allow-list.
 
 ### Topology of the local stack
 
@@ -211,15 +216,19 @@ Traefik does not watch `config/serving/edge-dynamic.yml` (`watch: false`). After
 `make generate-serving-config`, run `make start-serving` again: it recreates both containers,
 so the edge reads the regenerated headers and routes.
 
-`SERVING_SITE`, `SERVING_DIRECT_PORT` and `SERVING_EDGE_PORT` are exported to Compose, which
-interpolates them (defaults `.serving/site`, `18080`, `18081`), so an override of any of them
-reaches the stack, the readiness probes and the spec alike. The container port, the served
+`SERVING_SITE` (exported as its absolute path, `SERVING_SITE_ABS`, because Compose reads a bare
+`dir/site` as a named volume), `SERVING_DIRECT_PORT` and `SERVING_EDGE_PORT` are exported to
+Compose, which interpolates them (defaults `.serving/site`, `18080`, `18081`), so an override
+of any of them reaches the stack, the readiness probes and the spec alike. The URLs are derived
+from the ports (the ports are the override point; override a URL alone on the command line to
+aim the spec elsewhere), and the release identity and URLs are never exported to child
+processes. The container port, the served
 root and the config directory in `docker-compose.serving.yml` come from the policy `server`
 block; `make lint-serving-config` fails when they disagree.
 
 By hand, on the host (the stack publishes on the host's loopback, which the dev and
-Playwright containers cannot reach, so every serving target is host-only and needs the
-host's `node_modules` and Playwright install):
+Playwright containers cannot reach, so the serving targets are host-only; only the live test
+needs the host's `node_modules` and Playwright install):
 
 ```bash
 docker compose -f docker-compose.serving.yml up -d
@@ -233,7 +242,8 @@ The spec reads `SERVING_DIRECT_URL` (default `http://127.0.0.1:18080`) and
 `SERVING_EDGE_URL` (default `http://127.0.0.1:18081`); the k3d run of S19.5 points
 `SERVING_EDGE_URL` at the cluster gateway. `SERVING_SITE_ROOT` (default `.serving/site`)
 tells it where to look for `.gz` and `.br` siblings: negotiation is required whenever
-a sibling exists there, and recorded otherwise.
+a sibling exists there; otherwise the spec annotates the absence (`compression-sibling-absent`),
+records the answer and asserts that nothing was compressed at request time.
 
 What the spec covers:
 
