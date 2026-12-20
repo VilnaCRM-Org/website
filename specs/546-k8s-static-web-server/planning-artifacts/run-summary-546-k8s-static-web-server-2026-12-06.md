@@ -679,3 +679,4 @@ recursive AWS guard.
 | 2         | `efc163a1` | FAIL (4 wording: ADR tense, `.env.production`/dev-path docs, two PR body claims) | PASS | ADR 0017 tense; `.env.production` comment and `docs/runtime-config.md` dev-path note; PR body claims corrected (fixed in `b97c743f`) |
 | 3         | `b97c743f` | FAIL (1: PR body sentence on which `make` targets load `.env.production`) | PASS | PR body corrected; `docs/availability.md` retired-path bullets in past tense |
 | 4         | `5f3766a4` | FAIL (2: `docs/availability.md` tense and a claim about the retired path) | PASS | `docs/availability.md` Deploy path bullet and the placeholder sentence corrected |
+| 5         | `430997d4` | PASS (0 new findings) | PASS | none; both reviewers passed, so the local gate replaces CodeRabbit approval per the owner decision |
