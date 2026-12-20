@@ -665,3 +665,15 @@ closed on any `$`. The Make target forwards values through Make, which expands a
 is a documented limit of the local convenience target, and CI runs the script directly. The
 `qlty fmt` failure was one wrapped line in `CLAUDE.md`, fixed by reflowing it.
 
+### Local gate after the owner decision to stop waiting for CodeRabbit (2026-12-20)
+
+The coordinator replaced CodeRabbit approval with a local gate: the `react-frontend-sdlc`
+FR/NFR reviewer and a high-effort code review on Opus, in parallel, at most 5 iterations. Between
+the targeted re-check and this gate the PR gained the production image render-at-start `CMD`, the
+`RUNTIME_ENVIRONMENT` default, Make precedence and quoting fixes, the host-stack render and the
+recursive AWS guard.
+
+| Iteration | Head       | FR/NFR                         | Code review | Findings fixed                                                            |
+| --------- | ---------- | ------------------------------ | ----------- | ------------------------------------------------------------------------- |
+| 1         | `e0a1c23b` | FAIL (5 stale doc or comment) | PASS        | Dockerfile comment, two runtime-config doc claims, host-stack comments, availability tense; `.dockerignore` gains `.host-stack` |
+
