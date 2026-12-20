@@ -81,6 +81,13 @@ Measured 2026-12-20 on amd64 with static-web-server 2.44.4 against a real `out/`
   no configured headers. _Fallback chosen:_ the edge `errors` middleware serves the 404
   document from two internal paths whose header rules hold `public, max-age=60` and
   `no-store` (Edge contract, item 1).
+  _Direct-layer limit:_ the server's own 404 for a path under `/_next/static/` (for
+  example `/_next/static/missing.js`) inherits the immutable rule and is answered with
+  `public, max-age=31536000, immutable`; the server cannot do otherwise. Only the edge
+  `errors` fallback gives it `no-store`, so **any deployment must keep that edge layer** in
+  front of the server (the cluster gateway of S19.5; T19.5.13 reproduces this row there).
+  The live spec records the direct answer under `direct.hashedMiss` in
+  `test-results/serving-observed.json`.
 - **Q2, rewrites against the directory.** Rewrites win; with
   `redirect-trailing-slash = false`, `/en` and `/en/` rewrite to `en.html`. The server also
   serves `/X` from `X.html` implicitly, so `/offline`, `/index` and `/404` answered 200.
@@ -101,7 +108,10 @@ Measured 2026-12-20 on amd64 with static-web-server 2.44.4 against a real `out/`
 - **Q5, branded 404.** `page404 = "/etc/static-web-server/404.html"`, outside the root,
   works with status 404 and is at no URL.
 - **Q6, health and metrics.** `health = true` gives `/health` 200 `OK` (`text/plain`).
-  Metrics would share the public port, so `metrics = false`; probes use `/health`. The local Traefik
+  Metrics would share the public port, so `metrics = false`; probes use `/health` on the
+  direct port. The generated edge answers `/health` with the 404 shape (a `Path` router at
+  priority 900 that replaces the path with the unrouted one), so the server's probe is never
+  public; the edge is probed with a real page (`/robots.txt`). The local Traefik
   config enables no metrics; the error ratio is expected from the cluster gateway (S19.5).
 - **Q7, non-root and read-only.** Works as `user: 65532:65532`, `read_only: true`
   and port 8080. The image defaults to root and has no shell, so there is no in-container
@@ -139,7 +149,10 @@ own the real gateway; nothing below is deployed by this repository.
    `/_next/static/`) and returns that body with the original 404 status. The server
    holds `Cache-Control: public, max-age=60` for the first and `no-store` for the second.
    HEAD gets the same status and headers and no body. Router priorities: `site`
-   (`PathPrefix(/)`) 1, `static` (`PathPrefix(/_next/static/)`) 10.
+   (`PathPrefix(/)`) 1, `static` (`PathPrefix(/_next/static/)`) 10, `hide-health`
+   (`Path(/health)`) 900. The last sends `/health` to the unrouted path so the server's own
+   liveness probe is answered with the 404 shape through the gateway; the probe stays on the
+   direct port only.
 2. **Method deny.** A router for `!Method(GET) && !Method(HEAD)` at priority 1000 answers
    403 (`Forbidden`) to every other method. In the local edge that is an `ipAllowList`
    that allows no client. A gateway that can generate a 405 may use it instead, and
@@ -170,12 +183,18 @@ owner (the Cloudflare rule and the full hostile table at the edge are tracked as
 and T19.5.13 of the spec amendment in `specs/546-k8s-static-web-server/`): the spec
 records those three rows and asserts that a 200 body equals `/sw.js` byte for byte, with the
 six headers and the class 2 cache directive (or, if a later Traefik refuses, the 404 shape).
-The contract is held one layer out: a Cloudflare WAF custom rule on
-`raw.http.request.uri.path contains "%"` that answers the 404 (or refuses) before the
-request reaches the gateway. `bootstrap-infrastructure` owns that rule for S19.5 and E3.
-Until it exists (and T19.5.12 also covers dot segments), any RFC 3986 equivalent of any
-allow-listed file is answered as that file at the gateway, though never a file outside the
-allow-list.
+The contract is held one layer out: a Cloudflare WAF custom rule that matches a raw path
+holding `%` or a dot segment (`/./`, `/../`, a trailing `/.` or `/..`) through
+`raw.http.request.uri.path`, and answers the branded 404 shape (no block page) before the
+request reaches the gateway. `bootstrap-infrastructure` owns that rule for S19.5 and E3, as
+amended in T19.5.12. Until it exists, any RFC 3986 equivalent of any allow-listed file is
+answered as that file at the gateway, though never a file outside the allow-list.
+
+Risk note: a Cloudflare custom response may not carry arbitrary headers, so the six security
+headers of the 404 shape cannot be guaranteed from a block action. The likely implementation
+is a URL rewrite of the matched request to a path that does not exist, so that the origin
+returns its own branded 404 (with the six headers and the edge cache classes). Owner:
+S19.5 / E3 (`bootstrap-infrastructure`).
 
 ### Topology of the local stack
 
@@ -183,7 +202,8 @@ The compose file creates **no network**: the edge shares the server's network na
 (`network_mode: service:sws`), reaches it on `127.0.0.1:8080`, and both published ports
 belong to the server container. Developer hosts whose Docker address pools are exhausted
 cannot create networks, and the layout works the same on GitHub runners. The server image
-has no shell, so there is no healthcheck; wait on `/health` from the host.
+has no shell, so there is no healthcheck; wait on `/health` of the server from the host and on
+a real page (`/robots.txt`) of the edge, whose `/health` is the 404 shape.
 
 ## Retention model (summary)
 
@@ -233,7 +253,7 @@ needs the host's `node_modules` and Playwright install):
 ```bash
 docker compose -f docker-compose.serving.yml up -d
 curl -sf http://127.0.0.1:18080/health    # server
-curl -sf http://127.0.0.1:18081/health    # edge
+curl -sf http://127.0.0.1:18081/robots.txt   # edge (its /health is the 404 shape by design)
 bun x playwright test src/test/serving --project=serving
 docker compose -f docker-compose.serving.yml down
 ```

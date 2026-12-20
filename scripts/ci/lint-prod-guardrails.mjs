@@ -915,7 +915,8 @@ function reverseKeyOrder(value) {
   return reverse(JSON.parse(JSON.stringify(value)));
 }
 
-// One regeneration per run, shared by B2 and D2 once B2 has proved it deterministic.
+// One regeneration per run, shared by B2 and D2 only when B2 found the generator consistent:
+// a generator that is not deterministic would make D2 report drift that is not there.
 let servingRegeneration = null;
 
 function assertServingConfigGenerated() {
@@ -931,13 +932,16 @@ function assertServingConfigGenerated() {
   if (first === null || second === null) {
     return;
   }
+  let consistent = true;
   const kinds = Object.keys(first);
   const declared = Object.keys(SERVING_OUTPUTS);
   if (kinds.length !== declared.length || !declared.every(kind => kinds.includes(kind))) {
+    consistent = false;
     fail('B2', `the generator emits [${kinds}] but SERVING_OUTPUTS declares [${declared}].`);
   }
   kinds.forEach(kind => {
     if (first[kind] !== second[kind]) {
+      consistent = false;
       fail(
         'B2',
         `the serving-config generator is not deterministic: two runs over the same inputs ` +
@@ -951,6 +955,7 @@ function assertServingConfigGenerated() {
   if (shuffled !== null) {
     kinds.forEach(kind => {
       if (first[kind] !== shuffled[kind]) {
+        consistent = false;
         fail(
           'B2',
           `the serving-config generator depends on input key order: reversing the keys of ` +
@@ -959,7 +964,7 @@ function assertServingConfigGenerated() {
       }
     });
   }
-  servingRegeneration = first;
+  servingRegeneration = consistent ? first : null;
   Object.values(SERVING_OUTPUTS).forEach(relative => {
     if (readIfPresent(relative) === null) {
       fail(

@@ -796,7 +796,10 @@ SERVING_SITE           ?= $(SERVING_DIR)/site
 SERVING_MANIFEST       ?= $(SERVING_DIR)/retention-manifest.json
 SERVING_RELEASE        ?= $(shell git rev-parse HEAD 2>/dev/null)
 SERVING_RELEASE_DATE   ?= $(shell TZ=UTC git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd HEAD 2>/dev/null)
-SERVING_COMPOSE         = $(DOCKER_COMPOSE) -f docker-compose.serving.yml
+# The compose inputs travel on the command line (`env`), never through a bare `export`: an
+# exported SERVING_*_PORT would leak into nested makes (bats, test-bats) and pin the recipes
+# under test.
+SERVING_COMPOSE         = env SERVING_SITE_ABS="$(SERVING_SITE_ABS)" SERVING_DIRECT_PORT="$(SERVING_DIRECT_PORT)" SERVING_EDGE_PORT="$(SERVING_EDGE_PORT)" $(DOCKER_COMPOSE) -f docker-compose.serving.yml
 # Host ports of the two layers. docker-compose.serving.yml interpolates SERVING_SITE and these
 # ports, so an override reaches the stack and the readiness/spec URLs below alike. The URLs can
 # still be overridden alone to aim the spec at another deployment (the k3d run of S19.5).
@@ -809,7 +812,7 @@ SERVING_EDGE_URL        = http://127.0.0.1:$(SERVING_EDGE_PORT)
 # Compose resolves a relative bind source against its own project directory and treats a
 # bare `dir/site` (no `./`) as a named volume, so it gets the absolute path.
 SERVING_SITE_ABS        = $(abspath $(SERVING_SITE))
-export SERVING_SITE_ABS SERVING_DIRECT_PORT SERVING_EDGE_PORT
+unexport SERVING_SITE_ABS SERVING_DIRECT_PORT SERVING_EDGE_PORT
 # Release identity and URLs are recipe inputs only; the bare `export` must not leak them into
 # nested makes (bats, test-bats) where they would pin the recipes under test.
 unexport SERVING_RELEASE SERVING_RELEASE_DATE SERVING_DIRECT_URL SERVING_EDGE_URL SERVING_SITE
@@ -827,22 +830,23 @@ build-served-root: ## Build the static-server root (.serving/site) and its reten
 
 # Host-only in either EXEC_MODE: the stack publishes on the host's loopback (compose creates
 # no network; docker-compose.serving.yml explains why), which neither the dev nor the
-# Playwright container can reach. /health is the server's own probe, asked of both layers.
-start-serving: ## Start the local static server (127.0.0.1:18080) and its Traefik edge (127.0.0.1:18081), then wait for /health (S19.3) — host-only
+# Playwright container can reach. /health is the server's own probe, asked of the direct layer
+# only: the edge hides it behind the 404 shape, so the edge is proven by a real page.
+start-serving: ## Start the local static server (127.0.0.1:18080) and its Traefik edge (127.0.0.1:18081), then wait for /health (direct) and /robots.txt (edge) (S19.3) — host-only
 	@test -d "$(SERVING_SITE)" || { echo "start-serving: $(SERVING_SITE)/ is missing; run 'make build-served-root' first" >&2; exit 1; }
 	$(SERVING_COMPOSE) up -d --force-recreate
-	@for url in $(SERVING_DIRECT_URL) $(SERVING_EDGE_URL); do \
+	@for probe in "$(SERVING_DIRECT_URL)/health" "$(SERVING_EDGE_URL)/robots.txt"; do \
 		tries=0; \
-		until curl -fsS --connect-timeout $(SERVING_PROBE_CONNECT_TIMEOUT) --max-time $(SERVING_PROBE_MAX_TIME) "$$url/health" >/dev/null 2>&1; do \
+		until curl -fsS --connect-timeout $(SERVING_PROBE_CONNECT_TIMEOUT) --max-time $(SERVING_PROBE_MAX_TIME) "$$probe" >/dev/null 2>&1; do \
 			tries=$$((tries + 1)); \
 			if [ "$$tries" -ge "$(SERVING_WAIT_TRIES)" ]; then \
-				echo "start-serving: $$url/health did not answer after $(SERVING_WAIT_TRIES) tries" >&2; \
+				echo "start-serving: $$probe did not answer after $(SERVING_WAIT_TRIES) tries" >&2; \
 				$(SERVING_COMPOSE) logs --no-color >&2 || true; \
 				exit 1; \
 			fi; \
 			sleep 1; \
 		done; \
-		echo "✅ $$url/health"; \
+		echo "✅ $$probe"; \
 	done
 
 stop-serving: ## Stop the local static server and its edge (S19.3) — host-only

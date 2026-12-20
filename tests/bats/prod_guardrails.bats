@@ -1585,6 +1585,9 @@ JS
   [ "$status" -eq 1 ]
   assert_output_contains '[B2]'
   assert_output_contains 'is not deterministic'
+  # D2 compares against a regeneration B2 distrusts, so it must stay quiet rather than report
+  # drift that the non-determinism, not the committed files, caused.
+  refute_output_contains '[D2]'
 }
 
 @test "B2 fails when the generator depends on the key order of its inputs" {
@@ -1616,6 +1619,7 @@ JS
   assert_output_contains '[B2]'
   assert_output_contains 'depends on input key order'
   refute_output_contains 'is not deterministic'
+  refute_output_contains '[D2]'
 }
 
 @test "generate-serving-config --check fails when the compose file drifts from the policy server block" {

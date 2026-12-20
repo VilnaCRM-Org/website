@@ -26,7 +26,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 
-import { RewriteSources, UNMAPPED_ROUTES } from './serving-config.mjs';
+import { Annotation, RewriteSources, UNMAPPED_ROUTES } from './serving-config.mjs';
+
+export { Annotation };
 
 const CHUNK_PREFIX = '/_next/static/';
 const SIBLING_SUFFIXES = Object.freeze(['.br', '.gz']);
@@ -47,14 +49,6 @@ const DIRECTORY_MODE = 0o755;
 const FILE_MODE = 0o644;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f\\%]/;
 const IMAGE_DIGEST = /^(?:sha256:)?[0-9a-f]{64}$/;
-
-/** GitHub workflow-command escaping, so a hostile file name cannot inject a command. */
-export class Annotation {
-  static error(message) {
-    const escaped = message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
-    return `::error::${escaped}`;
-  }
-}
 
 export class UriPath {
   /**
@@ -513,22 +507,39 @@ class Fs {
     return found.sort();
   }
 
-  /** A real directory: a symlink to one is refused, so a root can never lead elsewhere. */
+  /** True when a process with this id exists (EPERM: it exists but is not ours to signal). */
+  static isAlive(pid) {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      return error.code === 'EPERM';
+    }
+  }
+
   /**
-   * Removes the staging directories (`<dest>.staging-*`) an interrupted earlier build left
-   * beside `dest`: a Ctrl-C or a kill skips the `finally` that cleans them, and nothing else
-   * would ever delete a full copy of the site.
+   * Removes the staging directories (`<dest>.staging-<pid>-*`) an interrupted earlier build
+   * left beside `dest`: a Ctrl-C or a kill skips the `finally` that cleans them, and nothing
+   * else would ever delete a full copy of the site. A directory whose owner process is still
+   * running belongs to a concurrent build and is left alone; one without a pid in its name
+   * (an older layout) is stale by definition.
    */
   static sweepStaging(dest) {
     const parent = path.dirname(dest);
     const prefix = `${path.basename(dest)}.staging-`;
     for (const name of fs.readdirSync(parent)) {
-      if (name.startsWith(prefix)) {
-        fs.rmSync(path.join(parent, name), { recursive: true, force: true });
+      if (!name.startsWith(prefix)) {
+        continue;
       }
+      const owner = /^([1-9]\d*)-/.exec(name.slice(prefix.length))?.[1];
+      if (owner !== undefined && Fs.isAlive(Number(owner))) {
+        continue;
+      }
+      fs.rmSync(path.join(parent, name), { recursive: true, force: true });
     }
   }
 
+  /** A real directory: a symlink to one is refused, so a root can never lead elsewhere. */
   static isRealDirectory(target) {
     return fs.lstatSync(target, { throwIfNoEntry: false })?.isDirectory() === true;
   }
@@ -617,7 +628,8 @@ export class ServedRootBuilder {
 
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     Fs.sweepStaging(dest);
-    const staging = fs.mkdtempSync(`${dest}.staging-`);
+    const destStat = fs.lstatSync(dest, { throwIfNoEntry: false });
+    const staging = fs.mkdtempSync(`${dest}.staging-${process.pid}-`);
     const manifestStaged = `${manifestFile}.tmp-${process.pid}`;
     // mkdtemp makes the directory 0700; the modes are fixed explicitly after the copy.
     let errors;
@@ -658,6 +670,11 @@ export class ServedRootBuilder {
           fs.renameSync(manifestStaged, manifestFile);
         } catch (error) {
           fs.rmSync(dest, { recursive: true, force: true });
+          if (destStat !== undefined) {
+            // The destination was an empty directory the caller made: put it back.
+            fs.mkdirSync(dest);
+            fs.chmodSync(dest, destStat.mode & 0o7777);
+          }
           throw error;
         }
       }

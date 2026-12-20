@@ -18,7 +18,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
-import { runServingConfig } from './serving-config.mjs';
+import { Annotation, runServingConfig } from './serving-config.mjs';
 
 const USAGE = 'usage: generate-serving-config.mjs [--check] [--root <dir>]';
 
@@ -50,7 +50,7 @@ function main(argv) {
   try {
     options = parseArguments(argv);
   } catch (error) {
-    console.error(`::error::${error.message.replaceAll('\n', '%0A')}`);
+    console.error(Annotation.error(error.message));
     process.exit(2);
   }
   const result = runServingConfig(options);

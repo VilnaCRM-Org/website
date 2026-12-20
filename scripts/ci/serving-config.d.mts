@@ -5,6 +5,7 @@
 export const ERROR_PATH_PAGE: '/__errors/404-page';
 export const ERROR_PATH_STATIC: '/__errors/404-static';
 export const UNROUTED_PATH: '/__unrouted';
+export const HEALTH_PATH: '/health';
 export const UNMAPPED_ROUTES: readonly string[];
 export const SECURITY_HEADER_NAMES: readonly string[];
 export const FORBIDDEN_EXTENSIONS: readonly string[];
@@ -21,6 +22,7 @@ export interface CacheClass {
 export interface NotFoundPolicy {
   readonly status: 404;
   readonly contentType: string;
+  readonly charset: string;
   readonly cacheControl: string;
   readonly hashedMissCacheControl: string;
   readonly title: string;
@@ -169,4 +171,9 @@ export function runServingConfig(options: { root: string; check?: boolean }): Se
 
 export declare const ComposeContract: {
   problems(composeText: string, server: ServerPolicy): string[];
+};
+
+export declare const Annotation: {
+  /** A GitHub `::error::` workflow command with `%`, CR and LF escaped. */
+  error(message: string): string;
 };

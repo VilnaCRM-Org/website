@@ -21,11 +21,13 @@ import vm from 'node:vm';
 import yaml from 'js-yaml';
 
 import {
+  Annotation,
   EdgeConfig,
   ERROR_PATH_PAGE,
   ERROR_PATH_STATIC,
   FORBIDDEN_EXTENSIONS,
   GENERATED_NOTICE,
+  HEALTH_PATH,
   HeaderSet,
   NotFoundDocument,
   RewriteSources,
@@ -530,6 +532,22 @@ describe('the generated 404 document', () => {
     expect(html).toContain('style="color:#FFFFFF;font-weight:600"');
   });
 
+  test('declares the charset of the policy content type, the one the response announces', () => {
+    const { notFound } = new ServingPolicy(rawPolicy);
+    expect(notFound.contentType).toBe('text/html; charset=utf-8');
+    expect(notFound.charset).toBe('utf-8');
+    expect(new NotFoundDocument(notFound).render()).toContain(
+      '<html lang="en"><head><meta charset="utf-8"><meta name="viewport"'
+    );
+    const latin = new ServingPolicy(
+      policyWith(['notFound.contentType', 'text/html; charset=iso-8859-1'])
+    );
+    expect(latin.notFound.charset).toBe('iso-8859-1');
+    const html = new NotFoundDocument(latin.notFound).render();
+    expect(html).toContain('<meta charset="iso-8859-1">');
+    expect(html).not.toContain('charset="utf-8"');
+  });
+
   test('keeps the CloudFront contrast: near-black text on a white background', () => {
     const { notFound } = new ServingPolicy(rawPolicy);
     expect(notFound.background).toBe('#fff');
@@ -778,6 +796,26 @@ describe('policy validation refuses hostile or malformed input', () => {
     ['a missing 404 section', ['notFound', undefined], /policy\.notFound must be a JSON object/],
     ['content type', ['notFound.contentType', ''], /notFound\.contentType must be a non-empty/],
     [
+      'a content type that is not HTML',
+      ['notFound.contentType', 'text/plain; charset=utf-8'],
+      /notFound\.contentType must be "text\/html; charset=<name>"/,
+    ],
+    [
+      'a content type without a charset',
+      ['notFound.contentType', 'text/html'],
+      /notFound\.contentType must be "text\/html; charset=<name>"/,
+    ],
+    [
+      'a content type with a trailing parameter',
+      ['notFound.contentType', 'text/html; charset=utf-8; x=y'],
+      /notFound\.contentType must be "text\/html; charset=<name>"/,
+    ],
+    [
+      'a content type with a markup charset',
+      ['notFound.contentType', 'text/html; charset="><x'],
+      /notFound\.contentType must be "text\/html; charset=<name>"/,
+    ],
+    [
       'cache control',
       ['notFound.cacheControl', 'a\nb'],
       /notFound\.cacheControl must not contain control/,
@@ -932,6 +970,23 @@ describe('the edge dynamic configuration', () => {
     expect(parsed.http.middlewares['deny-all']).toEqual({
       ipAllowList: { sourceRange: ['192.0.2.1/32'] },
     });
+  });
+
+  test('hides the health probe behind the 404 shape, above the site and below the deny', () => {
+    const { routers, middlewares } = parsed.http;
+    expect(HEALTH_PATH).toBe('/health');
+    expect(routers['hide-health']).toEqual({
+      rule: 'Path(`/health`)',
+      entryPoints: ['web'],
+      priority: 900,
+      service: 'sws',
+      // The errors middleware sits outside the path rewrite, so it replaces the unrouted 404.
+      middlewares: ['security-headers', 'not-found-page', 'unrouted'],
+    });
+    expect(middlewares.unrouted).toEqual({ replacePath: { path: UNROUTED_PATH } });
+    const priority = (name: string): number => routers[name]?.priority as number;
+    expect(priority('hide-health')).toBeGreaterThan(priority('static'));
+    expect(priority('hide-health')).toBeLessThan(priority('deny-methods'));
   });
 
   test('points the service at the server port of the policy', () => {
@@ -1181,6 +1236,38 @@ describe('runServingConfig on a checkout copy', () => {
   });
 });
 
+describe('Annotation', () => {
+  test('escapes %, CR and LF so a message cannot end its own workflow command', () => {
+    expect(Annotation.error('a%b\r\nc\nd\re::warning::x')).toBe(
+      '::error::a%25b%0D%0Ac%0Ad%0De::warning::x'
+    );
+    expect(Annotation.error('plain')).toBe('::error::plain');
+    // `%` is escaped first, so the escapes it introduces are not escaped again.
+    expect(Annotation.error('%0A')).toBe('::error::%250A');
+  });
+
+  test('escapes every error line of a run: a policy value holding % or a newline', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'serving-annotation-'));
+    try {
+      for (const relativePath of ALL_INPUTS) {
+        fs.mkdirSync(path.dirname(path.join(root, relativePath)), { recursive: true });
+        fs.copyFileSync(path.join(REPO_ROOT, relativePath), path.join(root, relativePath));
+      }
+      fs.writeFileSync(
+        path.join(root, SERVING_INPUTS.policy),
+        JSON.stringify({ ...rawPolicy, files: ['/a%2Eb.js'] })
+      );
+      const result = runServingConfig({ root });
+      expect(result.errors).toEqual([
+        '::error::serving-config: policy.files entry must not contain "%25": /a%252Eb.js',
+      ]);
+      expect(result.errors.join('')).not.toMatch(/[\r\n]/);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('RewriteTable ordering', () => {
   test('emits the same entries whatever the key order of the route manifest', () => {
     const policy = new ServingPolicy(rawPolicy);
@@ -1268,6 +1355,64 @@ describe('ComposeContract', () => {
     expect(ComposeContract.problems(compose(null), server)).toEqual(missing);
     expect(ComposeContract.problems('42', server)).toEqual(missing);
     expect(ComposeContract.problems('services:\n  sws: [a]\n', server)).toEqual(missing);
+  });
+
+  describe('without js-yaml installed', () => {
+    const MISSING_YAML =
+      'js-yaml is needed to verify docker-compose.serving.yml; install the dependencies';
+    type ComposeModule = {
+      ComposeContract: { problems(text: string, server: unknown): string[] };
+      runServingConfig(options: { root: string; check?: boolean }): {
+        ok: boolean;
+        errors: string[];
+      };
+    };
+
+    /** A fresh copy of the module whose `require('js-yaml')` fails like an absent install. */
+    function withoutYaml(run: (module: ComposeModule) => void): void {
+      jest.isolateModules(() => {
+        jest.doMock('node:module', () => ({
+          createRequire: () => () => {
+            throw Object.assign(new Error("Cannot find module 'js-yaml'"), {
+              code: 'MODULE_NOT_FOUND',
+            });
+          },
+        }));
+        try {
+          run(jest.requireActual<ComposeModule>('../../../../scripts/ci/serving-config.mjs'));
+        } finally {
+          jest.dontMock('node:module');
+        }
+      });
+    }
+
+    test('says js-yaml is missing instead of calling the compose file invalid YAML', () => {
+      withoutYaml(module => {
+        expect(() => module.ComposeContract.problems(committed, server)).toThrow(
+          `${MISSING_YAML}: Cannot find module 'js-yaml'`
+        );
+        expect(() => module.ComposeContract.problems('a: [', server)).toThrow(/js-yaml is needed/);
+      });
+    });
+
+    test('runServingConfig reports it as one error line', () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'serving-noyaml-'));
+      try {
+        for (const relativePath of ALL_INPUTS) {
+          fs.mkdirSync(path.dirname(path.join(root, relativePath)), { recursive: true });
+          fs.copyFileSync(path.join(REPO_ROOT, relativePath), path.join(root, relativePath));
+        }
+        withoutYaml(module => {
+          const result = module.runServingConfig({ root });
+          expect(result.ok).toBe(false);
+          expect(result.errors).toEqual([
+            `::error::serving-config: ${MISSING_YAML}: Cannot find module 'js-yaml'`,
+          ]);
+        });
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    });
   });
 
   test('runServingConfig fails in both modes when the compose file drifts from the policy', () => {
@@ -1358,6 +1503,15 @@ describe('the generate-serving-config CLI', () => {
     } finally {
       fs.rmSync(copy, { recursive: true, force: true });
     }
+  });
+
+  test('exits 2 with an escaped error line on an unknown argument', () => {
+    const result = spawnSync(process.execPath, [CLI_PATH, '--root=a%b'], { encoding: 'utf8' });
+    expect(result.status).toBe(2);
+    expect(result.stderr.trim()).toBe(
+      '::error::unknown argument --root=a%25b%0A' +
+        'usage: generate-serving-config.mjs [--check] [--root <dir>]'
+    );
   });
 
   test('exits 1 with an error line when an input is missing', () => {
