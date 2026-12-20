@@ -6,22 +6,41 @@ them finding by finding; the landing README summarises the contract, and this no
 the reasoning that used to sit in the source (ADR 0005). Each section names the module
 that carries the rule and the spec that pins it.
 
-## F1 — Transport (`src/config/env.ts`)
+## F1 — Transport (`src/config/runtime/schema.ts`)
 
-The form POSTs a plaintext password to `NEXT_PUBLIC_GRAPHQL_API_URL`. Nothing previously
-required that hop to be encrypted, so a deploy that pointed the variable at a remote
-`http://` host — the repo's own `.env` uses `http://` for every URL — would have leaked
-the password to any on-path attacker with no build-time signal at all.
+The form POSTs a plaintext password to the GraphQL endpoint. Nothing previously required
+that hop to be encrypted, so a deploy that pointed the endpoint at a remote `http://` host
+— the repo's own `.env` uses `http://` for every URL — would have leaked the password to
+any on-path attacker with no signal at all.
 
 Cleartext is therefore accepted only for loopback, where there is no network hop to
-intercept and where the dev and Docker stacks genuinely run; remote `http://` fails the
-build. `NEXT_PUBLIC_API_URL` is held to the same rule even though the mutation does not
-use it: it is a Sentry trace-propagation target, so the browser attaches trace headers to
-requests bound for that origin, which is not something to hand to a cleartext remote host
-either. The complementary invariant — that the _committed production_ config is `https`
-and never loopback — is `src/test/unit/prod-env-transport.test.ts`, because `NODE_ENV`
-alone cannot distinguish a production export from a Storybook build. The shape of the
-matching pattern is explained in `docs/extending-the-website.md`.
+intercept and where the dev and Docker stacks genuinely run; remote `http://` fails
+validation. Since S19.1 (`docs/runtime-config.md`) the endpoint is runtime config, not a
+build-time `NEXT_PUBLIC_*` variable: `RUNTIME_GRAPHQL_API_URL` is validated by
+`validateRuntimeConfig` when the container starts, and every entry of
+`RUNTIME_TRACE_PROPAGATION_TARGETS` (the Sentry trace-propagation targets the browser
+attaches trace headers to) is held to the same rule — a cleartext remote host is not
+something to hand trace headers to either. A malformed or cleartext-remote value fails
+`scripts/render-runtime-config.mjs` at container start rather than shipping, which is what
+makes a bad value a deploy-time signal instead of a silent production no-op — **whenever
+an init step actually invokes that script** (`docs/runtime-config.md`,
+`docs/adr/0017-runtime-config-seam.md`). The `production` Dockerfile stage's own `CMD`
+now does this unconditionally (issue #571 item 1, always since pass 17): a container
+started with `RUNTIME_GRAPHQL_API_URL` unset or empty no longer serves `out/` with the
+neutral `.invalid` placeholder — it defaults the variable to the real production
+endpoint, `https://api.vilnacrm.com/graphql`, and renders and validates that instead,
+warning on stderr that it did so. This closed a real gap, not a hypothetical one: the
+external AWS CodePipeline that used to bake that exact value into the static export at
+build time no longer exists (the accounts it deployed through were emptied), so a
+Docker/Compose deploy of this image is the one checked-in path left that can serve the
+site, and the old fallback silently shipped a broken sign-up form on any such deploy that
+forgot to set the variable. **A test or staging deploy of this image must set
+`RUNTIME_GRAPHQL_API_URL` itself** to its own endpoint, or it now gets production traffic
+by default — `docker-compose.test.yml`'s `prod` service does this for every e2e/visual/
+memory-leak/load-testing CI job (see that file's comment on the service). No CI or deploy
+tooling in this repository sets `RUNTIME_*` on a real deployed container yet, and the
+Kubernetes init-container + `emptyDir` wiring (S19.3/S7.8) remains deferred. The shape of
+the matching pattern is explained in `docs/extending-the-website.md`.
 
 ## F2 — Links that open a new browsing context
 
@@ -170,8 +189,9 @@ can hold is client-side, so the model is written down here to keep that limit vi
 
 Scripts that call the API directly bypass every row of the last column; that is why the
 server-side column is marked authoritative and this note is not a substitute for it. The
-sandbox-cost half of #380 (an orphaned AWS environment per branch push) is a CI/CD
-control, held by assertion G of `make lint-prod-guardrails`.
+sandbox-cost half of #380 (an orphaned AWS environment per branch push) was a CI/CD
+control, held by `make lint-prod-guardrails` until the per-PR sandbox and the AWS
+accounts it ran in were retired on 2026-12-11.
 
 ### The honeypot (`auth-form/honeypot-field.tsx`, `auth-form/submit-handler.ts`)
 

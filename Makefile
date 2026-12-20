@@ -1,3 +1,26 @@
+# Captured BEFORE the dotenv chain below, so a shell `export RUNTIME_*=...` is still
+# distinguishable from a dotenv-file assignment once the chain has run (issue #571 pass
+# 19 item 1). A command-line `make RUNTIME_*=...` already wins over every plain `=`
+# assignment a Makefile (or an included fragment) makes for that name -- that precedence
+# is GNU Make's own and needs no help here -- but a shell-exported value has no such
+# protection: `.env.production`'s own `RUNTIME_GRAPHQL_API_URL=...` is a plain
+# assignment too, and a plain assignment silently wins over an environment-origin value
+# of the same name. $(origin) and $(value) are captured here, before `include .env` ever
+# runs, and used below to restore the six RUNTIME_* variables when (and only when) the
+# caller's shell -- not a dotenv file -- is where the value came from.
+RUNTIME_GRAPHQL_API_URL_ORIGIN           := $(origin RUNTIME_GRAPHQL_API_URL)
+RUNTIME_GRAPHQL_API_URL_EXPORTED_VALUE   := $(value RUNTIME_GRAPHQL_API_URL)
+RUNTIME_SENTRY_DSN_ORIGIN                := $(origin RUNTIME_SENTRY_DSN)
+RUNTIME_SENTRY_DSN_EXPORTED_VALUE        := $(value RUNTIME_SENTRY_DSN)
+RUNTIME_SENTRY_TRACES_SAMPLE_RATE_ORIGIN         := $(origin RUNTIME_SENTRY_TRACES_SAMPLE_RATE)
+RUNTIME_SENTRY_TRACES_SAMPLE_RATE_EXPORTED_VALUE := $(value RUNTIME_SENTRY_TRACES_SAMPLE_RATE)
+RUNTIME_ANALYTICS_ID_ORIGIN              := $(origin RUNTIME_ANALYTICS_ID)
+RUNTIME_ANALYTICS_ID_EXPORTED_VALUE      := $(value RUNTIME_ANALYTICS_ID)
+RUNTIME_TRACE_PROPAGATION_TARGETS_ORIGIN         := $(origin RUNTIME_TRACE_PROPAGATION_TARGETS)
+RUNTIME_TRACE_PROPAGATION_TARGETS_EXPORTED_VALUE := $(value RUNTIME_TRACE_PROPAGATION_TARGETS)
+RUNTIME_ENVIRONMENT_ORIGIN               := $(origin RUNTIME_ENVIRONMENT)
+RUNTIME_ENVIRONMENT_EXPORTED_VALUE       := $(value RUNTIME_ENVIRONMENT)
+
 include .env
 -include .env.local
 -include .env.production
@@ -7,6 +30,32 @@ include .env
 -include .env.ci
 
 export
+
+# Restore an exported RUNTIME_* value the dotenv chain above just overwrote with a plain
+# `=` assignment. `environment%` matches both `environment` and the two-word
+# `environment override` origin GNU Make reports for `make -e` (same pattern the
+# lint-runtime-config/render-runtime-config forwarding below already uses for the same
+# reason). A `command line` origin is untouched here: Make itself already refuses to let
+# a plain-assignment dotenv line override a command-line variable, so there is nothing to
+# restore and doing so would be a no-op at best.
+ifneq (,$(filter environment%,$(RUNTIME_GRAPHQL_API_URL_ORIGIN)))
+RUNTIME_GRAPHQL_API_URL := $(RUNTIME_GRAPHQL_API_URL_EXPORTED_VALUE)
+endif
+ifneq (,$(filter environment%,$(RUNTIME_SENTRY_DSN_ORIGIN)))
+RUNTIME_SENTRY_DSN := $(RUNTIME_SENTRY_DSN_EXPORTED_VALUE)
+endif
+ifneq (,$(filter environment%,$(RUNTIME_SENTRY_TRACES_SAMPLE_RATE_ORIGIN)))
+RUNTIME_SENTRY_TRACES_SAMPLE_RATE := $(RUNTIME_SENTRY_TRACES_SAMPLE_RATE_EXPORTED_VALUE)
+endif
+ifneq (,$(filter environment%,$(RUNTIME_ANALYTICS_ID_ORIGIN)))
+RUNTIME_ANALYTICS_ID := $(RUNTIME_ANALYTICS_ID_EXPORTED_VALUE)
+endif
+ifneq (,$(filter environment%,$(RUNTIME_TRACE_PROPAGATION_TARGETS_ORIGIN)))
+RUNTIME_TRACE_PROPAGATION_TARGETS := $(RUNTIME_TRACE_PROPAGATION_TARGETS_EXPORTED_VALUE)
+endif
+ifneq (,$(filter environment%,$(RUNTIME_ENVIRONMENT_ORIGIN)))
+RUNTIME_ENVIRONMENT := $(RUNTIME_ENVIRONMENT_EXPORTED_VALUE)
+endif
 
 WEBSITE_DOMAIN              ?= localhost
 NEXT_PUBLIC_PROD_PORT       ?= 3001
@@ -396,14 +445,29 @@ endif
 
 HOST_STACK_SCRIPT           = ./scripts/ci/host-stack.sh
 HOST_SITE_URL               = http://$(WEBSITE_DOMAIN):$(NEXT_PUBLIC_PROD_PORT)
-# `make` exports .env.production, whose NEXT_PUBLIC_API_BASE_URL is the real
-# production API — but two swagger e2e specs assert the value the container build
-# bakes into servers[0].url. Pin the patch step so the host build emits the same
-# artifact the container build does.
+# `.env.production` no longer carries NEXT_PUBLIC_API_BASE_URL at all (S19.1,
+# docs/runtime-config.md) — it would otherwise fall back to `.env`'s own
+# NEXT_PUBLIC_API_BASE_URL=http://${MOCKOON_HOST}:${MOCKOON_PORT}, the same literal
+# the container build bakes into servers[0].url. Two swagger e2e specs assert that
+# exact baked value, so this pin exists defensively, to keep the host build's patch
+# step from drifting off that literal even if a future `.env`/`.env.production`
+# change moves the variable again; it does not override a "real production API"
+# value today, because there is none left to override.
 SWAGGER_SERVER_URL          = http://$(MOCKOON_HOST):$(MOCKOON_PORT)
+# Same reasoning as SWAGGER_SERVER_URL above, for the runtime-config GraphQL endpoint
+# host-stack.sh now renders instead of the build-time swagger one (issue #571 pass 19
+# item 3): `.env.production`'s own `RUNTIME_GRAPHQL_API_URL` assignment -- the production
+# default, docs/runtime-config.md -- wins Make's last-assignment-wins resolution of that
+# name by default, so the bare `$(RUNTIME_GRAPHQL_API_URL)` Make variable would hand the
+# host-served export the real API, which this sandboxed host has no network path to.
+# Spelled out from the same `WEBSITE_DOMAIN`/`GRAPHQL_PORT`/`GRAPHQL_API_PATH` variables
+# `.env`'s own (unclobbered) assignment resolves to -- byte-for-byte what
+# `docker-compose.test.yml`'s "prod" service deliberately hardcodes for the same reason.
+HOST_STACK_GRAPHQL_URL      = http://$(WEBSITE_DOMAIN):$(GRAPHQL_PORT)/$(GRAPHQL_API_PATH)
 HOST_STACK_CMD              = env PORT=$(NEXT_PUBLIC_PROD_PORT) \
                               WEBSITE_DOMAIN=$(WEBSITE_DOMAIN) \
                               SWAGGER_SERVER_URL=$(SWAGGER_SERVER_URL) \
+                              RUNTIME_GRAPHQL_API_URL=$(HOST_STACK_GRAPHQL_URL) \
                               BIN_DIR=$(BIN_DIR) \
                               $(HOST_STACK_SCRIPT)
 
@@ -705,7 +769,7 @@ generate-routes: ## Regenerate config/routes.json from pages/ (issue #333) — h
 generate-sitemap: ## Regenerate public/sitemap.xml from config/routes.json (issue #339) — host-only; SITEMAP_CHECK=1 verifies instead of writing
 	@node scripts/ci/generate-sitemap.mjs $(if $(filter 1 true TRUE,$(SITEMAP_CHECK)),--check)
 
-.PHONY: lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins
+.PHONY: lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config
 
 # The user-service inventory invariant (issue #381, F4): every consumer of the
 # upstream contracts — the GraphQL schema behind the Apollo mock and the OpenAPI
@@ -780,8 +844,86 @@ lint-security-txt: ## Validate the published RFC 9116 security.txt (fields + Exp
 lint-placeholders: ## Fail on template placeholder tokens in the shipped sources, env files and README (issue #327)
 	@bash scripts/ci/check-placeholders.sh
 
-lint-prod-guardrails: ## Enforce the production-safety invariants (privileged-workflow alerting, fail-closed edge routing, no source maps, symmetric sandbox lifecycle)
+lint-prod-guardrails: ## Enforce the production-safety invariants (privileged-workflow alerting, fail-closed edge routing, no source maps, masked credentials, AWS-retirement guard)
 	$(DEV_READY) $(PM_EXEC) node scripts/ci/lint-prod-guardrails.mjs
+
+# S19.1 runtime-config seam (docs/runtime-config.md). Scans `out/` BEFORE
+# render-runtime-config.mjs runs for the literal legacy API origin and for any
+# migrated NEXT_PUBLIC_* value still leaking into the static export. Not yet
+# folded into the `lint`/CI_LINT_TARGETS aggregates documented in CLAUDE.md —
+# that is a deliberate, separately-reviewed follow-up, not an oversight.
+OUT_DIR ?= out
+
+# The six leak-check vars are injected with `env` INSIDE the executor, exactly like
+# MUTATION_SHARD_INDEX above: `docker compose exec` does not inherit the host's own
+# environment, so in the default container EXEC_MODE a `VAR=v` prefix in front of
+# $(PM_EXEC) would bind the variable to the host docker CLI process and never reach the
+# script, leaving it unable to see a value this gate exists to catch.
+#
+# Each one is forwarded only when `$(origin NAME)` is `environment`/`environment override`
+# (the caller's shell exported it) or `command line` (`make ... NAME=v`) -- never `file`.
+# `scripts/lint-runtime-config.mjs` scans `.env`, `.env.local`, `.env.production` and
+# `.env.production.local` under its own cwd itself (`collectLeakCheckCandidates`), each one
+# independently and with no precedence merge (issue #571 pass 13), so a `file`-origin value
+# -- one Make picked up through its own `include .env` / `-include .env.production` chain,
+# whose ordering (`.env.development`/`.env.ci` can beat `.env.production` there, unlike a
+# real `next build`) has no bearing on what the script itself reads -- would only be a
+# second, redundant way to hand the script a candidate it already finds on its own. Only a
+# value the caller genuinely supplied (a shell export or a `make` command line) is not
+# something the script could discover by reading those four files, so only that is still
+# forwarded; in host `EXEC_MODE` an inherited `export` the caller's shell set is forwarded
+# the same way and the script treats it as one more candidate among the ones it reads
+# itself, never as an authoritative override.
+#
+# Forwarded as `NAME="$$NAME"`, never `NAME="$(NAME)"` (issue #571 pass 19 item 2): the
+# latter has Make itself substitute the value into the recipe's command line, so the
+# recipe's own shell re-parses whatever that value contains -- a DSN carrying a literal
+# `"` loses it there. `NAME="$$NAME"` instead has Make write a literal `$NAME` into the
+# command line, which the recipe's shell then expands as an ordinary parameter expansion
+# of a variable the blanket `export` above already placed in ITS OWN environment with the
+# value untouched by any shell's parsing; a parameter expansion inside double quotes never
+# re-interprets the characters it substitutes. (Make's own expansion of a literal `$` in
+# an exported value is a separate, documented limit this does not touch: this trick only
+# protects what Make hands to the shell, not what Make itself read out of the makefile.)
+#
+# The same trick protects the positional `OUT_DIR` argument below (and
+# `RUNTIME_CONFIG_TARGET_DIR` on render-runtime-config, further down): both are forwarded as
+# `"$$OUT_DIR"`/`"$$RUNTIME_CONFIG_TARGET_DIR"`, never `"$(OUT_DIR)"`, so a path containing a
+# space or an embedded `"` (e.g. `build"archive`) still reaches the script as the one argument
+# it is, rather than being torn apart by the recipe shell re-parsing a raw textual
+# substitution. The bare `export` directive above the dotenv chain already puts both
+# variables into the recipe's own shell environment -- `OUT_DIR` via its `?=` default below,
+# `RUNTIME_CONFIG_TARGET_DIR` via whatever origin (environment or command line) supplied it --
+# so no further wiring is needed for either to be visible there.
+lint-runtime-config: ## Fail if a build-time env value or the legacy API origin leaked into out/ (S19.1)
+	$(DEV_READY) $(PM_EXEC_ENV) \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_GRAPHQL_API_URL)),NEXT_PUBLIC_GRAPHQL_API_URL="$$NEXT_PUBLIC_GRAPHQL_API_URL") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_API_URL)),NEXT_PUBLIC_API_URL="$$NEXT_PUBLIC_API_URL") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_DEVELOPMENT_API_URL)),NEXT_PUBLIC_DEVELOPMENT_API_URL="$$NEXT_PUBLIC_DEVELOPMENT_API_URL") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_SENTRY_DSN)),NEXT_PUBLIC_SENTRY_DSN="$$NEXT_PUBLIC_SENTRY_DSN") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE)),NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE="$$NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_GA_MEASUREMENT_ID)),NEXT_PUBLIC_GA_MEASUREMENT_ID="$$NEXT_PUBLIC_GA_MEASUREMENT_ID") \
+		node scripts/lint-runtime-config.mjs "$$OUT_DIR"
+
+# Container-start init step (T19.1.5): copies OUT_DIR into RUNTIME_CONFIG_TARGET_DIR
+# and rewrites the runtime-config data block in every document from RUNTIME_*.
+# Not part of any Docker build; this is the command the production container
+# entrypoint runs, exposed here for local/dev convenience. Same $(PM_EXEC_ENV) reasoning
+# as lint-runtime-config above: in container mode the six RUNTIME_* values .env sets
+# must be forwarded explicitly, or render-runtime-config.mjs sees them all unset. Same
+# `NAME="$$NAME"` reasoning as lint-runtime-config above, too -- these six are forwarded
+# unconditionally (never gated on `$(origin)`) because render-runtime-config.mjs must see
+# all six, including a genuinely unset one, rather than treating "not forwarded" the same
+# as "forwarded empty".
+render-runtime-config: ## Render the runtime-config data block into RUNTIME_CONFIG_TARGET_DIR from RUNTIME_* (S19.1)
+	$(DEV_READY) $(PM_EXEC_ENV) \
+		RUNTIME_GRAPHQL_API_URL="$$RUNTIME_GRAPHQL_API_URL" \
+		RUNTIME_SENTRY_DSN="$$RUNTIME_SENTRY_DSN" \
+		RUNTIME_SENTRY_TRACES_SAMPLE_RATE="$$RUNTIME_SENTRY_TRACES_SAMPLE_RATE" \
+		RUNTIME_ANALYTICS_ID="$$RUNTIME_ANALYTICS_ID" \
+		RUNTIME_TRACE_PROPAGATION_TARGETS="$$RUNTIME_TRACE_PROPAGATION_TARGETS" \
+		RUNTIME_ENVIRONMENT="$$RUNTIME_ENVIRONMENT" \
+		node scripts/render-runtime-config.mjs "$$OUT_DIR" "$$RUNTIME_CONFIG_TARGET_DIR"
 
 # SEQUENTIAL, as the help string says: generate-localization must lead so eslint
 # and tsc don't resolve a module that isn't written yet (it's also a lint-deps
@@ -898,19 +1040,22 @@ release-audit-dry-run: ## Dry-run the release audit against the live repo (host-
 
 # Host-only and OUTSIDE `lint` for the same reason as release-audit-dry-run:
 # it reads the GitHub Deployments API through `gh`, which the `production`
-# environment on deploy.yml populates on every push to main. Read-only by
-# construction; see docs/deployment-runbook.md, "Rollback procedure" (issue
-# #329). The script exits non-zero, with a distinct message, when gh is
-# missing, unauthenticated, or no successful production deployment exists.
+# environment on deploy.yml used to populate on every push to main until that
+# workflow was retired on 2026-12-11, so it now reports only deployments
+# recorded before that date. Read-only by construction; see
+# docs/deployment-runbook.md, "Rollback procedure" (issue #329). The script
+# exits non-zero, with a distinct message, when gh is missing, unauthenticated,
+# or no successful production deployment exists.
 rollback-info: ## Print the last successful production deployment (commit, ref, time, run URL) from the GitHub Deployments API (host-only, needs gh)
 	@bash scripts/ci/rollback-info.sh
 
 # Host-only, exactly like lint-docker-policy and rollback-info above: both
 # scripts are self-contained bash+curl+jq probes against a live origin (issues
 # #336, #363), need no node_modules, and the dev image they would exec into is
-# not where a production site lives. Wrapped here so deploy.yml's post-deploy
-# smoke step routes through the Makefile like every other command surface
-# (issue #331) instead of invoking the scripts by path.
+# not where a production site lives. This used to be wrapped here so
+# deploy.yml's post-deploy smoke step routed through the Makefile like every
+# other command surface (issue #331); that workflow was retired on 2026-12-11,
+# so this is now the manual entry point.
 #
 # Issue #329: the target fails when the homepage, /swagger OR the 404 misbehaves.
 # The positive half reuses the scheduled uptime check's script with a
@@ -922,7 +1067,7 @@ rollback-info: ## Print the last successful production deployment (commit, ref, 
 # incident has been, so a homepage that hangs until the job timeout cannot keep
 # that verdict from printing. SITE_URL is required; each script's own usage
 # check is what fails a missing one (exit 2).
-smoke-prod: ## Probe SITE_URL's branded 404, homepage and /swagger after a production deploy (host-only; issues #329, #331)
+smoke-prod: ## Probe SITE_URL's branded 404, homepage and /swagger by hand (host-only; issues #329, #331)
 	rc=0; \
 	./scripts/ci/smoke-response-shape.sh "$(SITE_URL)" --require-branded || rc=$$?; \
 	UPTIME_ATTEMPTS="$${SMOKE_PROD_ATTEMPTS:-24}" UPTIME_DELAY="$${SMOKE_PROD_DELAY:-15}" \
@@ -1014,6 +1159,15 @@ test-e2e-shard: start-prod ## Start production and run one E2E shard (E2E_SHARD_
 	$(run-e2e-shard)
 
 test-e2e-burnin: start-prod ## Re-run E2E_BURNIN_SPECS E2E_BURNIN_REPEATS times with retries off to expose flaky specs (#359)
+	$(run-e2e-burnin)
+
+# Same shape as ci-test-e2e-shard (`start-prod` is a phony prerequisite, so Make would
+# otherwise re-run its full recipe — regenerating localization and re-invoking `docker
+# compose up`/`wait-for-prod-health` — on every burn-in invocation even though the
+# e2e-testing.yml burn-in job already brought the stack up itself, with its own retry
+# loop, a step earlier). `ci-test-e2e-shard` already had this split; burn-in did not
+# (#550 pass 7 item 5).
+ci-test-e2e-burnin: ## Re-run E2E_BURNIN_SPECS E2E_BURNIN_REPEATS times with retries off, assuming the prod environment is already up
 	$(run-e2e-burnin)
 
 check-e2e-flakes: ## Grade a Playwright JSON report for flakes, host-only (FLAKE_MODE=retry-pass|burn-in|census, FLAKE_CHANGED_SPECS=<specs>, FLAKE_CENSUS_VERDICT_FILE=<path>)

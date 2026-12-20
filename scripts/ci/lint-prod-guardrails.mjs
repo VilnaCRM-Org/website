@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Production-safety guardrail gate (issues #383, #375 and #380).
+// Production-safety guardrail gate (issues #383, #375, #380 and #571).
 //
 // Seven invariants only ever hold in production, where no PR check watches
 // them, so each has already regressed silently at least once in this class of
@@ -26,13 +26,12 @@
 //      front of the role. `pull_request` alone is exempt, and only because of
 //      the OIDC-subject trap: naming an environment changes the subject GitHub
 //      mints from `repo:<org>/<repo>:pull_request` to
-//      `repo:<org>/<repo>:environment:<name>`, and the deployed sandbox role
-//      trust policies reject that subject, so the key fails
-//      sts:AssumeRoleWithWebIdentity on every run (.github/sandbox_workflows.md
-//      records the failed run). Widening those trust policies is the
-//      prerequisite for lifting the exemption. pull_request_target, merge_group,
-//      push, schedule, workflow_dispatch, workflow_run and every other trigger
-//      are never exempt. A role is assumed through
+//      `repo:<org>/<repo>:environment:<name>`, and an AWS role's trust policy
+//      has to accept that exact subject or the key fails
+//      sts:AssumeRoleWithWebIdentity on every run. Widening the trust policy is
+//      the prerequisite for lifting the exemption. pull_request_target,
+//      merge_group, push, schedule, workflow_dispatch, workflow_run and every
+//      other trigger are never exempt. A role is assumed through
 //      aws-actions/configure-aws-credentials, any `with: role-to-assume` input,
 //      or `aws sts assume-role` in a run body; the steps of a local composite
 //      action are followed, because moving the login into one must not move it
@@ -50,20 +49,28 @@
 //      write whose variable or value the gate cannot read is reported too:
 //      fail closed rather than guess. A line that only reads the file
 //      (`test -w "$GITHUB_ENV"`) is not a write.
-//   G. The sandbox lifecycle is symmetric. The workflow that starts the
-//      `sandbox-creation` CodePipeline must run on `pull_request` and nothing
-//      else, never on the `closed` type (which would provision the sandbox
-//      again as it is torn down), and the workflow that starts
-//      `sandbox-deletion` must run on `pull_request` with `closed` as its only
-//      type and on nothing else. Every provisioned
-//      environment is billed until the deletion pipeline reclaims it, and
-//      that pipeline is only ever reached through a pull request closing --
-//      so a sandbox created from a bare branch push, a manual dispatch or a
-//      schedule has no matching teardown event and is orphaned at AWS cost
-//      (issue #380 F2, the `push: branches-ignore: [main]` trigger that
-//      #375 removed). The two workflows are found by the pipeline each one
-//      starts, not by filename, and the assertion fails closed when neither
-//      half is found rather than passing over a lifecycle it cannot see.
+//   G. `deploy.yml`, `sandbox-creating.yml` and `sandbox-deleting.yml` must stay
+//      retired, and no workflow may assume an AWS role at all -- directly or
+//      through a local composite action, followed the same way assertions A, E
+//      and F follow one. The three workflows (and the sandbox lifecycle
+//      assertion this gate used to hold for them, issue #380 F2) were removed
+//      when the AWS accounts they deployed/ran through were emptied on
+//      2026-12-11; a check phrased the old way (that a workflow starts a
+//      retired CodePipeline) would now fail unconditionally, with nothing left
+//      to find. This is the INVERSE: since no workflow is meant to assume an
+//      AWS role any more, reintroducing any of the three files,
+//      `aws-actions/configure-aws-credentials`, a `role-to-assume` input, or
+//      `aws sts assume-role` anywhere -- including inside a local composite
+//      action, whether or not any workflow currently calls it -- is itself the
+//      regression this assertion exists to catch, forcing a deliberate,
+//      reviewed change to this guard (and to assertions A/E) rather than a
+//      silent return of AWS access. The same assertion also fails closed on
+//      two ways a local action could otherwise hide one of these from every
+//      check above: a local action whose `runs.using` is not `composite`
+//      (its behaviour lives in a script or image this gate cannot read, so
+//      it is reported outright rather than trusted as an audited, zero-step
+//      composite), and a symlinked entry under ACTIONS_DIR (never followed,
+//      so it used to be silently skipped instead of walked).
 //
 // Collect-all-then-fail: every violation is reported in one run.
 import fs from 'node:fs';
@@ -125,20 +132,15 @@ const WRITTEN_NAME = /(?<![\w$])([A-Za-z_][\w-]*)(=|<<)/g;
 // as distinct from the `NAME<<EOF` value form, where `<<` abuts the name, and
 // from a `<<<` here-string.
 const HEREDOC_OPENER = /(?<![\w<])<<(?!<)-?\s*(['"]?)([A-Za-z_]\w*)\1/;
-// Assertion G. The lifecycle is keyed on the pipeline a step starts; the
-// `--name` may sit on a continuation line after `\` or be spelled `--name=`,
-// so the match spans lines and both spellings.
-const SANDBOX_PIPELINE_START = /\baws\s+codepipeline\s+start-pipeline-execution\b/;
-const SANDBOX_CREATION_PIPELINE = 'sandbox-creation';
-const SANDBOX_DELETION_PIPELINE = 'sandbox-deletion';
-const SANDBOX_CREATION_TRIGGER = 'pull_request';
-const SANDBOX_TEARDOWN_TYPE = 'closed';
 const RELEASE_ACTIONS = [
   'actions/create-release',
   'softprops/action-gh-release',
   'ncipollo/release-action',
   'TriPSs/conventional-changelog-action',
 ];
+
+// Assertion G. Retired on 2026-12-11 (issue #380 F2); must stay retired.
+const RETIRED_WORKFLOWS = ['deploy.yml', 'sandbox-creating.yml', 'sandbox-deleting.yml'];
 
 const root = path.resolve(process.argv[2] ?? process.cwd());
 const failures = [];
@@ -185,38 +187,97 @@ function loadWorkflows() {
     .filter(Boolean);
 }
 
+// Assertion G's action-TYPE check. A composite action's steps are plain YAML this
+// gate reads end to end, but a node20 or docker action's behaviour lives in a bundled
+// script or a container image, neither of which any assertion here can inspect. Before
+// this check, such an action still reached `actions.set()` below with `doc.runs.steps`
+// defaulting to an empty array -- indistinguishable from a composite that was genuinely
+// audited and found to assume no AWS role. No local action under ACTIONS_DIR is
+// anything other than composite today (confirmed when this check was added), so the
+// allowlist starts empty; a reviewed exception needs its `./`-relative directory added
+// here, in the same commit as the review that cleared it, never silently.
+const ALLOWED_NON_COMPOSITE_ACTIONS = new Set();
+
+function auditActionType(file, relativeDir, doc) {
+  const using = doc?.runs?.using;
+  if (using === 'composite' || ALLOWED_NON_COMPOSITE_ACTIONS.has(`./${relativeDir}`)) return;
+  fail(
+    'G',
+    `${file} declares runs.using: ${using ?? '(missing)'}, not composite. Its behaviour ` +
+      'lives in a bundled script or a container image this gate cannot read, so it could ' +
+      'assume an AWS role or persist a credential invisibly while being recorded as an ' +
+      'audited action with zero steps. Add its directory to ALLOWED_NON_COMPOSITE_ACTIONS ' +
+      'in this file only after reviewing that it does neither.'
+  );
+}
+
+// A symlinked entry under ACTIONS_DIR is never followed: `fs.readdirSync` reports the
+// entry's OWN type (isSymbolicLink(), never isDirectory()), not the type of whatever it
+// points at, so the `isDirectory()` filter below used to skip it in total silence -- the
+// simplest way to hide a nested action from this entire audit. Rejecting its mere
+// presence, rather than resolving it and walking into whatever it points at, is the
+// fail-closed choice picked deliberately over a realpath-containment walk with
+// cycle detection: it needs neither, and a symlink has no legitimate use under a
+// directory this gate must be able to read exhaustively.
+function rejectSymlinks(relativeDir, entries) {
+  entries
+    .filter(entry => entry.isSymbolicLink())
+    .forEach(entry => {
+      fail(
+        'G',
+        `${relativeDir}/${entry.name} is a symlink. A symlinked entry under ${ACTIONS_DIR}/ ` +
+          'is never followed by this audit -- it could point outside the repository or form ' +
+          'a cycle -- so a local action hidden behind one would otherwise go completely ' +
+          'unaudited. Replace it with a real file or directory.'
+      );
+    });
+}
+
 // The local composite actions, keyed by the `uses:` spelling that reaches
-// them (`./.github/actions/<name>`). Assertion E follows their steps and
+// them (`./.github/actions/<name>`, at any depth under ACTIONS_DIR -- a
+// `uses: ./.github/actions/group/aws-login` is as real a composite as a
+// top-level one, and loadLocalActions must find it unprompted, not only when
+// some workflow already calls it). Assertion E follows their steps and
 // assertion F audits their run bodies, so a login or a persisted credential
-// moved into a composite stays inside the gate.
+// moved into a composite -- at any depth -- stays inside the gate.
+function loadLocalActionAt(repoRoot, relativeDir, actions) {
+  const file = ['action.yml', 'action.yaml']
+    .map(name => `${relativeDir}/${name}`)
+    .find(relative => fs.existsSync(path.join(repoRoot, relative)));
+  // A directory with no action metadata is not an action; a `uses:` that
+  // points at it stays unresolved and fails closed in assertion E. Its
+  // subdirectories are still walked below -- a nested action can sit beside
+  // ordinary helper files.
+  if (file) {
+    try {
+      const doc = yaml.load(fs.readFileSync(path.join(repoRoot, file), 'utf8')) ?? {};
+      auditActionType(file, relativeDir, doc);
+      const steps = Array.isArray(doc?.runs?.steps) ? doc.runs.steps : [];
+      actions.set(`./${relativeDir}`, { file, steps });
+    } catch (error) {
+      fail(
+        'E',
+        `${file} is not valid YAML, so the jobs that call it cannot be audited: ` +
+          `${error.message.split('\n')[0]}`
+      );
+    }
+  }
+  const entries = fs.readdirSync(path.join(repoRoot, relativeDir), { withFileTypes: true });
+  rejectSymlinks(relativeDir, entries);
+  entries
+    .filter(entry => entry.isDirectory())
+    .forEach(entry => loadLocalActionAt(repoRoot, `${relativeDir}/${entry.name}`, actions));
+}
+
 function loadLocalActions() {
   const dir = path.join(root, ACTIONS_DIR);
   const actions = new Map();
   if (!fs.existsSync(dir)) return actions;
-  fs.readdirSync(dir, { withFileTypes: true })
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  rejectSymlinks(ACTIONS_DIR, entries);
+  entries
     .filter(entry => entry.isDirectory())
-    .forEach(entry => {
-      const relativeDir = `${ACTIONS_DIR}/${entry.name}`;
-      const file = ['action.yml', 'action.yaml']
-        .map(name => `${relativeDir}/${name}`)
-        .find(relative => fs.existsSync(path.join(root, relative)));
-      // A directory with no action metadata is not an action; a `uses:` that
-      // points at it stays unresolved and fails closed in assertion E.
-      if (!file) return;
-      let doc;
-      try {
-        doc = yaml.load(fs.readFileSync(path.join(root, file), 'utf8')) ?? {};
-      } catch (error) {
-        fail(
-          'E',
-          `${file} is not valid YAML, so the jobs that call it cannot be audited: ` +
-            `${error.message.split('\n')[0]}`
-        );
-        return;
-      }
-      const steps = Array.isArray(doc?.runs?.steps) ? doc.runs.steps : [];
-      actions.set(`./${relativeDir}`, { file, steps });
-    });
+    .forEach(entry => loadLocalActionAt(root, `${ACTIONS_DIR}/${entry.name}`, actions));
   return actions;
 }
 
@@ -388,9 +449,9 @@ function assertRoleAssumingJobsDeclareEnvironment(workflows, localActions) {
         `${location} job "${jobId}" assumes an AWS role and is reachable from ` +
           `${unexempt.join(', ')}, but declares no environment:. Name a GitHub environment ` +
           '(a string, or a mapping with name) so its protection rules stand in front of the ' +
-          'role -- and widen the role trust policy to the ' +
-          'repo:<org>/<repo>:environment:<name> subject FIRST (.github/sandbox_workflows.md), ' +
-          'or the key fails sts:AssumeRoleWithWebIdentity on every run.'
+          'role -- and widen the role trust policy to accept the ' +
+          'repo:<org>/<repo>:environment:<name> subject FIRST, or the key fails ' +
+          'sts:AssumeRoleWithWebIdentity on every run.'
       );
     });
   });
@@ -822,107 +883,67 @@ function assertEdgeFunctionsFitQuota() {
   });
 }
 
-function startsPipeline(step, pipeline) {
-  const run = runOf(step);
-  if (!SANDBOX_PIPELINE_START.test(run)) return false;
-  return new RegExp(`--name[\\s=]+["']?${pipeline}["']?(?![\\w-])`).test(run);
-}
-
-function workflowsStarting(workflows, pipeline) {
-  return workflows.filter(workflow =>
-    stepsOf(workflow.doc).some(step => startsPipeline(step, pipeline))
+// Assertion G's inverted retirement guard: unlike A-F, which catch a missing
+// safeguard, this one catches the PRESENCE of something that is supposed to be
+// gone. `assumesAwsRoleDirectly` (assertion A/E's own detector) is reused so
+// "assumes an AWS role" means exactly the same thing here as everywhere else
+// in this gate. A role moved into a local composite action is followed the
+// same way assertion E follows one (`resolveSteps` over each job), and the
+// composite's own steps are also scanned directly -- the way assertion F
+// scans every local action regardless of whether a workflow currently calls
+// it -- so an AWS login baked into an unused composite is still caught.
+function reportRetiredAwsRoleAssumption(location, label, step) {
+  fail(
+    'G',
+    `${location} (${label}) assumes an AWS role ` +
+      `(${usesOf(step) || 'role-to-assume/aws sts assume-role'}); no workflow in this ` +
+      'repository is meant to do that since the sandbox and deploy workflows were ' +
+      'retired on 2026-12-11. Reintroducing AWS role assumption needs a deliberate, ' +
+      'reviewed change to this guard (and to assertions A/E), not a silent return.'
   );
 }
 
-function assertSandboxCreationOnlyOnPullRequests(workflows) {
-  const creators = workflowsStarting(workflows, SANDBOX_CREATION_PIPELINE);
-  if (creators.length === 0) {
-    fail(
-      'G',
-      `no workflow under ${WORKFLOW_DIR}/ starts the "${SANDBOX_CREATION_PIPELINE}" pipeline, so ` +
-        'the sandbox lifecycle cannot be audited; if provisioning moved, point this assertion ' +
-        'at it.'
-    );
-    return;
-  }
-  creators.forEach(workflow => {
-    const keys = triggerKeys(workflow.triggers);
-    const extra = keys.filter(key => key !== SANDBOX_CREATION_TRIGGER);
-    if (!keys.includes(SANDBOX_CREATION_TRIGGER) || extra.length > 0) {
-      fail('G', creatorTriggerFailure(workflow.file, extra));
-      return;
-    }
-    if (pullRequestTypesOf(workflow.triggers).includes(SANDBOX_TEARDOWN_TYPE)) {
+function assertRetiredAwsWorkflowsStayRetired(workflows, localActions) {
+  RETIRED_WORKFLOWS.forEach(file => {
+    if (fs.existsSync(path.join(root, WORKFLOW_DIR, file))) {
       fail(
         'G',
-        `${WORKFLOW_DIR}/${workflow.file} starts the "${SANDBOX_CREATION_PIPELINE}" pipeline on ` +
-          `${SANDBOX_CREATION_TRIGGER} type "${SANDBOX_TEARDOWN_TYPE}", the event that starts ` +
-          'the deletion pipeline: the sandbox would be provisioned again as it is torn down ' +
-          `and orphaned. Remove "${SANDBOX_TEARDOWN_TYPE}" from its types.`
+        `${WORKFLOW_DIR}/${file} exists; it was retired on 2026-12-11 when the AWS account ` +
+          'it deployed/ran through was emptied. Reintroducing it needs a deliberate, ' +
+          'reviewed change to this guard (and to assertions A/E), not a silent return.'
       );
     }
   });
-}
 
-function pullRequestTypesOf(triggers) {
-  const trigger = triggers?.[SANDBOX_CREATION_TRIGGER];
-  return Array.isArray(trigger?.types) ? trigger.types.map(String) : [];
-}
+  workflows.forEach(workflow => {
+    const location = `${WORKFLOW_DIR}/${workflow.file}`;
+    jobsOf(workflow.doc).forEach(([jobId, job]) => {
+      const { resolved, unresolved } = resolveSteps(stepsOfJob(job), localActions);
+      // Unlike assertion E, this runs for every workflow regardless of trigger (G has no
+      // `pull_request` exemption), so a PR-only workflow calling an unresolvable local
+      // action -- one with no readable action.yml under ACTIONS_DIR, which E's own check
+      // never reaches for a PR-only workflow because it returns before resolving any step
+      // -- is no longer invisible to this gate either.
+      unresolved.forEach(uses => {
+        fail(
+          'G',
+          `${location} job "${jobId}" calls the local action ${uses}, which has no readable ` +
+            `action.yml under ${ACTIONS_DIR}/, so this gate cannot prove the job assumes no ` +
+            `AWS role. Place the action under ${ACTIONS_DIR}/<name>/action.yml.`
+        );
+      });
+      resolved
+        .filter(assumesAwsRoleDirectly)
+        .forEach(step =>
+          reportRetiredAwsRoleAssumption(location, `name: "${workflow.name}", job "${jobId}"`, step)
+        );
+    });
+  });
 
-// A creator with no `pull_request` trigger at all (`on: {}`, or a missing `on`)
-// is the other way the lifecycle breaks: nothing is orphaned, but no pull
-// request ever gets a sandbox, and the workflow is still the one this gate
-// located as the provisioner, so it must not read as compliant.
-function creatorTriggerFailure(file, extra) {
-  const head = `${WORKFLOW_DIR}/${file} starts the "${SANDBOX_CREATION_PIPELINE}" pipeline`;
-  if (extra.length > 0) {
-    return (
-      `${head} on ${extra.join(', ')}; a sandbox provisioned outside a pull request has no ` +
-      'closed event to tear it down and is billed until someone notices. Keep ' +
-      `${SANDBOX_CREATION_TRIGGER} as its only trigger.`
-    );
-  }
-  return (
-    `${head} but has no ${SANDBOX_CREATION_TRIGGER} trigger at all, so no pull request is ever ` +
-    `provisioned a sandbox. Give it ${SANDBOX_CREATION_TRIGGER} as its only trigger.`
-  );
-}
-
-// Exactly `on: pull_request: types: [closed]` and nothing else. A missing
-// `closed` never reclaims a sandbox; an extra type (`opened`) or an extra
-// trigger (`workflow_dispatch`, `push`) starts the deletion pipeline while the
-// pull request's sandbox is still in use, or with no pull request at all.
-function tearsDownOnlyOnClose(triggers) {
-  const keys = triggerKeys(triggers);
-  const types = pullRequestTypesOf(triggers);
-  return (
-    keys.length === 1 &&
-    keys[0] === SANDBOX_CREATION_TRIGGER &&
-    types.length === 1 &&
-    types[0] === SANDBOX_TEARDOWN_TYPE
-  );
-}
-
-function assertSandboxDeletionOnPullRequestClose(workflows) {
-  const deleters = workflowsStarting(workflows, SANDBOX_DELETION_PIPELINE);
-  if (deleters.length === 0) {
-    fail(
-      'G',
-      `no workflow under ${WORKFLOW_DIR}/ starts the "${SANDBOX_DELETION_PIPELINE}" pipeline, so ` +
-        'every sandbox the creation pipeline provisions is orphaned; restore the teardown workflow.'
-    );
-    return;
-  }
-  deleters.forEach(workflow => {
-    if (tearsDownOnlyOnClose(workflow.triggers)) return;
-    fail(
-      'G',
-      `${WORKFLOW_DIR}/${workflow.file} starts the "${SANDBOX_DELETION_PIPELINE}" pipeline ` +
-        `but is not triggered by ${SANDBOX_CREATION_TRIGGER} with "${SANDBOX_TEARDOWN_TYPE}" as ` +
-        'its only type and no other trigger. Without "closed" (the default types are ' +
-        'opened/synchronize/reopened) a closed pull request never reclaims its sandbox; with ' +
-        'any other type or trigger the deletion pipeline runs against a sandbox still in use.'
-    );
+  localActions.forEach(action => {
+    action.steps
+      .filter(assumesAwsRoleDirectly)
+      .forEach(step => reportRetiredAwsRoleAssumption(action.file, 'local composite action', step));
   });
 }
 
@@ -935,8 +956,7 @@ assertNoProductionSourceMaps();
 assertEdgeFunctionsFitQuota();
 assertRoleAssumingJobsDeclareEnvironment(workflows, localActions);
 assertCredentialsMaskedBeforePersisting(workflows, localActions);
-assertSandboxCreationOnlyOnPullRequests(workflows);
-assertSandboxDeletionOnPullRequestClose(workflows);
+assertRetiredAwsWorkflowsStayRetired(workflows, localActions);
 
 if (failures.length > 0) {
   failures.forEach(failure => console.error(`::error::prod-guardrails: ${failure}`));

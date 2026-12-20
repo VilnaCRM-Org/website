@@ -3,8 +3,8 @@
 # exist and grades the response shape, since a 500-vs-404 or a missing
 # content-type here has repeatedly reached production undetected.
 #
-# The 404 SHAPE blocks (fixable in this repo). Security headers and the sandbox
-# `noindex` WARN: this repo and the infra repo's response-headers policy can each
+# The 404 SHAPE blocks (fixable in this repo). Security headers and `--expect-
+# noindex` WARN: this repo and the infra repo's response-headers policy can each
 # put a header here, and there is no way from outside to tell which one is
 # missing, so a first landing that blocked risked reddening deploys for a cause
 # this repo may not own. Promote to blocking once a green deploy shows no warnings.
@@ -12,11 +12,9 @@
 # The BRANDED body (issue #329) blocks only under --require-branded, which
 # `make smoke-prod` passes: a well-formed 404 can still be the wrong document (an
 # S3 error page, or a routing function older than #339), and only the edge
-# document in scripts/cloudfront_routing.js carries SMOKE_404_MARKER. The other
-# two callers get a warning instead. The PR sandbox is a bare S3 website bucket
-# with no CloudFront function in front of it, so it can never serve that
-# document; the scheduled uptime check files an incident issue on failure, and a
-# routing function awaiting the infra apply is not an outage.
+# document in scripts/cloudfront_routing.js carries SMOKE_404_MARKER. The
+# scheduled uptime check gets a warning instead and files an incident issue on
+# failure; a routing function awaiting the infra apply is not an outage.
 #
 # Usage: smoke-response-shape.sh <base-url> [--expect-noindex] [--require-branded]
 set -euo pipefail
@@ -191,7 +189,7 @@ else
   done <<< "$policy_headers"
 fi
 
-# --- Advisory: sandbox origins must not be indexable --------------------------
+# --- Advisory: the probed origin must not be indexable, when asked -----------
 
 if [ "$EXPECT_NOINDEX" -eq 1 ]; then
   robots="$(header_value 'x-robots-tag')"
@@ -204,7 +202,7 @@ if [ "$EXPECT_NOINDEX" -eq 1 ]; then
     grep -qx 'noindex'; then
     echo "✓ ${url} carries X-Robots-Tag: ${robots}"
   else
-    echo "::warning::${url} is not noindexed (X-Robots-Tag: ${robots:-<missing>}); a sandbox origin must not be indexable"
+    echo "::warning::${url} is not noindexed (X-Robots-Tag: ${robots:-<missing>}); this origin must not be indexable"
   fi
 fi
 

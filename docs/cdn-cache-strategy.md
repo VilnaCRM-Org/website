@@ -11,7 +11,7 @@ is not yet) proved.
 ## Who sets what
 
 [ADR 0001](adr/0001-static-export-s3-cloudfront.md) ships `out/` to S3 behind CloudFront;
-the deploy job only _triggers_ the pipeline
+the deploy job used to only _trigger_ the pipeline, until it was retired on 2026-12-11
 ([deployment runbook](deployment-runbook.md)). Three places can put a `cache-control`
 header on a response, and only one of them is in this repository:
 
@@ -99,24 +99,15 @@ retry storm, short enough that a route added by the next deploy is reachable
 immediately. This is the one directive the repository owns outright;
 `src/test/edge/cloudfront-routing.test.ts` pins the exact value on every PR.
 
-## Continuous deployment and staging
-
-`lighthouserc.*.js` and `src/test/load/config.json.dist` send an
-`aws-cf-cd-<NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER_NAME>` header. That is CloudFront's
-continuous-deployment mechanism: a request carrying the header is routed to the staging
-distribution, which is how a new build can be measured before it is promoted. The header
-name and value are infrastructure values (`.env` ships placeholders); the cache classes
-above apply to both distributions identically.
-
 ## Where the contract is proved
 
 - _Every exported path is in exactly one class_ — `scripts/ci/verify-edge-allowlist.mjs`
   runs the edge handler over `out/` on every PR.
 - _The synthetic 404 carries `max-age=60`_ — `src/test/edge/cloudfront-routing.test.ts`,
   in the 100 % `edge` layer.
-- _The security headers reach the live edge_ — the `deploy.yml` post-deploy header probe,
-  once `PRODUCTION_SITE_URL` is set.
-- _A deploy becomes visible within the window_ — the homepage and `/swagger` probes in
+- _The security headers reach the live edge_ — `make smoke-prod`'s header probe, run by
+  hand (there is no automated post-deploy trigger for it any more).
+- _The CDN becomes visible within the window_ — the homepage and `/swagger` probes in
   `make smoke-prod` (`scripts/ci/uptime-check.sh` with the deploy-sized 24 x 15s
   budget), which retry until `/` and `/swagger` answer; the other class-2 paths are not
   sampled.
@@ -125,9 +116,9 @@ above apply to both distributions identically.
   that HTML, one live class-1 asset (never hardcoded — the filename is content-hashed
   per build), then grades each response's `cache-control` for the required directives'
   **presence** (S3 and CloudFront do not promise a fixed serialization order). It runs
-  on every invocation of the script — including `make smoke-prod`, called from
-  `deploy.yml`'s post-deploy step once `PRODUCTION_SITE_URL` is set — and reports
-  `::warning::`, never `::error::`, for the same reason as the header check on the 404:
+  on every invocation of the script — including `make smoke-prod`, run by hand — and
+  reports `::warning::`, never `::error::`, for the same reason as the header check on
+  the 404:
   the gap could be the pipeline's S3 upload step or the infrastructure repository's
   cache policy, and production has never been observed on this path. Promotion
   condition: once one green deploy reports no cache-control warnings, promote these to

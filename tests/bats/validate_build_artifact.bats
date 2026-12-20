@@ -335,3 +335,85 @@ setup() {
   [ "$status" -eq 1 ]
   assert_output_contains 'over budget'
 }
+
+@test "fails when the export leaks a removed continuous-deployment header name (issue #571 item 2)" {
+  # scripts/lint-runtime-config.mjs runs over this same out dir; prove the
+  # validator itself fails closed on that gate rather than only the separate
+  # build-artifact.yml step.
+  make_valid_artifact "$ARTIFACT"
+  printf 'var h="aws-cf-cd-staging";' >"$ARTIFACT/_next/static/chunks/leak.js"
+
+  run_validator "$ARTIFACT"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'aws-cf-cd-'
+}
+
+@test "fails when the export leaks a build-time NEXT_PUBLIC_* value still set in the environment (issue #571 item 2)" {
+  make_valid_artifact "$ARTIFACT"
+  printf 'var u="https://leaked.example.com/graphql";' >"$ARTIFACT/_next/static/chunks/leak.js"
+
+  NEXT_PUBLIC_GRAPHQL_API_URL='https://leaked.example.com/graphql' run_validator "$ARTIFACT"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'NEXT_PUBLIC_GRAPHQL_API_URL value leaked into the bundle'
+}
+
+# The real `build-artifact.yml` job never sets a NEXT_PUBLIC_* shell variable at
+# all -- the value Next actually inlines at build time comes from `.env.production`
+# on disk, read from the script's working directory exactly as a real `next build`
+# would. A validator that only looked at `process.env` (the regression this test
+# guards) would report a false-positive clean pass here.
+@test "fails when the export leaks a value declared only in a fixture .env.production (issue #571)" {
+  make_valid_artifact "$ARTIFACT"
+  printf 'var u="https://leaked.example.com/graphql";' >"$ARTIFACT/_next/static/chunks/leak.js"
+  printf 'NEXT_PUBLIC_GRAPHQL_API_URL=https://leaked.example.com/graphql\n' \
+    >"$BATS_TEST_TMPDIR/.env.production"
+
+  run env -u NEXT_PUBLIC_GRAPHQL_API_URL -C "$BATS_TEST_TMPDIR" \
+    bash "$PROJECT_ROOT/$SCRIPT_REL" "$ARTIFACT"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'NEXT_PUBLIC_GRAPHQL_API_URL value leaked into the bundle'
+}
+
+# #571 pass 13: the gate scans each of the four dotenv files independently, with no
+# precedence merge, so a value declared only in .env.local (never process.env, and
+# never .env.production) is still a candidate.
+@test "fails when the export leaks a value declared only in a fixture .env.local (issue #571 pass 13)" {
+  make_valid_artifact "$ARTIFACT"
+  printf 'var u="https://local-leaked.example.com/api";' >"$ARTIFACT/_next/static/chunks/leak.js"
+  printf 'NEXT_PUBLIC_API_URL=https://local-leaked.example.com/api\n' \
+    >"$BATS_TEST_TMPDIR/.env.local"
+
+  run env -u NEXT_PUBLIC_API_URL -C "$BATS_TEST_TMPDIR" \
+    bash "$PROJECT_ROOT/$SCRIPT_REL" "$ARTIFACT"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'NEXT_PUBLIC_API_URL value leaked into the bundle'
+}
+
+# #571 pass 13: the gate no longer emulates dotenv-expand's `${VAR}`/`$VAR`
+# resolution -- any candidate value containing a `$` at all fails the gate closed,
+# naming the variable and the file, instead of being compared to the bundle as if it
+# were already the final, literal value.
+@test "fails closed when a dotenv value contains an unescaped \$ reference (issue #571 pass 13)" {
+  make_valid_artifact "$ARTIFACT"
+  printf 'NEXT_PUBLIC_API_URL=https://${MISSING}/graphql\n' >"$BATS_TEST_TMPDIR/.env.production"
+
+  run env -u NEXT_PUBLIC_API_URL -C "$BATS_TEST_TMPDIR" \
+    bash "$PROJECT_ROOT/$SCRIPT_REL" "$ARTIFACT"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'NEXT_PUBLIC_API_URL'
+  assert_output_contains '.env.production'
+}
+
+# #571 pass 14: a backslash-escaped `\$` is not a safe carve-out -- `@next/env`'s
+# `dotenv-expand` turns it into a literal `$` Next would inline just the same as a bare
+# one, so it must fail closed too.
+@test "fails closed when a dotenv value contains an escaped \\\$ reference (issue #571 pass 14)" {
+  make_valid_artifact "$ARTIFACT"
+  printf 'NEXT_PUBLIC_API_URL=https://example.com/\\$5\n' >"$BATS_TEST_TMPDIR/.env.production"
+
+  run env -u NEXT_PUBLIC_API_URL -C "$BATS_TEST_TMPDIR" \
+    bash "$PROJECT_ROOT/$SCRIPT_REL" "$ARTIFACT"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'NEXT_PUBLIC_API_URL'
+  assert_output_contains '.env.production'
+}

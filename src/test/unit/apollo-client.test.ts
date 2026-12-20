@@ -3,15 +3,33 @@
  *
  * Negative / error path — Not applicable: the ErrorLink report path is owned by
  * the telemetry specs; locale variants are the boundary cases covered here.
+ *
+ * The Apollo client reads its GraphQL endpoint from the S19.1 runtime config
+ * (docs/runtime-config.md, `@/config/runtime/source`) once, at module load, so the
+ * real runtime-config module is mocked here to pin a known endpoint rather than
+ * depending on a DOM that a Node-environment spec does not have. `client` and
+ * `SIGNUP_MUTATION` are loaded with a dynamic import inside `beforeAll`, after the
+ * mock is registered, so `import/first` never has to be suppressed.
  */
 import type { TypedDocumentNode } from '@apollo/client';
 import i18n from 'i18next';
 
 import { env } from '../../config/env';
-import client from '../../features/landing/api/graphql/apollo';
-import SIGNUP_MUTATION from '../../features/landing/api/service/userService';
+import type { SignUpInput } from '../../features/landing/api/service/types';
 
 type FetchMock = jest.Mock<ReturnType<typeof fetch>, Parameters<typeof fetch>>;
+
+const MOCK_GRAPHQL_API_URL = 'https://runtime-config-test.example/graphql';
+
+jest.mock('../../config/runtime/source', () => ({
+  readRuntimeConfig: () => ({
+    graphqlApiUrl: MOCK_GRAPHQL_API_URL,
+    sentryDsn: '',
+    sentryTracesSampleRate: '',
+    analyticsId: '',
+    tracePropagationTargets: [],
+  }),
+}));
 
 const signUpInput = {
   email: 'client.layer@example.com',
@@ -19,11 +37,6 @@ const signUpInput = {
   password: 'Strong-Password-123',
   clientMutationId: 'client-layer-id',
 };
-
-const SIGNUP_OPERATION = SIGNUP_MUTATION as unknown as TypedDocumentNode<
-  unknown,
-  { input: typeof signUpInput }
->;
 
 const createUserPayload = {
   createUser: {
@@ -38,6 +51,27 @@ const createUserPayload = {
     __typename: 'createUserPayload',
   },
 };
+
+type ApolloModule = typeof import('../../features/landing/api/graphql/apollo');
+
+let client: ApolloModule['default'];
+// Both type arguments, not just TData: an explicit TVariables is what makes
+// `client.mutate({ variables: { input: signUpInput } })` below compile-time
+// checked against the real mutation contract, rather than against the
+// permissive default TVariables a one-argument TypedDocumentNode falls back to.
+let SIGNUP_OPERATION: TypedDocumentNode<SignUpInput, { input: typeof signUpInput }>;
+
+beforeAll(async () => {
+  const [apolloModule, userServiceModule] = await Promise.all([
+    import('../../features/landing/api/graphql/apollo'),
+    import('../../features/landing/api/service/userService'),
+  ]);
+  client = apolloModule.default;
+  SIGNUP_OPERATION = userServiceModule.default as unknown as TypedDocumentNode<
+    SignUpInput,
+    { input: typeof signUpInput }
+  >;
+});
 
 const realFetch: typeof fetch = globalThis.fetch;
 let fetchMock: FetchMock;
@@ -91,11 +125,11 @@ afterEach(async () => {
 });
 
 describe('landing Apollo client request', () => {
-  it('posts to the configured GraphQL endpoint, not the HttpLink default', async () => {
+  it('posts to the runtime-configured GraphQL endpoint, not the HttpLink default', async () => {
     await signUp();
 
     const { url } = sentRequest();
-    expect(url).toBe(env.NEXT_PUBLIC_GRAPHQL_API_URL);
+    expect(url).toBe(MOCK_GRAPHQL_API_URL);
     expect(url).not.toBe('/graphql');
   });
 

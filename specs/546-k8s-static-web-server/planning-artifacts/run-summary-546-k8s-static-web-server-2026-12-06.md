@@ -638,3 +638,45 @@ file as written after the final formatting, except this file, which cannot hold 
 | `architecture-546-k8s-static-web-server-2026-12-06.md` | 585   | `9760652ce72c60d55edd51cb37cf2a0507a00e3d99b055353fd04609a25cd181` |
 | `epics-546-k8s-static-web-server-2026-12-06.md`        | 798   | `071a24c10d7307e02a8f2d68083c25a5477d497c64f1ac290e9a6766d9f23ffc` |
 | `readiness-546-k8s-static-web-server-2026-12-06.md`    | 295   | `254665268183134f038c404203393b9f4295af0a405de0df3ca151c149a57a0b` |
+
+## S19.1 final gate log (website PR 571, story issue 550)
+
+Spec bundle used: this directory, because no `specs/550-*` bundle exists. Each iteration ran
+`react-frontend-sdlc:fr-nfr-reviewer` and a high-effort code review on Opus in parallel on the head
+shown. Times are UTC and Asia/Tbilisi (UTC+4) on 2026-12-19 and 2026-12-20.
+
+| Iteration | Head       | FR/NFR | Code review | Findings fixed                                                      |
+| --------- | ---------- | ------ | ----------- | ------------------------------------------------------------------- |
+| 1         | `b009d115` | FAIL   | FAIL        | 10 FR/NFR findings and 5 low code findings, fixed in `d2757269`     |
+| 2         | `d2757269` | FAIL   | FAIL        | 3 docs findings; composite-action bypass, lost dotenv values, `[::]` |
+| 3         | `fbb3acb0` | FAIL   | FAIL        | docs findings; dotenv parser mismatch, Make env precedence          |
+| 4         | `ca41a4f9` | FAIL   | FAIL        | N5, N6 (docs); two fail-open dotenv expansion and host-mode findings |
+| 5         | `63fed6f2` | FAIL   | FAIL        | N7, N8 (stale comment, type shim); escaped `$` fail-open, Make forwarding |
+| Targeted  | `ac36652a` | PASS after the PR body fix | PASS | PR body said "unescaped `$`"; corrected in the PR body            |
+
+Decision: iteration 5 was the last full iteration. Following the coordinator rule used for
+bootstrap-infrastructure #783, every iteration-5 finding was fixed in one pass (`1e39f7a2`,
+`ac36652a`) and one targeted re-check of only those findings ran on `ac36652a` with the same
+reviewers. No sixth full iteration was run.
+
+Choices made without asking: the lint stopped emulating Next's dotenv precedence and expansion. It
+scans every candidate from the process env and the four dotenv files independently and fails
+closed on any `$`. The Make target forwards values through Make, which expands a literal `$`; this
+is a documented limit of the local convenience target, and CI runs the script directly. The
+`qlty fmt` failure was one wrapped line in `CLAUDE.md`, fixed by reflowing it.
+
+### Local gate after the owner decision to stop waiting for CodeRabbit (2026-12-20)
+
+The coordinator replaced CodeRabbit approval with a local gate: the `react-frontend-sdlc`
+FR/NFR reviewer and a high-effort code review on Opus, in parallel, at most 5 iterations. Between
+the targeted re-check and this gate the PR gained the production image render-at-start `CMD`, the
+`RUNTIME_ENVIRONMENT` default, Make precedence and quoting fixes, the host-stack render and the
+recursive AWS guard.
+
+| Iteration | Head       | FR/NFR                         | Code review | Findings fixed                                                            |
+| --------- | ---------- | ------------------------------ | ----------- | ------------------------------------------------------------------------- |
+| 1         | `e0a1c23b` | FAIL (5 stale doc or comment) | PASS        | Dockerfile comment, two runtime-config doc claims, host-stack comments, availability tense; `.dockerignore` gains `.host-stack` |
+| 2         | `efc163a1` | FAIL (4 wording: ADR tense, `.env.production`/dev-path docs, two PR body claims) | PASS | ADR 0017 tense; `.env.production` comment and `docs/runtime-config.md` dev-path note; PR body claims corrected (fixed in `b97c743f`) |
+| 3         | `b97c743f` | FAIL (1: PR body sentence on which `make` targets load `.env.production`) | PASS | PR body corrected; `docs/availability.md` retired-path bullets in past tense |
+| 4         | `5f3766a4` | FAIL (2: `docs/availability.md` tense and a claim about the retired path) | PASS | `docs/availability.md` Deploy path bullet and the placeholder sentence corrected |
+| 5         | `430997d4` | PASS (0 new findings) | PASS | none; both reviewers passed, so the local gate replaces CodeRabbit approval per the owner decision |

@@ -1,0 +1,79 @@
+import { buildRuntimeConfigFromEnv, RUNTIME_ENV_VAR_NAMES } from '@/config/runtime/from-env';
+
+describe('RUNTIME_ENV_VAR_NAMES', () => {
+  it('maps every RuntimeConfigCandidate key to its own RUNTIME_* env var, each named once (positive, #571 item 3)', () => {
+    expect(RUNTIME_ENV_VAR_NAMES).toEqual({
+      graphqlApiUrl: 'RUNTIME_GRAPHQL_API_URL',
+      sentryDsn: 'RUNTIME_SENTRY_DSN',
+      sentryTracesSampleRate: 'RUNTIME_SENTRY_TRACES_SAMPLE_RATE',
+      analyticsId: 'RUNTIME_ANALYTICS_ID',
+      tracePropagationTargets: 'RUNTIME_TRACE_PROPAGATION_TARGETS',
+    });
+    expect(new Set(Object.values(RUNTIME_ENV_VAR_NAMES)).size).toBe(
+      Object.values(RUNTIME_ENV_VAR_NAMES).length
+    );
+  });
+});
+
+describe('buildRuntimeConfigFromEnv', () => {
+  it('reads every RUNTIME_* variable (positive)', () => {
+    expect(
+      buildRuntimeConfigFromEnv({
+        RUNTIME_GRAPHQL_API_URL: 'https://api.example.com/graphql',
+        RUNTIME_SENTRY_DSN: 'https://key@sentry.example.com/1',
+        RUNTIME_SENTRY_TRACES_SAMPLE_RATE: '0.25',
+        RUNTIME_ANALYTICS_ID: 'G-ABC123',
+        RUNTIME_TRACE_PROPAGATION_TARGETS: 'https://a.example.com, https://b.example.com',
+      })
+    ).toEqual({
+      graphqlApiUrl: 'https://api.example.com/graphql',
+      sentryDsn: 'https://key@sentry.example.com/1',
+      sentryTracesSampleRate: 0.25,
+      analyticsId: 'G-ABC123',
+      tracePropagationTargets: ['https://a.example.com', 'https://b.example.com'],
+    });
+  });
+
+  it('defaults every optional field to empty when unset (boundary)', () => {
+    expect(buildRuntimeConfigFromEnv({})).toEqual({
+      graphqlApiUrl: '',
+      sentryDsn: '',
+      sentryTracesSampleRate: '',
+      analyticsId: '',
+      tracePropagationTargets: [],
+    });
+  });
+
+  it('treats an explicit empty RUNTIME_SENTRY_TRACES_SAMPLE_RATE the same as unset (boundary)', () => {
+    expect(
+      buildRuntimeConfigFromEnv({
+        RUNTIME_GRAPHQL_API_URL: 'https://api.example.com/graphql',
+        RUNTIME_SENTRY_TRACES_SAMPLE_RATE: '',
+      }).sentryTracesSampleRate
+    ).toBe('');
+  });
+
+  it('trims surrounding whitespace from sentryDsn and analyticsId (boundary, #550 pass 4 item H)', () => {
+    expect(
+      buildRuntimeConfigFromEnv({
+        RUNTIME_GRAPHQL_API_URL: 'https://api.example.com/graphql',
+        RUNTIME_SENTRY_DSN: '  https://key@sentry.example.com/1  ',
+        RUNTIME_ANALYTICS_ID: '  G-ABC123  ',
+      })
+    ).toEqual(
+      expect.objectContaining({
+        sentryDsn: 'https://key@sentry.example.com/1',
+        analyticsId: 'G-ABC123',
+      })
+    );
+  });
+
+  it('passes through a non-numeric sample rate unparsed, for the schema to reject (negative)', () => {
+    expect(
+      buildRuntimeConfigFromEnv({
+        RUNTIME_GRAPHQL_API_URL: 'https://api.example.com/graphql',
+        RUNTIME_SENTRY_TRACES_SAMPLE_RATE: 'not-a-number',
+      }).sentryTracesSampleRate
+    ).toBe('not-a-number');
+  });
+});

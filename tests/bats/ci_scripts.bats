@@ -175,6 +175,7 @@ run_host_stack() {
     PORT=3001 \
     WEBSITE_DOMAIN=localhost \
     SWAGGER_SERVER_URL=http://mockoon:8080 \
+    RUNTIME_GRAPHQL_API_URL=http://localhost:4000/graphql \
     "$PROJECT_ROOT/scripts/ci/host-stack.sh" "$@"
 }
 
@@ -223,18 +224,130 @@ STUB
   assert_success
 
   assert_log_contains 'scripts/generateLocalization.mjs'
-  # `make` exports .env.production, so the ambient NEXT_PUBLIC_API_BASE_URL here is
-  # the real production API — exactly the value that must not reach servers[0].url.
+  # `.env.production` no longer carries NEXT_PUBLIC_API_BASE_URL at all (S19.1); the
+  # ambient value here comes from `.env`, which already points at mockoon -- this
+  # pin exists defensively, to keep the host build from drifting off the exact
+  # literal the container build bakes into servers[0].url, not to override a "real
+  # production API" value, since there is none left to override (#571 item 11).
   assert_log_contains 'node NEXT_PUBLIC_API_BASE_URL=http://mockoon:8080 scripts/patchSwaggerServer.mjs'
   assert_log_contains 'next build --webpack'
   assert_log_contains 'next-export-optimize-images'
-  assert_log_contains_eventually 'serve -l 3001 out'
+  # The container-start init step, run on the host build instead (issue #571 pass 19
+  # item 3): rendered into a SEPARATE directory, never `out` itself, and THAT directory
+  # -- not `out` -- is what gets served.
+  assert_log_contains_eventually 'scripts/render-runtime-config.mjs out .host-stack/out-rendered'
+  assert_log_contains_eventually 'serve -l 3001 .host-stack/out-rendered'
 
   # Same static site the prod container serves — and nothing else.
   run grep -F 'docker' "$COMMAND_LOG"
   [ "$status" -ne 0 ]
 
   run_host_stack stop
+}
+
+@test "host-stack.sh start renders runtime config from the environment into a separate directory and leaves out/ untouched" {
+  create_curl_stub
+  create_generic_stub next
+  create_generic_stub next-export-optimize-images
+  create_generic_stub node
+  create_long_running_serve_stub
+
+  # `out/` stands in for a real build's export. host-stack.sh itself must never read,
+  # write or delete anything under it directly -- only the (here stubbed) real
+  # render-runtime-config.mjs copies out of it, into RENDERED_OUTPUT_DIR.
+  mkdir -p "$SCRIPT_SANDBOX/out"
+  printf 'sentinel\n' > "$SCRIPT_SANDBOX/out/sentinel.html"
+
+  run_host_stack start
+  assert_success
+
+  assert_log_contains_eventually 'scripts/render-runtime-config.mjs out .host-stack/out-rendered'
+  assert_log_contains_eventually 'serve -l 3001 .host-stack/out-rendered'
+
+  # Never `serve -l 3001 out`: a host build that skips the render step must not be
+  # servable at all, let alone silently serve the unrendered placeholder
+  # (http://runtime-config-not-rendered.invalid/graphql).
+  run grep -F 'serve -l 3001 out' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+
+  [ "$(cat "$SCRIPT_SANDBOX/out/sentinel.html")" = 'sentinel' ]
+
+  run_host_stack stop
+}
+
+# Issue #571 pass 20 item 1: RUNTIME_GRAPHQL_API_URL's fallback used to be a plain
+# shell assignment, never `export`ed, so it never reached `node
+# scripts/render-runtime-config.mjs` below unless the CALLER happened to have already
+# exported the name itself -- which `run_host_stack` above always does, hiding the bug.
+# This case runs host-stack.sh with the variable entirely unset and lets the REAL
+# render-runtime-config.mjs read the REAL process environment, so a regression back to
+# a bare assignment fails this case with the renderer's own "must use https://" schema
+# error instead of a stubbed, string-matched log line.
+@test "host-stack.sh start exports the RUNTIME_GRAPHQL_API_URL fallback so the renderer child inherits it" {
+  local real_node
+  real_node="$(command -v node)"
+
+  create_curl_stub
+  create_generic_stub next
+  create_generic_stub next-export-optimize-images
+  create_long_running_serve_stub
+
+  # Only the render step needs the real interpreter; generateLocalization.mjs and
+  # patchSwaggerServer.mjs are no-ops here, same as every other case in this file. The
+  # real script keeps its OWN repository path (its `../src/config/runtime/*` imports are
+  # resolved relative to that file, where the real `node_modules/zod` is reachable, never
+  # relative to the script-sandbox cwd the stub itself runs in) -- only the sourceDir and
+  # targetDir arguments stay relative to the sandbox, exactly as host-stack.sh passed them.
+  cat > "$STUB_BIN_DIR/node" <<STUB
+#!/usr/bin/env bash
+printf 'node %s\n' "\$*" >> "\${COMMAND_LOG:?}"
+case "\$*" in
+  *render-runtime-config.mjs*)
+    shift
+    exec '$real_node' '$PROJECT_ROOT/scripts/render-runtime-config.mjs' "\$@"
+    ;;
+  *) exit 0 ;;
+esac
+STUB
+  chmod +x "$STUB_BIN_DIR/node"
+
+  mkdir -p "$SCRIPT_SANDBOX/out"
+  cat > "$SCRIPT_SANDBOX/out/index.html" <<'HTML'
+<!doctype html><html><body><script type="application/json" id="runtime-config">{"graphqlApiUrl":"http://runtime-config-not-rendered.invalid/graphql","sentryDsn":"","sentryTracesSampleRate":"","analyticsId":"","tracePropagationTargets":[]}</script></body></html>
+HTML
+
+  # Deliberately NOT set: this is the direct-invocation path (outside `make`) the
+  # fallback exists for, and the ambient shell running bats must not supply it either.
+  # RUNTIME_ENVIRONMENT is pinned to a non-production value (never left to whatever the
+  # ambient shell happens to export) because the fallback renders a loopback
+  # (http://localhost:4000/graphql): an ambient RUNTIME_ENVIRONMENT=production would make
+  # the real renderer's `assertNoProductionLoopback` reject it, failing this case for a
+  # reason that has nothing to do with the fallback it exists to prove. The other four
+  # RUNTIME_* fields are unset explicitly for the same reason: an ambient value for any of
+  # them could fail -- or silently change -- the real schema validation this case also
+  # exercises for real.
+  run env \
+    -C "$SCRIPT_SANDBOX" \
+    -u RUNTIME_GRAPHQL_API_URL \
+    -u RUNTIME_SENTRY_DSN \
+    -u RUNTIME_SENTRY_TRACES_SAMPLE_RATE \
+    -u RUNTIME_ANALYTICS_ID \
+    -u RUNTIME_TRACE_PROPAGATION_TARGETS \
+    RUNTIME_ENVIRONMENT=test \
+    PATH="$STUB_BIN_DIR:$PATH" \
+    COMMAND_LOG="$COMMAND_LOG" \
+    BIN_DIR="$STUB_BIN_DIR" \
+    PORT=3001 \
+    WEBSITE_DOMAIN=localhost \
+    SWAGGER_SERVER_URL=http://mockoon:8080 \
+    "$PROJECT_ROOT/scripts/ci/host-stack.sh" start
+  assert_success
+
+  run cat "$SCRIPT_SANDBOX/.host-stack/out-rendered/index.html"
+  assert_output_contains '"graphqlApiUrl":"http://localhost:4000/graphql"'
+
+  run env -C "$SCRIPT_SANDBOX" PATH="$STUB_BIN_DIR:$PATH" COMMAND_LOG="$COMMAND_LOG" \
+    BIN_DIR="$STUB_BIN_DIR" "$PROJECT_ROOT/scripts/ci/host-stack.sh" stop
 }
 
 # A curl stub that refuses the first probe and answers every one after it. The

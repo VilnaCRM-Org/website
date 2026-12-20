@@ -99,10 +99,13 @@ from this repository's `main` branch and publishes it with `publish = true`. A c
 it reaches the CDN only when that stack is planned and applied against the production
 account — a website deploy alone does not update it. As of September 2026 that module
 declares no resource for the viewer-response function, so its association is the target
-state this table describes, not one the repository has observed; the post-deploy header
-probe is what confirms it. Both files are held under CloudFront's non-adjustable 10 KB
-function quota by `make lint-prod-guardrails`; see [`edge-routing.md`](edge-routing.md)
-for the incident behind that gate and the full deployment path.
+state this table describes, not one the repository has observed; only the manual `HEAD`
+check in ["Verifying by hand"](#verifying-by-hand) below confirms it — there is no
+automated post-deploy header probe any more, and `make smoke-prod`'s own header read never
+reaches a page or asset response (see below). Both files are held under CloudFront's
+non-adjustable 10 KB function quota by `make lint-prod-guardrails`; see
+[`edge-routing.md`](edge-routing.md) for the incident behind that gate and the full
+deployment path.
 
 A CloudFront **response headers policy** carrying the same values is the stronger
 enforcement point, because CloudFront also applies it to the 400-and-above origin
@@ -137,26 +140,92 @@ It checks three things:
 3. The synthetic 404 from the routing function carries the same headers.
 
 The gate reasons about the checked-in handlers, not about production: it cannot see
-whether the functions are associated with the distribution. That is the post-deploy
-smoke test's job (below).
+whether the functions are associated with the distribution. That is the smoke test's
+job (below).
 
 Behaviour is additionally pinned by the edge unit layer
 (`make test-unit-edge`, 100% coverage) in `src/test/edge/`.
 
-After a deploy, the `post-deploy smoke test` job in
-[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) probes the live site
-with `curl -I` on `/` and on `/favicon.svg` and fails if the deployed distribution does
-not return the policy — that is what catches a missing function association, which no
-in-repo check can see.
+`make smoke-prod` (`scripts/ci/smoke-response-shape.sh` plus `scripts/ci/uptime-check.sh`)
+probes the live site: a path that does not exist, to grade the synthetic 404's response
+shape and branding, and `/` and `/swagger`, to grade their status, content type and
+expected content. Only the negative-path leg (`smoke-response-shape.sh`) reads back
+security headers, and only on that synthetic 404. That one response can carry headers
+from two layers at once — the inline `SECURITY_HEADERS` table in
+`scripts/cloudfront_routing.js` (see "The synthetic 404" in
+[`edge-routing.md`](edge-routing.md)) and, if one is attached to the distribution, a
+CloudFront response-headers policy — and the check has no way to tell which layer
+supplied a given header. It only asserts that each policy header's NAME is present
+somewhere in the response, as an **advisory** `::warning::`, never its value, so a
+presence-only read across two possible sources proves coverage of neither layer on its
+own; it is a smoke signal, not proof. It stays advisory because the response-headers
+policy lives in the infra repository and a first landing that blocked risked reddening a
+deploy for a cause this repository may not own; it is promoted to blocking once a green
+deploy shows no warnings. `uptime-check.sh` (the `/` and `/swagger` leg) reads response
+headers only for its `content-type` assertion, never for any security-policy header. What
+catches a missing _routing_ function association is therefore the shape/content
+assertions, not the header check.
+
+The ["Verifying by hand"](#verifying-by-hand) section below, which checks every header's
+NAME **and** value on a real page and a real asset response, is what actually proves
+policy coverage — nothing in `make smoke-prod` does. Run it by hand after every
+deployment and whenever the policy changes: passing `make smoke-prod`, or reading its
+warnings, is not a substitute. It used to run automatically as the `post-deploy smoke
+test` job in `deploy.yml`, retired on 2026-12-11 along with the AWS accounts it deployed
+through, and there is no automated post-deploy trigger for it any more.
 
 ## Verifying by hand
 
-```bash
-policy='content-security-policy|x-frame-options|x-content-type-options'
-policy="$policy|referrer-policy|strict-transport-security|permissions-policy"
+The only check of the full policy, by name AND value, on a real page and asset response —
+`make smoke-prod`'s negative-path leg only checks header names, advisory, on the synthetic
+404 (see above), and the scheduled uptime check reads no security-policy headers at all:
 
-curl -fsSI https://vilnacrm.com/ | grep -Ei "$policy"
-curl -fsSI https://vilnacrm.com/favicon.svg | grep -Ei "$policy"
+```bash
+verify_security_headers() {
+  # Read and validate the policy BEFORE the loop below. A process-substitution
+  # `< <(jq ...)` here would hide a `jq` failure or an empty result from the loop itself --
+  # the `while read` simply never iterates, `status` stays 0, and the script prints "All
+  # security headers match" having checked nothing at all.
+  local policy_entries
+  policy_entries="$(jq -r '.headers | to_entries[] | "\(.key)\t\(.value)"' \
+    config/security-headers.json)" || {
+    echo 'Could not read config/security-headers.json with jq.' >&2
+    return 1 2>/dev/null || exit 1
+  }
+  if [ -z "$policy_entries" ]; then
+    echo 'config/security-headers.json yielded no headers to check.' >&2
+    return 1 2>/dev/null || exit 1
+  fi
+
+  check_headers() {
+    local url="$1"
+    while IFS=$'\t' read -r name value; do
+      actual="$(curl -fsSI "$url" | grep -i "^${name}:" \
+        | sed -E 's/^[^:]+:[[:space:]]*//' | tr -d '\r')"
+      if [ "$actual" = "$value" ]; then
+        printf 'OK   %-28s %s\n' "$name" "$url"
+      else
+        printf 'FAIL %-28s %s (want %s, got %s)\n' \
+          "$name" "$url" "$value" "${actual:-<missing>}"
+        status=1
+      fi
+    done <<< "$policy_entries"
+  }
+
+  status=0
+  check_headers https://vilnacrm.com/
+  check_headers https://vilnacrm.com/favicon.svg
+  if [ "$status" -eq 0 ]; then
+    echo 'All security headers match the policy.'
+  else
+    echo 'One or more security headers are missing or mismatched.'
+    # `return` inside a function or a sourced script, `exit` otherwise (e.g. pasted
+    # directly into an interactive shell) -- so a caller can never read this as success.
+    return "$status" 2>/dev/null || exit "$status"
+  fi
+}
+
+verify_security_headers
 ```
 
 ## Changing the policy
@@ -165,6 +234,14 @@ curl -fsSI https://vilnacrm.com/favicon.svg | grep -Ei "$policy"
 2. Mirror the value in `scripts/cloudfront_security_headers.js` and in the
    `SECURITY_HEADERS` table of `scripts/cloudfront_routing.js`.
 3. Run `make lint-headers` and `make test-unit-edge`.
-4. Re-deploy; the post-deploy smoke test verifies the live responses.
+4. Re-deploy, then run the ["Verifying by hand"](#verifying-by-hand) commands against the
+   deployed site to confirm a real page response AND a real asset response both carry the
+   new value — there is no automated post-deploy check. Do **not** rely on
+   `make smoke-prod` for this: its header read checks header NAMES only, is advisory, and
+   only ever looks at the synthetic 404 — it never reads a page or asset response and never
+   compares a value, so it can pass (or stay silent) even when a real response is missing
+   the header entirely or still carries a stale value. Keep `make smoke-prod` for what it
+   actually verifies — content, branding and cache-control checks, plus its narrower,
+   advisory synthetic-404 header-name check — not as a stand-in for this step.
 
 Never relax a header to make a gate pass — fix the cause instead.

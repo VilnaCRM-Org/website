@@ -12,7 +12,8 @@ justified a decision still holds.
 ## Index
 
 - [ADR 0001](0001-static-export-s3-cloudfront.md) — ship a static export to S3 +
-  CloudFront, deployed by CodePipeline. _Accepted._
+  CloudFront, deployed by CodePipeline. _Deprecated; the deploy workflow was retired
+  2026-12-11._
 - [ADR 0002](0002-container-always-execution.md) — run every gate in the dev container,
   with `EXEC_MODE=host` as the escape hatch. _Accepted._
 - [ADR 0003](0003-parallel-per-check-pipeline.md) — one workflow per PR check, running in
@@ -33,7 +34,8 @@ justified a decision still holds.
   tags, replacing three competing proposals. _Accepted._
 - [ADR 0010](0010-build-and-release-provenance.md) — `out/version.json` ties a deployed
   bundle to its commit, and a same-commit GitHub Actions attestation records what was
-  built; CodePipeline execution polling stays open. _Accepted._
+  built; CodePipeline execution polling stays open permanently now that the deploy
+  workflow is retired. _Accepted._
 - [ADR 0011](0011-atomic-release-push.md) — the release lane pushes its commit and tag in
   one atomic push, after checking the release commit changes only the version files.
   _Accepted; remedy order amended by ADR 0013._
@@ -52,6 +54,15 @@ justified a decision still holds.
 - [ADR 0016](0016-drop-text-html-contract-samples.md) — `normalizeSpec` drops the
   `example`/`examples` of a `text/html` media type before the contract markup scan,
   which keeps no exemptions. _Accepted._
+- [ADR 0017](0017-runtime-config-seam.md) — the GraphQL endpoint, Sentry and analytics
+  config move from a build-time `NEXT_PUBLIC_*` bake to a runtime seam rewritten when the
+  container starts, so one built image serves every environment; an unset
+  `RUNTIME_GRAPHQL_API_URL` defaults to the real production endpoint rather than a
+  neutral placeholder (issue #571 pass 17), closing the gap left by the retired
+  CodePipeline that used to guarantee one by baking it into the export at build time.
+  _Accepted (operational for the `production` Dockerfile image's own `CMD` since issue
+  #571 item 1; the Kubernetes init-container + `emptyDir` wiring, S19.3/S7.8, remains
+  deferred)._
 
 The template for a new record is [`0000-template.md`](0000-template.md).
 

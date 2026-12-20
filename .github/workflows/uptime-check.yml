@@ -3,13 +3,11 @@ name: uptime check
 # Scheduled synthetic check of the production site (issue #336).
 #
 # Before this workflow the only failure detector the site had was a human
-# visiting the page. The post-deploy smoke in deploy.yml runs only after a push
-# to main, and it has skipped on every deploy so far because it reads its origin
-# from the PRODUCTION_SITE_URL repository variable, which has never been set. So
-# this check defaults to the committed canonical origin — the one
-# public/.well-known/security.txt publishes as `Canonical` and
-# scripts/ci/check-security-txt.sh pins — and treats the variable as an
-# override, so it is live from the first scheduled run.
+# visiting the page. This check defaults to the committed canonical origin —
+# the one public/.well-known/security.txt publishes as `Canonical` and
+# scripts/ci/check-security-txt.sh pins — and treats the PRODUCTION_SITE_URL
+# repository variable as an override, so it is live from the first scheduled
+# run regardless of whether that variable is ever set.
 #
 # A failed probe files (or refreshes) ONE issue on the `uptime-alert` label and
 # closes it on the next green run. The issue, not the red run, is the alert

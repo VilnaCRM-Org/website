@@ -19,6 +19,10 @@ stryker.log
 
 storybook-static
 
+# Generated host-stack state and rendered export (scripts/ci/host-stack.sh) must not
+# bloat the build context.
+.host-stack
+
 # The dockerfile-performance CI job checks out the base branch into ./base to
 # compare image size/build time. Keep it out of the build context so the head
 # image isn't polluted with the base branch's sources (which would otherwise be

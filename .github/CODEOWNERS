@@ -38,9 +38,10 @@
 /src/test/visual/*-snapshots/ @Kravalg
 /src/test/visual/**/*-snapshots/ @Kravalg
 
-# Workflows. autorelease.yml, deploy.yml and the sandbox pair carry
-# `contents: write`-class privileges and assume AWS roles, and every `uses:` here
-# is a supply-chain edge.
+# Workflows. autorelease.yml carries `contents: write`-class privileges, and
+# every `uses:` here is a supply-chain edge. No workflow assumes an AWS role any
+# more: `deploy.yml` and the sandbox-creation/sandbox-deletion pair were retired
+# on 2026-12-11 when the AWS accounts they deployed through were emptied.
 /.github/workflows/ @Kravalg
 
 # The CloudFront edge. scripts/cloudfront_routing.js is the most-fixed file in the

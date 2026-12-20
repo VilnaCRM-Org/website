@@ -168,16 +168,16 @@ EOF
   # A caller narrowing the audit to two files must see exactly those two files
   # reach zizmor, each as its own argument, with neither default appended.
   export GH_TOKEN='token-from-env'
-  export ZIZMOR_TARGETS='.github/workflows/deploy.yml .github/actions/dev-container/action.yml'
+  export ZIZMOR_TARGETS='.github/workflows/uptime-check.yml .github/actions/dev-container/action.yml'
   create_argv_recording_docker_stub
 
   run_lint_workflows
   [ "$status" -eq 0 ]
-  [ "$(grep -cx '.github/workflows/deploy.yml' "$ARGV_SEEN")" -eq 1 ]
+  [ "$(grep -cx '.github/workflows/uptime-check.yml' "$ARGV_SEEN")" -eq 1 ]
   [ "$(grep -cx '.github/actions/dev-container/action.yml' "$ARGV_SEEN")" -eq 1 ]
   ! grep -qx '.github/workflows/' "$ARGV_SEEN"
   ! grep -qx '.github/actions/' "$ARGV_SEEN"
-  ! grep -qx '.github/workflows/deploy.yml .github/actions/dev-container/action.yml' "$ARGV_SEEN"
+  ! grep -qx '.github/workflows/uptime-check.yml .github/actions/dev-container/action.yml' "$ARGV_SEEN"
 }
 
 @test "mounts the workspace read-only" {

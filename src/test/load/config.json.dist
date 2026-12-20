@@ -2,11 +2,7 @@
   "protocol": "http",
   "host": "prod",
   "port": "3001",
-  "params": {
-    "headers": {
-      "Continuous-Deployment-Header-Name": "continuous-deployment-header-value"
-    }
-  },
+  "params": {},
   "delayBetweenScenarios": 30,
   "endpoints": {
     "homepage": {

@@ -6,6 +6,34 @@ setup() {
   setup_makefile_test_env
 }
 
+# A docker stub that records every argv entry on its own line, so a test can tell two
+# words from one argument that happens to contain a space: `assert_log_contains`/the
+# command log join argv with spaces and cannot make that distinction (same recording
+# trick as tests/bats/lint_workflows.bats's `create_argv_recording_docker_stub`, #550
+# pass 7 item 7, but not a mirror of it: that stub replaces `docker` outright because
+# lint_workflows's targets only ever run a bare `docker run`. The targets exercised
+# here first bring up a simulated compose stack through `create_docker_stub`'s `info` /
+# `network ls` / `create` / `inspect` / `compose ps` / `compose config` handling, so this
+# version saves that stub as `docker.stock`, intercepts only `docker compose exec`, and
+# `exec`s everything else straight through to it — recording the exec argv without
+# breaking the compose-up simulation the rest of the run depends on.
+create_argv_recording_docker_stub() {
+  export ARGV_SEEN="$BATS_TEST_TMPDIR/argv-seen"
+  : >"$ARGV_SEEN"
+
+  mv "$STUB_BIN_DIR/docker" "$STUB_BIN_DIR/docker.stock"
+  cat >"$STUB_BIN_DIR/docker" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = compose ] && [ "${2:-}" = exec ]; then
+  printf 'docker %s\n' "$*" >> "${COMMAND_LOG:?}"
+  printf '%s\n' "$@" > "${ARGV_SEEN:?}"
+  exit 0
+fi
+exec "$(dirname "$0")/docker.stock" "$@"
+EOF
+  chmod +x "$STUB_BIN_DIR/docker"
+}
+
 @test "help lists the Bats entry point" {
   run_make_target help
   [ "$status" -eq 0 ]
@@ -1179,6 +1207,242 @@ STUB
   [ "$status" -ne 0 ]
 }
 
+@test "lint-runtime-config scans OUT_DIR for leaked build-time runtime-config values" {
+  reset_command_log
+
+  run_make_target lint-runtime-config EXEC_MODE=host
+  [ "$status" -eq 0 ]
+  assert_log_contains 'node scripts/lint-runtime-config.mjs out'
+}
+
+@test "lint-runtime-config honors a custom OUT_DIR" {
+  reset_command_log
+
+  run_make_target lint-runtime-config EXEC_MODE=host OUT_DIR=dist
+  [ "$status" -eq 0 ]
+  assert_log_contains 'node scripts/lint-runtime-config.mjs dist'
+}
+
+# `docker compose exec` does not inherit the host's environment (#550 pass 6 item 9), so
+# in the default container executor the six leak-check vars must be forwarded through
+# `env` INSIDE the exec, exactly like MUTATION_SHARD_INDEX already is for test-mutation-shard.
+#
+# Each of the six is set to its own sentinel value (#550 pass 7 item 3) rather than relying
+# on them being unset in the ambient environment: a bats run on a machine/CI step that
+# happens to export one of these six names (e.g. a stray NEXT_PUBLIC_SENTRY_DSN left over
+# from another job) would otherwise forward a non-empty value while this test still asserted
+# an empty one, passing or failing for a reason unrelated to the Makefile's own forwarding.
+# Make command-line variable assignments (passed through run_make_target) take precedence
+# over any inherited environment variable, so these sentinels are deterministic regardless
+# of what the caller's shell exports.
+@test "lint-runtime-config forwards the six leak-check vars through env in the default container executor" {
+  reset_command_log
+
+  run_make_target lint-runtime-config \
+    NEXT_PUBLIC_GRAPHQL_API_URL='sentinel-graphql-api-url' \
+    NEXT_PUBLIC_API_URL='sentinel-api-url' \
+    NEXT_PUBLIC_DEVELOPMENT_API_URL='sentinel-development-api-url' \
+    NEXT_PUBLIC_SENTRY_DSN='sentinel-sentry-dsn' \
+    NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE='sentinel-sample-rate' \
+    NEXT_PUBLIC_GA_MEASUREMENT_ID='sentinel-ga-measurement-id'
+  [ "$status" -eq 0 ]
+  assert_log_contains 'compose exec -T dev env NEXT_PUBLIC_GRAPHQL_API_URL=sentinel-graphql-api-url NEXT_PUBLIC_API_URL=sentinel-api-url NEXT_PUBLIC_DEVELOPMENT_API_URL=sentinel-development-api-url NEXT_PUBLIC_SENTRY_DSN=sentinel-sentry-dsn NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=sentinel-sample-rate NEXT_PUBLIC_GA_MEASUREMENT_ID=sentinel-ga-measurement-id node scripts/lint-runtime-config.mjs out'
+}
+
+# #571 item 2: a var the caller's own shell exported (never passed on the `make` command
+# line) has GNU Make origin `environment`, not `command line` -- the forwarding condition
+# must accept both, or this would wrongly stop forwarding a value set the ordinary way
+# (`export NEXT_PUBLIC_API_URL=... && make lint-runtime-config`) rather than through
+# `make lint-runtime-config NEXT_PUBLIC_API_URL=...`.
+@test "lint-runtime-config forwards a leak-check var the caller exported via the shell environment" {
+  reset_command_log
+  export NEXT_PUBLIC_API_URL='sentinel-env-origin-value'
+
+  run_make_target lint-runtime-config
+  [ "$status" -eq 0 ]
+  assert_log_contains 'compose exec -T dev env NEXT_PUBLIC_API_URL=sentinel-env-origin-value node scripts/lint-runtime-config.mjs out'
+}
+
+# #571 item 2 / pass 13: `include .env` / `-include .env.production` etc. at the top of
+# the Makefile give a key declared in one of those files GNU Make origin `file` -- never
+# `environment` or `command line`. `scripts/lint-runtime-config.mjs` already scans those
+# same four dotenv files itself, independently, with no precedence merge (CLAUDE.md,
+# "Makefile lint-runtime-config"), so forwarding a `file`-origin value would only hand the
+# script a redundant second copy of a candidate it already reads on its own -- it must NOT
+# appear in the forwarded `env` invocation at all.
+@test "lint-runtime-config does not forward a leak-check var whose only source is Make's own dotenv include chain" {
+  reset_command_log
+  printf '\nNEXT_PUBLIC_API_URL=file-origin-value\n' >>"$MAKEFILE_SANDBOX/.env"
+
+  run_make_target lint-runtime-config
+  [ "$status" -eq 0 ]
+  assert_log_contains 'compose exec -T dev env node scripts/lint-runtime-config.mjs out'
+
+  run grep -F 'NEXT_PUBLIC_API_URL' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
+# S19.1 (docs/runtime-config.md): deliberately not yet in `lint`/CI_LINT_TARGETS --
+# see the Makefile comment above the target and docs/runtime-config.md's T19.1.6.
+@test "the lint aggregate does not yet run lint-runtime-config" {
+  run grep -E '^lint: .*lint-runtime-config' "$PROJECT_ROOT/Makefile"
+  [ "$status" -ne 0 ]
+
+  run grep -E '^CI_LINT_TARGETS .*lint-runtime-config' "$PROJECT_ROOT/Makefile"
+  [ "$status" -ne 0 ]
+}
+
+@test "render-runtime-config renders RUNTIME_* into RUNTIME_CONFIG_TARGET_DIR from OUT_DIR" {
+  reset_command_log
+
+  run_make_target render-runtime-config EXEC_MODE=host RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
+  [ "$status" -eq 0 ]
+  assert_log_contains 'node scripts/render-runtime-config.mjs out /srv/rendered'
+}
+
+# Same reasoning as lint-runtime-config above: without forwarding through env INSIDE the
+# exec, the container never sees the resolved RUNTIME_GRAPHQL_API_URL (#550 pass 6 item 9).
+#
+# The expected value is the PRODUCTION default, not .env's local Apollo-mock loopback
+# (http://localhost:4000/graphql): the sandbox Makefile include chain is `include .env`
+# then an unconditional `-include .env.production`, and .env.production now declares
+# RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql as the checked-in production
+# default (issue #571 pass 17, docs/runtime-config.md) — a later `-include` always wins
+# over an earlier one for the same Make variable name, so .env.production's value
+# overrides .env's whenever nothing else (a shell export or a `make
+# RUNTIME_GRAPHQL_API_URL=...` override) wins instead. This is the real behavior of
+# `make render-runtime-config` with no override today, confirmed against a real `make -n`
+# run of this exact target; docker-compose.test.yml's "prod" service deliberately does
+# NOT rely on this Make-resolved value for exactly this reason (see that file's comment).
+@test "render-runtime-config forwards the six RUNTIME_* vars through env in the default container executor" {
+  reset_command_log
+
+  run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
+  [ "$status" -eq 0 ]
+  assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
+}
+
+# Issue #571 pass 19 item 1: before the fix above, a shell `export RUNTIME_*=...` had no
+# effect on `make render-runtime-config` at all -- `.env.production`'s own plain `=`
+# assignment (origin `file`) silently won over the shell's `environment`-origin value, the
+# opposite of what the CLAUDE.md-documented workaround promised. These four cases cover
+# the fixed precedence end to end, each one against the real Makefile in MAKEFILE_SANDBOX
+# (which carries a real, unmodified copy of `.env.production`).
+@test "a shell-exported RUNTIME_GRAPHQL_API_URL beats the .env.production default" {
+  reset_command_log
+  export RUNTIME_GRAPHQL_API_URL='https://staging.example/graphql'
+
+  run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
+  [ "$status" -eq 0 ]
+  assert_log_contains 'RUNTIME_GRAPHQL_API_URL=https://staging.example/graphql'
+  run grep -F 'RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "make RUNTIME_GRAPHQL_API_URL=... on the command line beats a shell export" {
+  reset_command_log
+  export RUNTIME_GRAPHQL_API_URL='https://staging.example/graphql'
+
+  run_make_target render-runtime-config \
+    RUNTIME_CONFIG_TARGET_DIR=/srv/rendered \
+    RUNTIME_GRAPHQL_API_URL=https://cli.example/graphql
+  [ "$status" -eq 0 ]
+  assert_log_contains 'RUNTIME_GRAPHQL_API_URL=https://cli.example/graphql'
+  run grep -F 'RUNTIME_GRAPHQL_API_URL=https://staging.example/graphql' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "an explicitly empty exported RUNTIME_GRAPHQL_API_URL is preserved, not re-defaulted" {
+  reset_command_log
+  export RUNTIME_GRAPHQL_API_URL=''
+
+  run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
+  [ "$status" -eq 0 ]
+  assert_log_contains 'RUNTIME_GRAPHQL_API_URL= '
+  run grep -F 'RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
+# #550 pass 7 item 7: every forwarded env assignment in lint-runtime-config and
+# render-runtime-config is quoted in the Makefile so a value containing shell-meaningful
+# characters (a comma-separated list with spaces, a URL with query characters) reaches
+# `env` as exactly one argument. Without the quoting, Make's textual substitution of
+# $(RUNTIME_TRACE_PROPAGATION_TARGETS) would leave the unquoted value's internal space
+# exposed to the shell's own word-splitting when the recipe line runs, splitting one
+# `RUNTIME_TRACE_PROPAGATION_TARGETS=https://a.example.com,` assignment and a stray bare
+# `https://b.example.com` word apart -- a defect `assert_log_contains` cannot see on its
+# own, because joining argv back with spaces for the command log makes that broken,
+# two-word form byte-identical to the correct, single-argument form. Only inspecting argv
+# boundaries directly (`create_argv_recording_docker_stub`) tells them apart.
+@test "render-runtime-config forwards a comma-and-space-separated RUNTIME_TRACE_PROPAGATION_TARGETS as a single env argument" {
+  reset_command_log
+  create_argv_recording_docker_stub
+
+  run_make_target render-runtime-config \
+    RUNTIME_CONFIG_TARGET_DIR=/srv/rendered \
+    RUNTIME_TRACE_PROPAGATION_TARGETS='https://a.example.com, https://b.example.com'
+  [ "$status" -eq 0 ]
+  [ "$(grep -cx 'RUNTIME_TRACE_PROPAGATION_TARGETS=https://a.example.com, https://b.example.com' "$ARGV_SEEN")" -eq 1 ]
+  [ "$(grep -cx 'https://b.example.com' "$ARGV_SEEN")" -eq 0 ]
+  [ "$(grep -cx 'node' "$ARGV_SEEN")" -eq 1 ]
+}
+
+# Issue #571 pass 19 item 2: forwarding used to be `NAME="$(RUNTIME_SENTRY_DSN)"`, which
+# has MAKE substitute the value into the recipe's command line textually, so the
+# recipe's own shell then re-parses whatever that value contains -- a DSN carrying a
+# literal `"` loses it there (the shell reads the embedded quote as closing the
+# assignment's own quoting, not as a character inside the value). The fix forwards as
+# `NAME="$$NAME"` instead: Make writes a literal `$NAME` into the recipe text, and the
+# shell's own parameter expansion of that (over a value the blanket `export` already
+# placed in its environment, untouched by anyone's parsing) never reinterprets the
+# characters it substitutes.
+@test "render-runtime-config forwards a value containing double quotes byte-for-byte" {
+  reset_command_log
+  create_argv_recording_docker_stub
+
+  run_make_target render-runtime-config \
+    RUNTIME_CONFIG_TARGET_DIR=/srv/rendered \
+    RUNTIME_SENTRY_DSN='https://key@sentry.example/1?tag="blue"'
+  [ "$status" -eq 0 ]
+  [ "$(grep -cx 'RUNTIME_SENTRY_DSN=https://key@sentry.example/1?tag="blue"' "$ARGV_SEEN")" -eq 1 ]
+  [ "$(grep -cx 'node' "$ARGV_SEEN")" -eq 1 ]
+}
+
+# Issue #571 pass 21 item 2: OUT_DIR used to be forwarded as `"$(OUT_DIR)"`, Make's own
+# textual substitution into the recipe's command line -- the same defect class as the
+# RUNTIME_SENTRY_DSN quoting fix above, but for this positional path argument instead of an
+# env assignment. A path containing an embedded `"` broke the recipe shell's own quoting
+# (the embedded quote was read as closing the argument early, splitting one path into
+# several shell words); forwarding as `"$$OUT_DIR"` instead lets the recipe shell's own
+# parameter expansion -- over a value the blanket `export` already placed in its
+# environment -- deliver it untouched. Only inspecting argv boundaries directly
+# (`create_argv_recording_docker_stub`) proves the whole value arrived as one argument.
+@test "lint-runtime-config forwards an OUT_DIR containing a quote and a space byte-for-byte" {
+  reset_command_log
+  create_argv_recording_docker_stub
+
+  run_make_target lint-runtime-config OUT_DIR='build"archive dir'
+  [ "$status" -eq 0 ]
+  [ "$(grep -cx 'build"archive dir' "$ARGV_SEEN")" -eq 1 ]
+  [ "$(grep -cx 'node' "$ARGV_SEEN")" -eq 1 ]
+}
+
+# Same fix, for render-runtime-config's two positional arguments (OUT_DIR AND
+# RUNTIME_CONFIG_TARGET_DIR): both used to be forwarded as `"$(OUT_DIR)"` /
+# `"$(RUNTIME_CONFIG_TARGET_DIR)"` and both are now `"$$OUT_DIR"` / `"$$RUNTIME_CONFIG_TARGET_DIR"`.
+@test "render-runtime-config forwards OUT_DIR and RUNTIME_CONFIG_TARGET_DIR containing a quote and a space byte-for-byte" {
+  reset_command_log
+  create_argv_recording_docker_stub
+
+  run_make_target render-runtime-config \
+    OUT_DIR='build"archive dir' \
+    RUNTIME_CONFIG_TARGET_DIR='target"dir with space'
+  [ "$status" -eq 0 ]
+  [ "$(grep -cx 'build"archive dir' "$ARGV_SEEN")" -eq 1 ]
+  [ "$(grep -cx 'target"dir with space' "$ARGV_SEEN")" -eq 1 ]
+  [ "$(grep -cx 'node' "$ARGV_SEEN")" -eq 1 ]
+}
+
 @test "contract targets shell out to Node and cover fetch, lint, checksum and baseline refresh" {
   reset_command_log
 
@@ -1365,7 +1629,11 @@ JSON
   assert_log_contains 'node scripts/patchSwaggerServer.mjs'
   assert_log_contains 'next build --webpack'
   assert_log_contains 'next-export-optimize-images'
-  assert_log_contains_eventually 'serve -l 3001 out'
+  # The container-start init step, run on the host build instead (issue #571 pass 19
+  # item 3): rendered into a SEPARATE directory, and THAT directory -- never `out`
+  # itself -- is what gets served.
+  assert_log_contains_eventually 'scripts/render-runtime-config.mjs out .host-stack/out-rendered'
+  assert_log_contains_eventually 'serve -l 3001 .host-stack/out-rendered'
   assert_log_contains 'playwright test ./src/test/e2e'
 
   # The whole point of host mode: nothing may reach for a Docker daemon, not even
@@ -1513,6 +1781,17 @@ JSON
   run_make_target ci-test-e2e-shard E2E_SHARD_INDEX=3 E2E_SHARD_TOTAL=4
   [ "$status" -eq 0 ]
   assert_log_contains 'playwright test ./src/test/e2e --shard=3/4'
+  ! grep -q -- 'up -d' "$COMMAND_LOG"
+}
+
+# #550 pass 7 item 5: the e2e-testing.yml burn-in job already brings the prod stack up
+# itself, with its own retry loop, before it runs the burn-in — exactly like the shard
+# job does before ci-test-e2e-shard. Without ci-test-e2e-burnin, `test-e2e-burnin`'s
+# phony `start-prod` prerequisite would re-run that bring-up a second, unretried time.
+@test "ci-test-e2e-burnin repeats the changed specs without bringing prod up again" {
+  run_make_target ci-test-e2e-burnin E2E_BURNIN_SPECS=src/test/e2e/a.spec.ts E2E_BURNIN_REPEATS=3
+  [ "$status" -eq 0 ]
+  assert_log_contains 'playwright test src/test/e2e/a.spec.ts --repeat-each=3 --retries=0'
   ! grep -q -- 'up -d' "$COMMAND_LOG"
 }
 

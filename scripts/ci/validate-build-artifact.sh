@@ -96,6 +96,22 @@ if [ -n "${map_files}" ]; then
   fail "source maps present in ${out_dir}; they would publish the TypeScript sources: ${map_files}"
 fi
 
+# --- Runtime-config seam leak check (S19.1, issue #571) -----------------------
+# scripts/lint-runtime-config.mjs scans the same out_dir for the legacy API
+# origin, the removed continuous-deployment header name/value, and every
+# candidate any of the six migrated NEXT_PUBLIC_* names could resolve to. That
+# is not just this process's environment: a real `next build` also reads
+# `.env.production`/`.env`, and this CI job's `node` invocation never gets a
+# host `bun install`, so rather than depending on `@next/env` the script scans
+# process env and each of `.env.production.local`, `.env.local`,
+# `.env.production` and `.env` under the invoking shell's cwd independently --
+# no precedence, every candidate from every source is a hit -- and fails
+# closed on a `$` (escaped or not) in any of them, since the six names must
+# not be set at build time at all. Running it here unconditionally is safe
+# either way: it skips any of the six that resolve to nothing.
+node "${script_dir}/../lint-runtime-config.mjs" "${out_dir}" ||
+  fail "runtime-config values leaked into ${out_dir} (see scripts/lint-runtime-config.mjs output above)"
+
 # --- Edge allow-list completeness (issue #383) ---------------------------------
 # scripts/cloudfront_routing.js is fail-closed: anything outside its allow-list
 # gets the synthetic 404 instead of reaching S3. That is only safe while the

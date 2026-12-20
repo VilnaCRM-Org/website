@@ -1,6 +1,8 @@
 /**
  * Gates the `pages/_app.tsx` conditional-render contract: `<GoogleAnalytics>` renders
- * only when `NEXT_PUBLIC_GA_MEASUREMENT_ID` is set, with no hardcoded id (issue #327).
+ * only when the runtime config's `analyticsId` is set, with no hardcoded id (issue #327;
+ * `analyticsId` itself moved from the build-time `NEXT_PUBLIC_GA_MEASUREMENT_ID` to the
+ * S19.1 runtime-config seam, docs/runtime-config.md).
  *
  * Parses the source with the TypeScript compiler rather than importing it — `_app.tsx`
  * boots Apollo, MUI, i18n, Sentry and the service worker at module load. Walking the AST
@@ -19,7 +21,7 @@ const APP_PATH = path.join(REPO_ROOT, 'pages', '_app.tsx');
 const GA_MODULE = '@next/third-parties/google';
 const GA_EXPORT = 'GoogleAnalytics';
 const GA_ID_PROP = 'gaId';
-const PINNED_GUARD = 'env.NEXT_PUBLIC_GA_MEASUREMENT_ID';
+const PINNED_GUARD = 'runtimeConfig.analyticsId';
 
 /** The literal shape of the placeholder that used to ship: `G-XYZ`. */
 const GA_ID_LITERAL_SHAPE = /^(G|GT|UA|AW)-[A-Z0-9-]+$/;

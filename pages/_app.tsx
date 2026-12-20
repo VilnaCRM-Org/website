@@ -12,7 +12,8 @@ import ErrorFallback from '@/components/error-fallback';
 import HeaderPlaceholder from '@/components/header-placeholder';
 import Layout from '@/components/layout';
 import { APP_ENVIRONMENT, APP_VERSION } from '@/config/app-version';
-import { env } from '@/config/env';
+import { readRuntimeConfig } from '@/config/runtime/source';
+import type { RuntimeConfig } from '@/config/runtime/types';
 import { RouteI18n, useRouteI18n } from '@/hooks/use-route-i18n';
 import { initServiceWorker } from '@/lib/pwa/register-service-worker';
 import { scrubBreadcrumb } from '@/lib/telemetry/scrub-breadcrumb';
@@ -55,21 +56,18 @@ const tagRenderCrash: NonNullable<Sentry.ErrorBoundaryProps['beforeCapture']> = 
   scope.setTags({ feature: 'app', action: 'render-crash' });
 };
 
+const runtimeConfig: RuntimeConfig = readRuntimeConfig();
+
 Sentry.init({
-  dsn: env.NEXT_PUBLIC_SENTRY_DSN,
-  enabled: Boolean(env.NEXT_PUBLIC_SENTRY_DSN),
+  dsn: runtimeConfig.sentryDsn,
+  enabled: Boolean(runtimeConfig.sentryDsn),
   sendDefaultPii: false,
   integrations: [
     Sentry.browserTracingIntegration(),
     Sentry.replayIntegration({ maskAllInputs: true, maskAllText: true, blockAllMedia: true }),
   ],
-  tracePropagationTargets: [env.NEXT_PUBLIC_DEVELOPMENT_API_URL, env.NEXT_PUBLIC_API_URL].filter(
-    Boolean
-  ),
-  tracesSampleRate: resolveTracesSampleRate(
-    env.NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE,
-    APP_ENVIRONMENT
-  ),
+  tracePropagationTargets: [...runtimeConfig.tracePropagationTargets],
+  tracesSampleRate: resolveTracesSampleRate(runtimeConfig.sentryTracesSampleRate, APP_ENVIRONMENT),
   replaysSessionSampleRate: 0.1,
   replaysOnErrorSampleRate: 1.0,
   release: APP_VERSION,
@@ -99,8 +97,8 @@ function MyApp({ Component }: { Component: React.ComponentType }): React.ReactEl
                 <Component />
               </Sentry.ErrorBoundary>
             </Layout>
-            {env.NEXT_PUBLIC_GA_MEASUREMENT_ID ? (
-              <GoogleAnalytics gaId={env.NEXT_PUBLIC_GA_MEASUREMENT_ID} />
+            {runtimeConfig.analyticsId ? (
+              <GoogleAnalytics gaId={runtimeConfig.analyticsId} />
             ) : null}
           </main>
         </ApolloProvider>
