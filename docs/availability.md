@@ -23,12 +23,12 @@ push to main ──▶ deploy.yml ──▶ CodePipeline (AWS) ──▶ S3 buck
                 (triggers only)  build + publish         origin       + 2 edge functions
 ```
 
-- **CloudFront** serves every request from a global edge cache in front of one S3
-  origin. Two CloudFront Functions committed here run on every request:
+- **CloudFront** served every request from a global edge cache in front of one S3
+  origin. Two CloudFront Functions committed here ran on every request:
   `scripts/cloudfront_routing.js` (route rewrites and the fail-closed allow-list that
   turns anything not exported into the synthetic 404) and
   `scripts/cloudfront_security_headers.js` (the policy in `config/security-headers.json`).
-- **S3** holds exactly one export at a time. There is no origin server, no runtime, no
+- **S3** held exactly one export at a time. There was no origin server, no runtime, no
   database, and no session state anywhere in the serving path.
 - **CodePipeline**, when it existed, built the export from `main` and published it.
   `deploy.yml` only triggered the execution; the build and publish ran asynchronously in
@@ -139,11 +139,11 @@ no way for a probe to tell an old build from a new one — are listed in the
 
 ## Redundancy
 
-- **Serving** is redundant by the platform: CloudFront replicates the export to every
-  edge and keeps serving cached objects through a short origin outage. There is no
-  second origin and no failover; the S3 bucket is the single copy in the account.
-- **Rebuild** is redundant by construction: every commit on `main` is a complete input to
-  the pipeline, so the bucket can be repopulated from any revision without a backup.
+- **Serving** was redundant by the platform: CloudFront replicated the export to every
+  edge and kept serving cached objects through a short origin outage. There was no
+  second origin and no failover; the S3 bucket was the single copy in the account.
+- **Rebuild** was redundant by construction: every commit on `main` was a complete input to
+  the pipeline, so the bucket could be repopulated from any revision without a backup.
 - **Deploy path** has no redundancy — one pipeline, one role. A broken pipeline stops
   new publishes but does not affect what is already serving, which is why "the deploy did
   not happen" is a separate failure mode from the two that take the site down.

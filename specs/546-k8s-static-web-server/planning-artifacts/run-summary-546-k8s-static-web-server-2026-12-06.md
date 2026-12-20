@@ -676,4 +676,5 @@ recursive AWS guard.
 | Iteration | Head       | FR/NFR                         | Code review | Findings fixed                                                            |
 | --------- | ---------- | ------------------------------ | ----------- | ------------------------------------------------------------------------- |
 | 1         | `e0a1c23b` | FAIL (5 stale doc or comment) | PASS        | Dockerfile comment, two runtime-config doc claims, host-stack comments, availability tense; `.dockerignore` gains `.host-stack` |
-| 2         | `efc163a1` | FAIL (4 wording: ADR tense, `.env.production`/dev-path docs, two PR body claims) | PASS | ADR 0017 tense; `.env.production` comment and `docs/runtime-config.md` dev-path note; PR body claims corrected |
+| 2         | `efc163a1` | FAIL (4 wording: ADR tense, `.env.production`/dev-path docs, two PR body claims) | PASS | ADR 0017 tense; `.env.production` comment and `docs/runtime-config.md` dev-path note; PR body claims corrected (fixed in `b97c743f`) |
+| 3         | `b97c743f` | FAIL (1: PR body sentence on which `make` targets load `.env.production`) | PASS | PR body corrected; `docs/availability.md` retired-path bullets in past tense |
