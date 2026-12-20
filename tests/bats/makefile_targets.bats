@@ -1263,12 +1263,13 @@ STUB
   assert_log_contains 'compose exec -T dev env NEXT_PUBLIC_API_URL=sentinel-env-origin-value node scripts/lint-runtime-config.mjs out'
 }
 
-# #571 item 2: `include .env` / `-include .env.production` etc. at the top of the Makefile
-# give a key declared in one of those files GNU Make origin `file` -- never `environment`
-# or `command line` -- and Make's own include order does not match a real `next build`'s
-# precedence (CLAUDE.md, "Makefile lint-runtime-config"). Forwarding a `file`-origin value
-# would override the script's own, correct dotenv precedence instead of letting it read
-# the files itself, so this must NOT appear in the forwarded `env` invocation at all.
+# #571 item 2 / pass 13: `include .env` / `-include .env.production` etc. at the top of
+# the Makefile give a key declared in one of those files GNU Make origin `file` -- never
+# `environment` or `command line`. `scripts/lint-runtime-config.mjs` already scans those
+# same four dotenv files itself, independently, with no precedence merge (CLAUDE.md,
+# "Makefile lint-runtime-config"), so forwarding a `file`-origin value would only hand the
+# script a redundant second copy of a candidate it already reads on its own -- it must NOT
+# appear in the forwarded `env` invocation at all.
 @test "lint-runtime-config does not forward a leak-check var whose only source is Make's own dotenv include chain" {
   reset_command_log
   printf '\nNEXT_PUBLIC_API_URL=file-origin-value\n' >>"$MAKEFILE_SANDBOX/.env"

@@ -72,3 +72,34 @@ run_lint() {
   assert_output_contains 'NEXT_PUBLIC_GRAPHQL_API_URL value leaked into the bundle'
   assert_output_contains 'https://leaked.example.com/graphql'
 }
+
+# .env.local is one of the four files the gate scans independently (#571 pass 13 --
+# the gate no longer merges the four files by precedence, so a value declared only
+# here is still a candidate, not shadowed by a "higher-precedence" file).
+@test "exits non-zero naming a value declared only in a fixture .env.local" {
+  printf 'var u="https://local-leaked.example.com/api";' >"$OUT_DIR/chunk.js"
+  printf 'NEXT_PUBLIC_API_URL=https://local-leaked.example.com/api\n' \
+    >"$BATS_TEST_TMPDIR/.env.local"
+
+  run env -u NEXT_PUBLIC_API_URL -C "$BATS_TEST_TMPDIR" \
+    node "$PROJECT_ROOT/$SCRIPT_REL" "$OUT_DIR"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'chunk.js'
+  assert_output_contains 'NEXT_PUBLIC_API_URL value leaked into the bundle'
+  assert_output_contains 'https://local-leaked.example.com/api'
+}
+
+# #571 pass 13: the gate no longer tries to emulate dotenv-expand's `${VAR}`/`$VAR`
+# resolution -- any candidate value that still contains an unescaped `$` fails the
+# gate closed instead, because the six leak-check vars must not be set at build time
+# at all, in a dotenv file or anywhere else.
+@test "exits non-zero naming the variable and file when a dotenv value contains an unescaped \$ reference" {
+  printf 'ok' >"$OUT_DIR/chunk.js"
+  printf 'NEXT_PUBLIC_API_URL=https://${MISSING}/graphql\n' >"$BATS_TEST_TMPDIR/.env.production"
+
+  run env -u NEXT_PUBLIC_API_URL -C "$BATS_TEST_TMPDIR" \
+    node "$PROJECT_ROOT/$SCRIPT_REL" "$OUT_DIR"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'NEXT_PUBLIC_API_URL'
+  assert_output_contains '.env.production'
+}

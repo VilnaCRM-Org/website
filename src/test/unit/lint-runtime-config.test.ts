@@ -13,7 +13,7 @@ interface LiteralHit {
   envVar?: string;
 }
 
-type ExpandOutcome = { ok: true; value: string } | { ok: false; missingVar: string };
+type CandidatesByVar = Record<string, string[]>;
 
 type LintModule = {
   FORBIDDEN_LITERALS: string[];
@@ -21,14 +21,14 @@ type LintModule = {
   PRODUCTION_ENV_FILES: string[];
   listFiles: (dir: string) => string[];
   parseDotenv: (contents: string) => Record<string, string>;
-  expandDotenvValue: (value: string, lookup: (name: string) => string | undefined) => ExpandOutcome;
-  loadProductionDotenv: (
+  hasUnescapedDollar: (value: string) => boolean;
+  collectLeakCheckCandidates: (
     cwd?: string,
     env?: Readonly<Record<string, string | undefined>>
-  ) => Record<string, string | undefined>;
+  ) => CandidatesByVar;
   scanOutDir: (
     outDir: string,
-    env?: Readonly<Record<string, string | undefined>>,
+    candidatesByVar?: CandidatesByVar,
     readFile?: (filePath: string) => string
   ) => LiteralHit[];
   run: (outDir?: string, cwd?: string) => void;
@@ -40,7 +40,8 @@ function makeTempDir(prefix: string): string {
 
 // Builds a literal `${name}` reference without writing `${` in a plain string literal --
 // ESLint's `no-template-curly-in-string` otherwise reads that as a forgotten template
-// literal, even though these fixtures intentionally exercise dotenv-expand's own syntax.
+// literal, even though these fixtures intentionally exercise an unresolved dotenv-style
+// reference the gate must now refuse rather than expand.
 function braceRef(name: string): string {
   return `${'$'}{${name}}`;
 }
@@ -50,8 +51,8 @@ describe('lint-runtime-config script', () => {
   let listFiles: LintModule['listFiles'];
   let run: LintModule['run'];
   let parseDotenv: LintModule['parseDotenv'];
-  let expandDotenvValue: LintModule['expandDotenvValue'];
-  let loadProductionDotenv: LintModule['loadProductionDotenv'];
+  let hasUnescapedDollar: LintModule['hasUnescapedDollar'];
+  let collectLeakCheckCandidates: LintModule['collectLeakCheckCandidates'];
   let PRODUCTION_ENV_FILES: LintModule['PRODUCTION_ENV_FILES'];
   let outDir: string;
 
@@ -63,8 +64,8 @@ describe('lint-runtime-config script', () => {
     listFiles = lintModule.listFiles;
     run = lintModule.run;
     parseDotenv = lintModule.parseDotenv;
-    expandDotenvValue = lintModule.expandDotenvValue;
-    loadProductionDotenv = lintModule.loadProductionDotenv;
+    hasUnescapedDollar = lintModule.hasUnescapedDollar;
+    collectLeakCheckCandidates = lintModule.collectLeakCheckCandidates;
     PRODUCTION_ENV_FILES = lintModule.PRODUCTION_ENV_FILES;
   });
 
@@ -160,38 +161,44 @@ describe('lint-runtime-config script', () => {
     });
 
     it.each(LEAK_CHECK_FIXTURES)(
-      'reports a leaked $envVar value only when the build env still sets it (negative, #550 pass 6 item 5)',
+      'reports a leaked $envVar value only when it is an actual candidate (negative, #550 pass 6 item 5)',
       ({ envVar, value }) => {
         fs.writeFileSync(path.join(outDir, 'chunk.js'), `var u=${JSON.stringify(value)};`);
 
-        const hits = scanOutDir(outDir, { [envVar]: value });
+        const hits = scanOutDir(outDir, { [envVar]: [value] });
 
         expect(hits).toEqual([{ filePath: path.join(outDir, 'chunk.js'), literal: value, envVar }]);
       }
     );
 
-    it('does not report a leak-check var when the build env does not set it (boundary)', () => {
+    it('does not report a leak-check var with no candidates (boundary)', () => {
       fs.writeFileSync(path.join(outDir, 'chunk.js'), 'var u="https://leaked.example.com/graphql"');
 
-      expect(scanOutDir(outDir, { NEXT_PUBLIC_GRAPHQL_API_URL: '' })).toEqual([]);
+      expect(scanOutDir(outDir, { NEXT_PUBLIC_GRAPHQL_API_URL: [] })).toEqual([]);
+    });
+
+    it('does not report an empty-string candidate (boundary)', () => {
+      fs.writeFileSync(path.join(outDir, 'chunk.js'), 'var u="https://leaked.example.com/graphql"');
+
+      expect(scanOutDir(outDir, { NEXT_PUBLIC_GRAPHQL_API_URL: [''] })).toEqual([]);
     });
 
     it.each([['0.1'], ['1'], ['en'], ['uk']])(
-      'does not report a short scalar leak-check value %p, a near-guaranteed false positive (negative, #550 pass 4 item D)',
+      'does not report a short scalar leak-check candidate %p, a near-guaranteed false positive (negative, #550 pass 4 item D)',
       value => {
         fs.writeFileSync(
           path.join(outDir, 'chunk.js'),
           `var n=${JSON.stringify(value)}; /* unrelated numeric literal */`
         );
 
-        expect(scanOutDir(outDir, { NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE: value })).toEqual([]);
+        expect(scanOutDir(outDir, { NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE: [value] })).toEqual([]);
       }
     );
 
     it('still reports a long host-like leak-check value with no scheme (positive, #550 pass 4 item D)', () => {
       fs.writeFileSync(path.join(outDir, 'chunk.js'), 'var u="leaked.example.com"');
 
-      const hits = scanOutDir(outDir, { NEXT_PUBLIC_API_URL: 'leaked.example.com' });
+      const hits = scanOutDir(outDir, { NEXT_PUBLIC_API_URL: ['leaked.example.com'] });
 
       expect(hits).toEqual([
         {
@@ -205,13 +212,38 @@ describe('lint-runtime-config script', () => {
     it('still reports a long non-URL scalar leak-check value at least 8 chars (positive, #550 pass 4 item D)', () => {
       fs.writeFileSync(path.join(outDir, 'chunk.js'), 'var id="G-ABCDEFGHIJ"');
 
-      const hits = scanOutDir(outDir, { NEXT_PUBLIC_GA_MEASUREMENT_ID: 'G-ABCDEFGHIJ' });
+      const hits = scanOutDir(outDir, { NEXT_PUBLIC_GA_MEASUREMENT_ID: ['G-ABCDEFGHIJ'] });
 
       expect(hits).toEqual([
         {
           filePath: path.join(outDir, 'chunk.js'),
           literal: 'G-ABCDEFGHIJ',
           envVar: 'NEXT_PUBLIC_GA_MEASUREMENT_ID',
+        },
+      ]);
+    });
+
+    it('scans every distinct candidate for one var, not just the first (positive, #571 pass 13)', () => {
+      fs.writeFileSync(path.join(outDir, 'a.js'), 'var u="https://from-env.example.com/graphql";');
+      fs.writeFileSync(path.join(outDir, 'b.js'), 'var u="https://from-file.example.com/graphql";');
+
+      const hits = scanOutDir(outDir, {
+        NEXT_PUBLIC_GRAPHQL_API_URL: [
+          'https://from-env.example.com/graphql',
+          'https://from-file.example.com/graphql',
+        ],
+      });
+
+      expect(hits.sort((a, b) => a.filePath.localeCompare(b.filePath))).toEqual([
+        {
+          filePath: path.join(outDir, 'a.js'),
+          literal: 'https://from-env.example.com/graphql',
+          envVar: 'NEXT_PUBLIC_GRAPHQL_API_URL',
+        },
+        {
+          filePath: path.join(outDir, 'b.js'),
+          literal: 'https://from-file.example.com/graphql',
+          envVar: 'NEXT_PUBLIC_GRAPHQL_API_URL',
         },
       ]);
     });
@@ -293,52 +325,53 @@ describe('lint-runtime-config script', () => {
         NEXT_PUBLIC_GA_MEASUREMENT_ID: 'G-AFTER1234',
       });
     });
-  });
 
-  describe('expandDotenvValue', () => {
-    it('expands a brace-delimited VAR reference the lookup resolves (positive, #571 item 1)', () => {
-      const value = `https://${braceRef('H')}/graphql`;
-
+    it('parses duplicate keys, keeping the last occurrence (boundary)', () => {
       expect(
-        expandDotenvValue(value, name => (name === 'H' ? 'host.example.com' : undefined))
-      ).toEqual({
-        ok: true,
-        value: 'https://host.example.com/graphql',
-      });
-    });
-
-    it('expands a bare $VAR reference the lookup resolves (positive, #571 item 1)', () => {
-      expect(
-        expandDotenvValue('https://$H/graphql', name =>
-          name === 'H' ? 'host.example.com' : undefined
+        parseDotenv(
+          'NEXT_PUBLIC_API_URL=https://first.example.com\nNEXT_PUBLIC_API_URL=https://second.example.com'
         )
-      ).toEqual({ ok: true, value: 'https://host.example.com/graphql' });
+      ).toEqual({ NEXT_PUBLIC_API_URL: 'https://second.example.com' });
     });
 
-    it('fails closed, naming the unresolved variable, when the lookup cannot resolve it (negative, #571 item 1)', () => {
-      const value = `https://${braceRef('H')}/graphql`;
+    it('parses CRLF line endings the same as LF (positive, #571 pass 13)', () => {
+      const contents =
+        'NEXT_PUBLIC_API_URL=https://crlf.example.com\r\nNEXT_PUBLIC_GA_MEASUREMENT_ID=G-CRLF1234\r\n';
 
-      expect(expandDotenvValue(value, () => undefined)).toEqual({
-        ok: false,
-        missingVar: 'H',
+      expect(parseDotenv(contents)).toEqual({
+        NEXT_PUBLIC_API_URL: 'https://crlf.example.com',
+        NEXT_PUBLIC_GA_MEASUREMENT_ID: 'G-CRLF1234',
       });
     });
 
-    it('returns a value with no reference unchanged (boundary)', () => {
-      expect(expandDotenvValue('https://plain.example.com', () => undefined)).toEqual({
-        ok: true,
-        value: 'https://plain.example.com',
-      });
-    });
+    it('parses a file starting with a UTF-8 BOM (boundary, #571 pass 13)', () => {
+      const bom = '﻿';
+      const contents = `${bom}NEXT_PUBLIC_API_URL=https://bom.example.com\n`;
 
-    it('fails closed instead of looping forever when a lookup keeps returning the same unresolved reference (boundary, #571 item 1)', () => {
-      const value = braceRef('H');
-
-      expect(expandDotenvValue(value, () => value)).toEqual({ ok: false, missingVar: 'H' });
+      expect(parseDotenv(contents)).toEqual({ NEXT_PUBLIC_API_URL: 'https://bom.example.com' });
     });
   });
 
-  describe('loadProductionDotenv', () => {
+  describe('hasUnescapedDollar', () => {
+    it.each([
+      ['a brace-delimited reference', braceRef('H')],
+      ['a brace-delimited reference with a default value', braceRef('H:-default')],
+      ['a bare $VAR reference', '$H'],
+      ['a $1b-shaped reference the expansion regex this gate no longer has could not match', '$1b'],
+    ])('fails closed on %s (negative, #571 pass 13)', (_label, value) => {
+      expect(hasUnescapedDollar(value)).toBe(true);
+    });
+
+    it('does not fail closed on an escaped \\$ (positive, #571 pass 13)', () => {
+      expect(hasUnescapedDollar('price: \\$5')).toBe(false);
+    });
+
+    it('does not fail closed on a value with no dollar sign at all (boundary)', () => {
+      expect(hasUnescapedDollar('https://plain.example.com')).toBe(false);
+    });
+  });
+
+  describe('collectLeakCheckCandidates', () => {
     let cwd: string;
 
     beforeEach(() => {
@@ -349,7 +382,7 @@ describe('lint-runtime-config script', () => {
       fs.rmSync(cwd, { recursive: true, force: true });
     });
 
-    it('lists the real next build production precedence (boundary)', () => {
+    it('lists the four dotenv files scanned for candidates (boundary)', () => {
       expect(PRODUCTION_ENV_FILES).toEqual([
         '.env.production.local',
         '.env.local',
@@ -358,86 +391,126 @@ describe('lint-runtime-config script', () => {
       ]);
     });
 
+    it('returns an empty candidate list for every var when nothing sets any of them (boundary)', () => {
+      const candidates = collectLeakCheckCandidates(cwd, {});
+
+      for (const list of Object.values(candidates)) {
+        expect(list).toEqual([]);
+      }
+    });
+
     it('reads a value declared only in .env.production (positive, #571 item 2)', () => {
       fs.writeFileSync(
         path.join(cwd, '.env.production'),
         'NEXT_PUBLIC_GRAPHQL_API_URL=https://leaked.example.com/graphql\n'
       );
 
-      expect(loadProductionDotenv(cwd, {}).NEXT_PUBLIC_GRAPHQL_API_URL).toBe(
-        'https://leaked.example.com/graphql'
-      );
+      expect(collectLeakCheckCandidates(cwd, {}).NEXT_PUBLIC_GRAPHQL_API_URL).toEqual([
+        'https://leaked.example.com/graphql',
+      ]);
     });
 
-    it('falls back to .env when .env.production declares nothing (positive)', () => {
+    it('reads a value declared only in .env.local (positive, #571 pass 13)', () => {
       fs.writeFileSync(
-        path.join(cwd, '.env'),
-        'NEXT_PUBLIC_API_URL=https://fallback.example.com\n'
+        path.join(cwd, '.env.local'),
+        'NEXT_PUBLIC_API_URL=https://local-override.example.com\n'
       );
 
-      expect(loadProductionDotenv(cwd, {}).NEXT_PUBLIC_API_URL).toBe(
-        'https://fallback.example.com'
-      );
+      expect(collectLeakCheckCandidates(cwd, {}).NEXT_PUBLIC_API_URL).toEqual([
+        'https://local-override.example.com',
+      ]);
     });
 
-    it('prefers .env.production over .env for the same key (positive)', () => {
+    it('does not read a value declared only in .env.development (negative, #571 pass 13)', () => {
+      fs.writeFileSync(
+        path.join(cwd, '.env.development'),
+        'NEXT_PUBLIC_API_URL=https://dev-only.example.com\n'
+      );
+
+      expect(collectLeakCheckCandidates(cwd, {}).NEXT_PUBLIC_API_URL).toEqual([]);
+    });
+
+    it('collects a value from every file that declares it, with no precedence merge (positive, #571 pass 13)', () => {
       fs.writeFileSync(
         path.join(cwd, '.env.production'),
         'NEXT_PUBLIC_API_URL=https://production.example.com\n'
       );
       fs.writeFileSync(path.join(cwd, '.env'), 'NEXT_PUBLIC_API_URL=https://base.example.com\n');
 
-      expect(loadProductionDotenv(cwd, {}).NEXT_PUBLIC_API_URL).toBe(
-        'https://production.example.com'
+      expect((collectLeakCheckCandidates(cwd, {}).NEXT_PUBLIC_API_URL ?? []).sort()).toEqual(
+        ['https://base.example.com', 'https://production.example.com'].sort()
       );
     });
 
-    it('lets the real process environment override every dotenv file (negative)', () => {
+    it('a value overridden by a higher-precedence file under the old design is still a candidate (positive, #571 pass 13)', () => {
+      // Under the removed precedence merge, .env.production "won" and the .env value would
+      // never have been scanned -- this is the exact regression #571 pass 13 fixes.
+      fs.writeFileSync(
+        path.join(cwd, '.env.production'),
+        'NEXT_PUBLIC_API_URL=https://production.example.com\n'
+      );
+      fs.writeFileSync(
+        path.join(cwd, '.env'),
+        'NEXT_PUBLIC_API_URL=https://overridden.example.com\n'
+      );
+
+      expect(collectLeakCheckCandidates(cwd, {}).NEXT_PUBLIC_API_URL).toContain(
+        'https://overridden.example.com'
+      );
+    });
+
+    it('includes the process.env value alongside any file-sourced values (positive)', () => {
       fs.writeFileSync(
         path.join(cwd, '.env.production'),
         'NEXT_PUBLIC_API_URL=https://production.example.com\n'
       );
 
       expect(
-        loadProductionDotenv(cwd, { NEXT_PUBLIC_API_URL: 'https://env-wins.example.com' })
+        (
+          collectLeakCheckCandidates(cwd, {
+            NEXT_PUBLIC_API_URL: 'https://env.example.com',
+          }).NEXT_PUBLIC_API_URL ?? []
+        ).sort()
+      ).toEqual(['https://env.example.com', 'https://production.example.com'].sort());
+    });
+
+    it('de-duplicates an identical value seen from two sources (boundary)', () => {
+      fs.writeFileSync(
+        path.join(cwd, '.env.production'),
+        'NEXT_PUBLIC_API_URL=https://same.example.com\n'
+      );
+
+      expect(
+        collectLeakCheckCandidates(cwd, { NEXT_PUBLIC_API_URL: 'https://same.example.com' })
           .NEXT_PUBLIC_API_URL
-      ).toBe('https://env-wins.example.com');
+      ).toEqual(['https://same.example.com']);
     });
 
-    it('returns an empty merge when no dotenv file exists under cwd (boundary)', () => {
-      expect(loadProductionDotenv(cwd, {})).toEqual({});
-    });
+    it.each([
+      ['a brace-delimited reference', braceRef('MISSING')],
+      ['a brace-delimited reference with a default value', braceRef('MISSING:-default')],
+      ['a bare $VAR reference', '$MISSING'],
+      ['a $1b-shaped reference', '$1b'],
+    ])(
+      'fails closed, naming the variable and the file, on %s in .env.production (negative, #571 pass 13)',
+      (_label, value) => {
+        fs.writeFileSync(
+          path.join(cwd, '.env.production'),
+          `NEXT_PUBLIC_API_URL=https://${value}/graphql\n`
+        );
 
-    it('expands a brace-delimited VAR / bare $VAR reference against the merged dotenv map (positive, #571 item 1)', () => {
+        expect(() => collectLeakCheckCandidates(cwd, {})).toThrow(/NEXT_PUBLIC_API_URL/);
+        expect(() => collectLeakCheckCandidates(cwd, {})).toThrow(/\.env\.production/);
+      }
+    );
+
+    it('does not fail closed on an escaped \\$ in a dotenv file (positive, #571 pass 13)', () => {
       fs.writeFileSync(
         path.join(cwd, '.env.production'),
-        ['H=host.example.com', `NEXT_PUBLIC_API_URL=https://${braceRef('H')}/graphql`].join('\n')
+        'NEXT_PUBLIC_API_URL=https://example.com/\\$5\n'
       );
 
-      expect(loadProductionDotenv(cwd, {}).NEXT_PUBLIC_API_URL).toBe(
-        'https://host.example.com/graphql'
-      );
-    });
-
-    it('lets process.env win over the dotenv map for a referenced variable (negative, #571 item 1)', () => {
-      fs.writeFileSync(
-        path.join(cwd, '.env.production'),
-        ['H=host.example.com', `NEXT_PUBLIC_API_URL=https://${braceRef('H')}/graphql`].join('\n')
-      );
-
-      expect(loadProductionDotenv(cwd, { H: 'env-wins.example.com' }).NEXT_PUBLIC_API_URL).toBe(
-        'https://env-wins.example.com/graphql'
-      );
-    });
-
-    it('fails closed, naming the variable, when a leak-check var references an undefined variable (negative, #571 item 1)', () => {
-      fs.writeFileSync(
-        path.join(cwd, '.env.production'),
-        `NEXT_PUBLIC_API_URL=https://${braceRef('MISSING')}/graphql\n`
-      );
-
-      expect(() => loadProductionDotenv(cwd, {})).toThrow(/NEXT_PUBLIC_API_URL/);
-      expect(() => loadProductionDotenv(cwd, {})).toThrow(/MISSING/);
+      expect(() => collectLeakCheckCandidates(cwd, {})).not.toThrow();
     });
   });
 
@@ -517,7 +590,35 @@ describe('lint-runtime-config script', () => {
       }
     });
 
-    it('exits non-zero, naming the variable, when a dotenv expansion cannot be resolved (negative, #571 item 1)', () => {
+    it('exits non-zero on a value declared only in a fixture .env.local (negative, #571 pass 13)', () => {
+      const cwd = makeTempDir('lint-runtime-config-run-cwd-');
+      try {
+        const mockExit = jest.spyOn(process, 'exit').mockImplementation(() => {
+          throw new Error('process.exit was called');
+        });
+        const stderr = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+        fs.writeFileSync(
+          path.join(cwd, '.env.local'),
+          'NEXT_PUBLIC_API_URL=https://local-leaked.example.com/api\n'
+        );
+        fs.writeFileSync(
+          path.join(outDir, 'chunk.js'),
+          'var u="https://local-leaked.example.com/api";'
+        );
+
+        expect(() => run(outDir, cwd)).toThrow('process.exit was called');
+        expect(
+          stderr.mock.calls.some(call =>
+            String(call[0]).includes('NEXT_PUBLIC_API_URL value leaked into the bundle')
+          )
+        ).toBe(true);
+        expect(mockExit).toHaveBeenCalledWith(1);
+      } finally {
+        fs.rmSync(cwd, { recursive: true, force: true });
+      }
+    });
+
+    it('exits non-zero, naming the variable and the file, when a dotenv value contains an unescaped $ reference (negative, #571 pass 13)', () => {
       const cwd = makeTempDir('lint-runtime-config-run-cwd-');
       try {
         const mockExit = jest.spyOn(process, 'exit').mockImplementation(() => {
@@ -534,7 +635,8 @@ describe('lint-runtime-config script', () => {
         expect(
           stderr.mock.calls.some(
             call =>
-              String(call[0]).includes('NEXT_PUBLIC_API_URL') && String(call[0]).includes('MISSING')
+              String(call[0]).includes('NEXT_PUBLIC_API_URL') &&
+              String(call[0]).includes('.env.production')
           )
         ).toBe(true);
         expect(mockExit).toHaveBeenCalledWith(1);

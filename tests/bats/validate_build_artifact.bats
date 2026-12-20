@@ -373,3 +373,33 @@ setup() {
   [ "$status" -eq 1 ]
   assert_output_contains 'NEXT_PUBLIC_GRAPHQL_API_URL value leaked into the bundle'
 }
+
+# #571 pass 13: the gate scans each of the four dotenv files independently, with no
+# precedence merge, so a value declared only in .env.local (never process.env, and
+# never .env.production) is still a candidate.
+@test "fails when the export leaks a value declared only in a fixture .env.local (issue #571 pass 13)" {
+  make_valid_artifact "$ARTIFACT"
+  printf 'var u="https://local-leaked.example.com/api";' >"$ARTIFACT/_next/static/chunks/leak.js"
+  printf 'NEXT_PUBLIC_API_URL=https://local-leaked.example.com/api\n' \
+    >"$BATS_TEST_TMPDIR/.env.local"
+
+  run env -u NEXT_PUBLIC_API_URL -C "$BATS_TEST_TMPDIR" \
+    bash "$PROJECT_ROOT/$SCRIPT_REL" "$ARTIFACT"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'NEXT_PUBLIC_API_URL value leaked into the bundle'
+}
+
+# #571 pass 13: the gate no longer emulates dotenv-expand's `${VAR}`/`$VAR`
+# resolution -- any candidate value still containing an unescaped `$` fails the
+# gate closed, naming the variable and the file, instead of being compared to the
+# bundle as if it were already the final, literal value.
+@test "fails closed when a dotenv value contains an unescaped \$ reference (issue #571 pass 13)" {
+  make_valid_artifact "$ARTIFACT"
+  printf 'NEXT_PUBLIC_API_URL=https://${MISSING}/graphql\n' >"$BATS_TEST_TMPDIR/.env.production"
+
+  run env -u NEXT_PUBLIC_API_URL -C "$BATS_TEST_TMPDIR" \
+    bash "$PROJECT_ROOT/$SCRIPT_REL" "$ARTIFACT"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'NEXT_PUBLIC_API_URL'
+  assert_output_contains '.env.production'
+}

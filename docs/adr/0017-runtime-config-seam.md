@@ -52,15 +52,20 @@ id="runtime-config">` data block carrying neutral, non-production placeholder va
   (`pages/_app.tsx`, `src/features/landing/api/graphql/apollo.ts`): it reads the data
   block back out of the DOM, with no schema-validation library on that path.
 - `make lint-runtime-config` scans a built `out/` for the legacy `api.vilnacrm.com` origin
-  unconditionally, and for the current build environment's VALUE of each of the six
-  migrated `NEXT_PUBLIC_*` names — skipping any of the six that is unset, which is the
-  normal case now that nothing sets them. It therefore detects a value actually left in
-  the bundle, not a reintroduced `process.env.NEXT_PUBLIC_*` read by itself: a build that
-  never sets one of those six variables gives the scan nothing to search for, even if
-  application code were to read it again. It also only checks a VALUE when it is shaped
+  unconditionally, and for every distinct candidate value of each of the six migrated
+  `NEXT_PUBLIC_*` names — `process.env` plus `.env`, `.env.local`, `.env.production` and
+  `.env.production.local` under the build's cwd, each scanned independently with no
+  precedence merge (issue #571 pass 13, replacing an earlier version that tried and failed
+  to emulate `@next/env`'s precedence and `dotenv-expand`'s expansion) — skipping any of
+  the six that resolves to no candidates at all, which is the normal case now that nothing
+  sets them. It therefore detects a value actually left in the bundle, not a reintroduced
+  `process.env.NEXT_PUBLIC_*` read by itself: a build that never sets one of those six
+  variables gives the scan nothing to search for, even if application code were to read it
+  again. A candidate still containing an unescaped `$` fails the gate closed instead of
+  being scanned as a literal, and a candidate is otherwise only checked when it is shaped
   like a URL/host or is at least 8 characters long, so a short scalar such as
-  `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=0.1` is not detectable by this gate at all
-  (`docs/runtime-config.md`, T19.1.6).
+  `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=0.1` is not detectable by the length/shape filter
+  at all (`docs/runtime-config.md`, T19.1.6).
 
 `src/config/env.ts` keeps only the values that have no per-environment reason to differ:
 locale and the contact/policy links.

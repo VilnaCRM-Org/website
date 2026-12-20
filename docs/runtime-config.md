@@ -285,26 +285,41 @@ runs, for three kinds of leak:
 - The removed continuous-deployment header's variable-name prefix
   (`NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER`) and the header name it sent
   (`aws-cf-cd-`), unconditionally (T19.1.4 below; WEB-FR-4).
-- The value Next would actually inline at build time for any of the six migrated
-  `NEXT_PUBLIC_*` variables (`NEXT_PUBLIC_GRAPHQL_API_URL`, `NEXT_PUBLIC_API_URL`,
-  `NEXT_PUBLIC_DEVELOPMENT_API_URL`, `NEXT_PUBLIC_SENTRY_DSN`,
-  `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`, `NEXT_PUBLIC_GA_MEASUREMENT_ID`) — not just the
-  real process environment at scan time, but also `.env.production.local`, `.env.local`,
-  `.env.production` and `.env` under the build's working directory, read in that
-  precedence (the real process environment always wins over every file), with any
-  `${VAR}`/`$VAR` reference inside a file's value expanded the way `dotenv-expand` resolves
-  one. Skipped entirely when one of the six is unset everywhere the scan looks, which is
-  the normal case now that nothing sets them. It therefore detects a value actually left in
-  the bundle, not, by itself, an application-code regression that reintroduces a
+- Every distinct value any of the six migrated `NEXT_PUBLIC_*` variables
+  (`NEXT_PUBLIC_GRAPHQL_API_URL`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_DEVELOPMENT_API_URL`,
+  `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`,
+  `NEXT_PUBLIC_GA_MEASUREMENT_ID`) could resolve to: the real process environment at scan
+  time, plus whatever each of `.env.production.local`, `.env.local`, `.env.production` and
+  `.env` under the build's working directory declares for that name — the same four files a
+  real `next build` reads, but scanned independently rather than merged by a precedence
+  order (issue #571 pass 13). An earlier version of this gate tried to reproduce `@next/env`'s
+  precedence merge and `dotenv-expand`'s `${VAR}`/`$VAR` resolution so it could claim to see
+  only the one value Next would actually have inlined; that emulation diverged from the
+  real thing in several ways that made the leak gate fail open — a `${VAR:-default}` form,
+  per-file expansion resolved against a running environment a real build would not have had,
+  a `$1b`-shaped name the expansion regex could not even match, and, in the Makefile's host
+  `EXEC_MODE`, a bare shell `export` handing the script whichever value Make's own
+  `include`/`-include` chain happened to pick rather than the one a real build would read.
+  The gate no longer tries: it collects every candidate from every source, with no merge and
+  no "highest precedence wins", and scans the bundle for each one — a value a real build
+  would never have used because some other file "wins" is still caught, which is the safer
+  direction for a leak check to err in. Any candidate value that still contains an
+  unescaped `$` (a `$` not written as `\$`) fails the gate closed immediately, naming the
+  variable and the file (or `process.env`) it came from, rather than being compared to the
+  bundle as if it were already the final, literal value: the six names are runtime variables
+  now and must not be set at build time at all, so the fix is to inline the literal value or
+  delete the entry from that dotenv file, never to teach the script another expansion form.
+  Skipped entirely when one of the six resolves to no candidates anywhere the scan looks,
+  which is the normal case now that nothing sets them. It therefore detects a value actually
+  left in the bundle, not, by itself, an application-code regression that reintroduces a
   `process.env.NEXT_PUBLIC_*` read for one of them: a build that never sets the variable
-  anywhere gives the scan nothing to search for, even if that read were reintroduced. An
-  expansion the scan cannot resolve for one of the six — a reference to a variable defined
-  nowhere — fails the gate closed, naming the variable, instead of silently treating the
-  unresolved reference as if the variable were unset. A value is only checked when it is
-  shaped like a URL/host (a scheme such as `https://`, or dot-separated host labels) or is
-  at least 8 characters: a short scalar such as a sample rate (`"0.1"`) or a locale code
-  (`"en"`/`"uk"`) is near-guaranteed to appear somewhere in a production bundle by sheer
-  coincidence, so flagging it as a leak would be a false positive, not a finding.
+  anywhere gives the scan nothing to search for, even if that read were reintroduced. A
+  candidate is only checked against the bundle when it is shaped like a URL/host (a scheme
+  such as `https://`, or dot-separated host labels) or is at least 8 characters: a short
+  scalar such as a sample rate (`"0.1"`) or a locale code (`"en"`/`"uk"`) is near-guaranteed
+  to appear somewhere in a production bundle by sheer coincidence, so flagging it as a leak
+  would be a false positive, not a finding — the unescaped-`$` check runs before and
+  independently of that filter, so a short `${VAR}`-shaped candidate still fails closed.
 
 The flags endpoint and the optional legacy GraphQL endpoint that story S19.8b
 (T19.8.6) adds to the runtime schema are **exempt from this check for now** — they are not
@@ -313,12 +328,14 @@ for them. Widening `scripts/lint-runtime-config.mjs` to cover them is S19.8b's j
 
 `make lint-runtime-config` is **not** folded into the `lint`/`CI_LINT_TARGETS` aggregates
 `CLAUDE.md` documents today, and staying out of that documented composition is a
-deliberate choice this change does not revisit: adding a ninth gate to it would be its own,
+deliberate choice this change does not revisit: adding another gate to it would be its own,
 separately-reviewed change. `CLAUDE.md` is edited only for the retired-AWS-workflow text —
 the `smoke-prod`/post-deploy wording, the job-log secrets-scan section, the OIDC-exemption
 wording, and the workflow-concurrency wording — and for assertion G of `make
-lint-prod-guardrails`; it never carries this (or any) target's help text, which lives
-beside the target itself in the Makefile's `##` comment. The `make` target
+lint-prod-guardrails`. `CLAUDE.md` does carry a one-line description for most Make targets
+(the `## ...` help text, mirrored into the fenced command lists under "Development" and
+"Testing"), but it has no entry at all for `lint-runtime-config`; that target's help text
+lives only beside it in the Makefile's `##` comment. The `make` target
 itself stays `EXEC_MODE=host`-friendly for local use (the
 script needs nothing beyond `node:fs`/`node:path`, the same reason `lint-pins` and
 `lint-placeholders` run host-only), but in CI the scan runs by calling

@@ -802,16 +802,18 @@ OUT_DIR ?= out
 #
 # Each one is forwarded only when `$(origin NAME)` is `environment`/`environment override`
 # (the caller's shell exported it) or `command line` (`make ... NAME=v`) -- never `file`.
-# `include .env` / `-include .env.production` etc. at the top of this Makefile give every
-# NEXT_PUBLIC_* key Make's OWN include order, which is `.env` < `.env.local` <
-# `.env.production` < `.env.production.local` < `.env.development` <
-# `.env.development.local` < `.env.ci` (last file to set a key wins): `.env.development`
-# and `.env.ci` can beat `.env.production` there even though a real `next build` never
-# reads either for a production build. Forwarding that `file`-origin value into the
-# script's own env would override `scripts/lint-runtime-config.mjs`'s correct
-# `PRODUCTION_ENV_FILES` precedence instead of letting it read the same dotenv files
-# itself. A value genuinely supplied by the caller (shell export or `make` command line)
-# has no such ambiguity and is still forwarded.
+# `scripts/lint-runtime-config.mjs` scans `.env`, `.env.local`, `.env.production` and
+# `.env.production.local` under its own cwd itself (`collectLeakCheckCandidates`), each one
+# independently and with no precedence merge (issue #571 pass 13), so a `file`-origin value
+# -- one Make picked up through its own `include .env` / `-include .env.production` chain,
+# whose ordering (`.env.development`/`.env.ci` can beat `.env.production` there, unlike a
+# real `next build`) has no bearing on what the script itself reads -- would only be a
+# second, redundant way to hand the script a candidate it already finds on its own. Only a
+# value the caller genuinely supplied (a shell export or a `make` command line) is not
+# something the script could discover by reading those four files, so only that is still
+# forwarded; in host `EXEC_MODE` an inherited `export` the caller's shell set is forwarded
+# the same way and the script treats it as one more candidate among the ones it reads
+# itself, never as an authoritative override.
 lint-runtime-config: ## Fail if a build-time env value or the legacy API origin leaked into out/ (S19.1)
 	$(DEV_READY) $(PM_EXEC_ENV) \
 		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_GRAPHQL_API_URL)),NEXT_PUBLIC_GRAPHQL_API_URL="$(NEXT_PUBLIC_GRAPHQL_API_URL)") \

@@ -17,26 +17,50 @@ import path from 'node:path';
 // here — they do not exist yet. Widening this list to cover them is that
 // story's job, not this one's.
 //
-// "The value Next would inline" is not just `process.env` at scan time: a real
-// `next build` reads `.env.production.local`, `.env.local`, `.env.production`
-// and `.env` (in that precedence, with the real process environment always
-// winning over every file, and `${VAR}`/`$VAR` references expanded the way
-// dotenv-expand resolves them) through `@next/env`'s `loadEnvConfig`. The CI
-// job that runs this scan (`.github/workflows/build-artifact.yml`'s
-// `build-artifact`) never runs a host `bun install`, so neither `@next/env`
-// nor `dotenv`/`dotenv-expand` is resolvable from the plain `node` invocation
-// that runs this script there -- only the dev-container image's
-// `node_modules` carries them, and that container never runs this scan. A
-// dependency that silently fell back to "skip the dotenv files" on an import
-// failure would make the gate quietly vacuous in exactly the CI job it exists
-// to guard, which is worse than never having it, so this file reimplements
-// dotenv's own line-parsing (`LINE`, ported from `node_modules/dotenv`'s
-// `parse`) and dotenv-expand's variable-expansion semantics with
-// `node:fs`/`node:path` alone, the same dependency-free constraint
-// `lint-pins`/`lint-placeholders` are held to (CLAUDE.md, "Code Quality").
-// Unlike dotenv-expand itself, an expansion that cannot be resolved for one
-// of the six `LEAK_CHECK_ENV_VARS` fails the gate closed instead of silently
-// substituting an empty string -- see `resolveLeakCheckVars` below.
+// A previous version of this gate tried to emulate `@next/env`'s
+// `loadEnvConfig` -- a precedence merge across `.env.production.local`,
+// `.env.local`, `.env.production` and `.env`, plus `dotenv-expand`'s
+// `${VAR}`/`$VAR` resolution -- so it could claim to see "the value Next
+// would inline" rather than only the running process's environment. That
+// emulation diverged from the real thing in ways that made the leak gate
+// fail open: a `${VAR:-default}` form dotenv-expand resolves but this file
+// never implemented, per-file expansion resolved against a running
+// environment that a real `next build` would not have had, a `$1b`-shaped
+// name the expansion regex's `[A-Za-z_][A-Za-z0-9_]*` cannot even match, and
+// -- in the Makefile's host `EXEC_MODE` -- a bare shell `export` handing this
+// script whichever value Make's own `include`/`-include` chain happened to
+// pick, not necessarily the one a real build would read (issue #571 pass
+// 13's review).
+//
+// This version gives up trying to reproduce Next's precedence and expansion
+// semantics and is conservative instead: `collectLeakCheckCandidates` below
+// collects EVERY distinct value any of the six `LEAK_CHECK_ENV_VARS` names
+// could plausibly resolve to -- the real process environment, plus whatever
+// each of `.env`, `.env.local`, `.env.production` and `.env.production.local`
+// under the build's cwd declares for that name, independently, with no
+// merge and no "highest precedence wins" -- and scans the bundle for every
+// one of them. A value `next build` would never actually have used (because
+// a higher-precedence file also set the name) is therefore still caught
+// rather than silently cleared, which is strictly safer for a leak check: a
+// false positive here is an operator inlining a value that was already
+// harmless, a false negative is a secret or a stale endpoint shipped to
+// production. The CI job that runs this scan
+// (`.github/workflows/build-artifact.yml`'s `build-artifact` job) never runs
+// a host `bun install`, so neither `@next/env` nor `dotenv` is resolvable
+// from the plain `node` invocation that runs this script there -- only the
+// dev-container image's `node_modules` carries them, and that container
+// never runs this scan. A dependency that silently fell back to "skip the
+// dotenv files" on an import failure would make the gate quietly vacuous in
+// exactly the CI job it exists to guard, which is worse than never having
+// it, so this file reimplements dotenv's own line-parsing (`LINE`, ported
+// from `node_modules/dotenv`'s `parse`) with `node:fs`/`node:path` alone, the
+// same dependency-free constraint `lint-pins`/`lint-placeholders` are held to
+// (CLAUDE.md, "Code Quality"). It never attempts `${VAR}`/`$VAR` expansion:
+// any candidate value that still contains an unescaped `$` is refused
+// outright (`hasUnescapedDollar` below) rather than guessed at, because the
+// six `LEAK_CHECK_ENV_VARS` names are runtime variables now
+// (docs/runtime-config.md) and must not be set at build time -- in a dotenv
+// file or anywhere else -- at all.
 
 export const FORBIDDEN_LITERALS = [
   'api.vilnacrm.com',
@@ -101,11 +125,9 @@ function isLeakCheckworthy(value) {
   );
 }
 
-// The precedence order a real `next build` resolves dotenv files in for the
-// production mode `make build-out` always builds: `.env.production.local` and
-// `.env.local` are gitignored (`.env*.local`) and so normally absent from a CI
-// checkout, but a local machine or a future workflow could still carry one, and
-// the first file in this list to declare a key wins over every later one.
+// The four dotenv files a real `next build` would read, in the cwd this script is run
+// from. There is no precedence between them any more (see the module header): each one
+// present under `cwd` is scanned independently, and a missing file is simply skipped.
 export const PRODUCTION_ENV_FILES = [
   '.env.production.local',
   '.env.local',
@@ -132,9 +154,7 @@ const LINE =
 // exactly as dotenv's own `parse` resolves them: a matching pair of quotes is
 // stripped, `\n`/`\r` escapes are expanded only inside a double-quoted value,
 // and an unquoted value's trailing `# comment` is excluded by the regex itself
-// (its unquoted alternative is `[^#\r\n]+`). This does not resolve `${VAR}`/
-// `$VAR` references -- that is `expandDotenvValue` below's job, run only over
-// the six `LEAK_CHECK_ENV_VARS` once every file has been parsed and merged.
+// (its unquoted alternative is `[^#\r\n]+`).
 export function parseDotenv(contents) {
   const parsed = {};
   const normalized = contents.replace(/\r\n?/g, '\n');
@@ -153,117 +173,73 @@ export function parseDotenv(contents) {
   return parsed;
 }
 
-// Resolves every `${VAR}` and bare `$VAR` reference (dotenv-expand's two reference forms;
-// its `-`/`:-`/`+`/`:+` default-value operators are out of scope -- none of the six
-// `LEAK_CHECK_ENV_VARS` or the dotenv files in this repository use them, and adding
-// untested support for a form nothing exercises is exactly the gold-plating CLAUDE.md
-// warns against) in `value` against `lookup(name)`, which the caller wires to the merged
-// dotenv map plus the real process environment with process environment winning --
-// "process env wins" per dotenv-expand's own semantics. Unlike dotenv-expand itself, a
-// reference `lookup` cannot resolve is reported as `{ ok: false, missingVar }` instead of
-// silently substituting an empty string: `resolveLeakCheckVars` below turns that into a
-// fail-closed error for one of the six leak-check variables rather than inlining a guessed
-// value. `MAX_EXPANSION_PASSES` guards against a `lookup` whose own replacement contains
-// the same unresolved reference it was asked to resolve -- not reachable through
-// `resolveLeakCheckVars`, whose per-key cycle guard already prevents that, but this
-// function is also exported and callable with an arbitrary `lookup`.
-const EXPANSION_PATTERN =
-  /(?<!\\)\$\{([A-Za-z_][A-Za-z0-9_]*)\}|(?<!\\)\$([A-Za-z_][A-Za-z0-9_]*)/g;
-const MAX_EXPANSION_PASSES = 100;
+// True when `value` contains a `$` that is not escaped as `\$` -- i.e. a `${VAR}`,
+// `${VAR:-default}`, bare `$VAR`, or even a bare `$1b`-shaped reference that real dotenv
+// tooling (or a future version of it) might expand. This script never attempts to resolve
+// any of those forms (see the module header for why); it only needs to recognise that one
+// is present so a candidate value that could be an unresolved expansion fails the gate
+// closed instead of being compared to the bundle as if it were the literal, final value.
+const UNESCAPED_DOLLAR_PATTERN = /(?<!\\)\$/;
 
-export function expandDotenvValue(value, lookup) {
-  let result = value;
-  EXPANSION_PATTERN.lastIndex = 0;
-  let match;
-  let pass = 0;
-  while ((match = EXPANSION_PATTERN.exec(result)) !== null) {
-    const key = match[1] ?? match[2];
-    if (++pass > MAX_EXPANSION_PASSES) {
-      return { ok: false, missingVar: key };
-    }
-
-    const replacement = lookup(key);
-    if (replacement === undefined) {
-      return { ok: false, missingVar: key };
-    }
-
-    result =
-      result.slice(0, match.index) + replacement + result.slice(match.index + match[0].length);
-    EXPANSION_PATTERN.lastIndex = 0;
-  }
-  return { ok: true, value: result.replace(/\\\$/g, '$') };
+export function hasUnescapedDollar(value) {
+  return UNESCAPED_DOLLAR_PATTERN.test(value);
 }
 
-// Resolves every `LEAK_CHECK_ENV_VARS` entry sourced from `mergedRaw` (the merged, still-
-// unexpanded dotenv map) against `expandDotenvValue`, with a reference to another key
-// looked up first in `env` (the real process environment -- "process env wins"), then in
-// `mergedRaw` itself (resolved recursively, so one file-sourced variable can reference
-// another), matching dotenv-expand's own merged-map-plus-process-env lookup order. A
-// reference that resolves to neither -- and a reference cycle, which this guards against
-// explicitly rather than looping forever -- is unresolved.
-function resolveLeakCheckVars(mergedRaw, env) {
-  const resolved = {};
-  const cache = new Map();
-  const resolving = new Set();
-
-  function resolve(key) {
-    if (Object.prototype.hasOwnProperty.call(env, key)) return { ok: true, value: env[key] };
-    if (cache.has(key)) return cache.get(key);
-    if (!Object.prototype.hasOwnProperty.call(mergedRaw, key))
-      return { ok: false, missingVar: key };
-    if (resolving.has(key)) return { ok: false, missingVar: key };
-
-    resolving.add(key);
-    const outcome = expandDotenvValue(mergedRaw[key], name => {
-      const looked = resolve(name);
-      return looked.ok ? looked.value : undefined;
-    });
-    resolving.delete(key);
-    cache.set(key, outcome);
-    return outcome;
-  }
+// Collects, for every `LEAK_CHECK_ENV_VARS` name, every distinct value it could resolve to:
+// `env[name]` (the real process environment) plus whatever each of `PRODUCTION_ENV_FILES`
+// declares for that name under `cwd`, each file read independently -- a missing file is
+// skipped, and a file that does not declare the name contributes nothing. There is
+// deliberately no precedence or merge: a value a real build would never have used (because
+// some other file "wins") is still collected and still scanned, which is the conservative
+// choice described in the module header. Throws, naming the variable and the source it came
+// from, the first time a candidate contains an unescaped `$` (`hasUnescapedDollar`): the six
+// names are runtime variables now and must not be set at build time at all, so the fix is to
+// inline the literal value or delete the entry from that dotenv file -- never to teach this
+// script another expansion form.
+export function collectLeakCheckCandidates(cwd = process.cwd(), env = process.env) {
+  const candidatesByVar = {};
 
   for (const name of LEAK_CHECK_ENV_VARS) {
-    if (Object.prototype.hasOwnProperty.call(env, name)) continue;
-    if (!Object.prototype.hasOwnProperty.call(mergedRaw, name)) continue;
+    const seen = new Set();
+    const values = [];
 
-    const outcome = resolve(name);
-    if (!outcome.ok) {
-      throw new Error(
-        `cannot resolve runtime-config value for ${name}: its dotenv value references ` +
-          `"${outcome.missingVar}", which is not defined in process.env or any of ` +
-          `${PRODUCTION_ENV_FILES.join(', ')}. Refusing to guess a value for a ` +
-          'runtime-config leak check -- set the variable, or fix the expansion.'
-      );
+    const addCandidate = (value, source) => {
+      if (value === undefined) return;
+      if (hasUnescapedDollar(value)) {
+        throw new Error(
+          `refusing to treat ${name}'s value from ${source} as final: it contains an ` +
+            `unresolved "$" reference ("${value}"). ${name} is a runtime variable now ` +
+            '(docs/runtime-config.md) and must not be set at build time at all -- inline ' +
+            `the literal value or remove ${name} from ${source}.`
+        );
+      }
+      if (seen.has(value)) return;
+      seen.add(value);
+      values.push(value);
+    };
+
+    addCandidate(env[name], 'process.env');
+
+    for (const file of PRODUCTION_ENV_FILES) {
+      const full = path.join(cwd, file);
+      if (!fs.existsSync(full)) continue;
+      const parsed = parseDotenv(fs.readFileSync(full, 'utf8'));
+      if (Object.prototype.hasOwnProperty.call(parsed, name)) {
+        addCandidate(parsed[name], file);
+      }
     }
-    resolved[name] = outcome.value;
+
+    candidatesByVar[name] = values;
   }
 
-  return resolved;
+  return candidatesByVar;
 }
 
-// The env the static export is actually built against: every `PRODUCTION_ENV_FILES`
-// entry present under `cwd`, merged highest-precedence-first, with `env` (the real
-// process environment) overriding every file and every `${VAR}`/`$VAR` reference
-// expanded with dotenv-expand semantics -- the same rules `@next/env`'s
-// `loadEnvConfig` applies for a production build, so this gate sees exactly the
-// values Next would have inlined rather than only whatever the invoking shell
-// happened to export.
-export function loadProductionDotenv(cwd = process.cwd(), env = process.env) {
-  const mergedRaw = {};
-  for (const file of PRODUCTION_ENV_FILES) {
-    const full = path.join(cwd, file);
-    if (!fs.existsSync(full)) continue;
-    const parsed = parseDotenv(fs.readFileSync(full, 'utf8'));
-    for (const [key, value] of Object.entries(parsed)) {
-      if (!(key in mergedRaw)) mergedRaw[key] = value;
-    }
-  }
-
-  return { ...mergedRaw, ...env, ...resolveLeakCheckVars(mergedRaw, env) };
-}
-
-export function scanOutDir(outDir, env = process.env, readFile = p => fs.readFileSync(p, 'utf8')) {
+export function scanOutDir(
+  outDir,
+  candidatesByVar = {},
+  readFile = p => fs.readFileSync(p, 'utf8')
+) {
   const files = listFiles(outDir);
   const hits = [];
 
@@ -272,8 +248,9 @@ export function scanOutDir(outDir, env = process.env, readFile = p => fs.readFil
   }
 
   for (const name of LEAK_CHECK_ENV_VARS) {
-    const value = env[name];
-    if (value && isLeakCheckworthy(value)) {
+    const candidates = candidatesByVar[name] ?? [];
+    for (const value of candidates) {
+      if (!value || !isLeakCheckworthy(value)) continue;
       hits.push(...findLiteralHits(files, readFile, value).map(hit => ({ ...hit, envVar: name })));
     }
   }
@@ -291,16 +268,16 @@ export function run(outDir = process.argv[2] ?? 'out', cwd = process.cwd()) {
     throw new Error(`${outDir} does not exist or is not a directory`);
   }
 
-  let env;
+  let candidatesByVar;
   try {
-    env = loadProductionDotenv(cwd);
+    candidatesByVar = collectLeakCheckCandidates(cwd, process.env);
   } catch (error) {
     reportError(`❌ ${error.message}`);
     process.exit(1);
     throw error;
   }
 
-  const hits = scanOutDir(outDir, env);
+  const hits = scanOutDir(outDir, candidatesByVar);
   if (hits.length === 0) {
     report(`✅ No build-time runtime-config values found in ${outDir}`);
     return;
