@@ -19,8 +19,9 @@ middleware whose values equal the JSON
 (`config/serving/edge-dynamic.yml`, generated from the JSON by
 `scripts/ci/generate-serving-config.mjs`). The live spec asserts the six headers on every row it can.
 
-`appliedBy` of `config/security-headers.json` names the generator beside the two
-CloudFront functions. The CloudFront sections below, including the association table and
+`appliedBy` of `config/security-headers.json` names the generator and its rules module
+(`scripts/ci/serving-config.mjs`) beside the two CloudFront
+functions. The CloudFront sections below, including the association table and
 `make lint-headers`, describe the current production path and **stay in force until
 S19.9**. See [`serving.md`](serving.md) for the edge contract.
 

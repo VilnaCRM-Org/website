@@ -41,6 +41,8 @@ setup() {
   cp "$PROJECT_ROOT/config/serving-policy.json" "$PROJECT_ROOT/config/routes.json" \
     "$PROJECT_ROOT/config/security-headers.json" "$FIXTURE/config/"
   cp -R "$PROJECT_ROOT/config/serving" "$FIXTURE/config/serving"
+  # The generator also verifies the local serving stack against the policy's `server` block.
+  cp "$PROJECT_ROOT/docker-compose.serving.yml" "$FIXTURE/docker-compose.serving.yml"
 }
 
 # Grows a fixture file by exactly $2 bytes of block comment. Comments are the
@@ -1583,6 +1585,55 @@ JS
   [ "$status" -eq 1 ]
   assert_output_contains '[B2]'
   assert_output_contains 'is not deterministic'
+}
+
+@test "B2 fails when the generator depends on the key order of its inputs" {
+  # The real generator is renamed and wrapped by one that appends the first route key of its
+  # input: stable run to run, different once the gate reverses the keys.
+  mkdir -p "$FIXTURE/scripts/ci"
+  cp "$PROJECT_ROOT/scripts/ci/lint-prod-guardrails.mjs" "$PROJECT_ROOT/scripts/ci/serving-config.mjs" \
+    "$FIXTURE/scripts/ci/"
+  ln -s "$PROJECT_ROOT/node_modules" "$FIXTURE/node_modules"
+  sed -i 's/^export class ServingConfigGenerator /class RealServingConfigGenerator /' \
+    "$FIXTURE/scripts/ci/serving-config.mjs"
+  cat >>"$FIXTURE/scripts/ci/serving-config.mjs" <<'JS'
+
+export class ServingConfigGenerator {
+  constructor(inputs) {
+    this.inputs = inputs;
+    this.real = new RealServingConfigGenerator(inputs);
+  }
+
+  generate() {
+    const out = this.real.generate();
+    return { ...out, toml: `${out.toml}# ${Object.keys(this.inputs.routes)[0]}\n` };
+  }
+}
+JS
+
+  run node "$FIXTURE/scripts/ci/lint-prod-guardrails.mjs" "$FIXTURE"
+  [ "$status" -eq 1 ]
+  assert_output_contains '[B2]'
+  assert_output_contains 'depends on input key order'
+  refute_output_contains 'is not deterministic'
+}
+
+@test "generate-serving-config --check fails when the compose file drifts from the policy server block" {
+  run node "$PROJECT_ROOT/scripts/ci/generate-serving-config.mjs" --check --root "$FIXTURE"
+  [ "$status" -eq 0 ]
+
+  sed -i 's/:8080'"'"'$/:9090'"'"'/; s#/etc/static-web-server/static-web-server.toml#/etc/other/static-web-server.toml#' \
+    "$FIXTURE/docker-compose.serving.yml"
+  run node "$PROJECT_ROOT/scripts/ci/generate-serving-config.mjs" --check --root "$FIXTURE"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'services.sws.ports must publish container port 8080'
+  assert_output_contains 'services.sws.command must be'
+
+  cp "$PROJECT_ROOT/docker-compose.serving.yml" "$FIXTURE/docker-compose.serving.yml"
+  sed -i 's#:/srv/website/site:ro#:/srv/elsewhere:ro#' "$FIXTURE/docker-compose.serving.yml"
+  run node "$PROJECT_ROOT/scripts/ci/generate-serving-config.mjs" --check --root "$FIXTURE"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'services.sws.volumes must mount /srv/website/site read-only'
 }
 
 @test "B2 fails when a serving module is dropped from the path-keyed coverage pins" {

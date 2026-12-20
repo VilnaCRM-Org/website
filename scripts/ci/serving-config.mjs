@@ -18,6 +18,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import yaml from 'js-yaml';
+
 /** Query paths the edge layer requests so the 404 page gets its own cache-control. */
 export const ERROR_PATH_PAGE = '/__errors/404-page';
 export const ERROR_PATH_STATIC = '/__errors/404-static';
@@ -41,6 +43,8 @@ export const SERVING_INPUTS = Object.freeze({
   routes: 'config/routes.json',
   securityHeaders: 'config/security-headers.json',
 });
+/** The local stack that restates the policy's `server` facts; verified, not generated. */
+export const SERVING_COMPOSE = 'docker-compose.serving.yml';
 export const SERVING_OUTPUTS = Object.freeze({
   toml: 'config/serving/static-web-server.toml',
   html: 'config/serving/404.html',
@@ -380,7 +384,11 @@ function routeEntries(routes, policy) {
 export class RewriteTable {
   constructor(routes, policy) {
     requireObject(routes, 'routes');
-    const mapped = routeEntries(routes, policy);
+    // Sorted by source: the sources are exact and unique, so the order carries no meaning and
+    // the output must not depend on the key order of config/routes.json.
+    const mapped = routeEntries(routes, policy).sort((left, right) =>
+      left.source < right.source ? -1 : 1
+    );
     if (mapped.length === 0) {
       throw new Error('routes yield no rewrite; the manifest would serve nothing');
     }
@@ -634,12 +642,68 @@ export class ServingConfigGenerator {
   }
 }
 
-function readJson(root, relativePath) {
+function readText(root, relativePath) {
   const absolute = path.join(root, relativePath);
   if (!fs.existsSync(absolute)) {
     throw new Error(`${relativePath} does not exist`);
   }
-  return JSON.parse(fs.readFileSync(absolute).toString('utf8'));
+  return fs.readFileSync(absolute).toString('utf8');
+}
+
+function readJson(root, relativePath) {
+  return JSON.parse(readText(root, relativePath));
+}
+
+/**
+ * The local serving stack (`docker-compose.serving.yml`) restates three facts the policy
+ * owns: the server port, the served root and the configuration directory. Rather than
+ * generate the compose file, the generator verifies it, so a policy change that leaves the
+ * stack behind fails `make lint-serving-config` instead of surfacing as a dead container.
+ */
+export class ComposeContract {
+  static #VOLUME = /^(.+):(\/[^:]+):ro$/;
+  static #PORT = /(?:^|:)(\d+)$/;
+
+  /** Returns one message per disagreement between the compose text and `server`. */
+  static problems(composeText, server) {
+    let document;
+    try {
+      document = yaml.load(composeText);
+    } catch (error) {
+      return [`${SERVING_COMPOSE} is not valid YAML: ${error.reason}`];
+    }
+    const service = document?.services?.sws;
+    if (!isPlainObject(service)) {
+      return [`${SERVING_COMPOSE} has no services.sws`];
+    }
+    const problems = [];
+    const command = Array.isArray(service.command) ? service.command : [];
+    const expectedCommand = ['--config-file', `${server.configDir}/static-web-server.toml`];
+    if (JSON.stringify(command) !== JSON.stringify(expectedCommand)) {
+      problems.push(
+        `services.sws.command must be ${JSON.stringify(expectedCommand)} ` +
+          `(policy server.configDir), got ${JSON.stringify(command)}`
+      );
+    }
+    const targets = (Array.isArray(service.volumes) ? service.volumes : [])
+      .map(volume => ComposeContract.#VOLUME.exec(String(volume))?.[2])
+      .filter(target => target !== undefined);
+    for (const [label, expected] of [
+      ['server.root', server.root],
+      ['server.configDir', server.configDir],
+    ]) {
+      if (!targets.includes(expected)) {
+        problems.push(`services.sws.volumes must mount ${expected} read-only (policy ${label})`);
+      }
+    }
+    const containerPorts = (Array.isArray(service.ports) ? service.ports : []).map(port =>
+      ComposeContract.#PORT.exec(String(port))?.[1]
+    );
+    if (!containerPorts.includes(String(server.port))) {
+      problems.push(`services.sws.ports must publish container port ${server.port} (policy server.port)`);
+    }
+    return problems;
+  }
 }
 
 /**
@@ -652,11 +716,18 @@ export function runServingConfig({ root, check = false }) {
   const errors = [];
   let generated;
   try {
-    generated = new ServingConfigGenerator({
+    const generator = new ServingConfigGenerator({
       policy: readJson(root, SERVING_INPUTS.policy),
       routes: readJson(root, SERVING_INPUTS.routes),
       securityHeaders: readJson(root, SERVING_INPUTS.securityHeaders).headers,
-    }).generate();
+    });
+    generated = generator.generate();
+    for (const problem of ComposeContract.problems(
+      readText(root, SERVING_COMPOSE),
+      generator.policy.server
+    )) {
+      errors.push(`::error::serving-config: ${problem}`);
+    }
   } catch (error) {
     return { ok: false, notes, errors: [`::error::serving-config: ${error.message}`] };
   }

@@ -24,8 +24,9 @@ rollout is never cached.
 Validators are `Last-Modified` based: the server sends no ETag, and answers
 `If-Modified-Since` with 304 and the six security headers. Pre-compressed `.br` and
 `.gz` siblings are served by `compression-static` with `Vary: accept-encoding` and no
-request-time compression. `src/test/serving/serving.spec.ts` proves every class, the 304
-and the negotiation against a live server and its edge. Everything about S3 and CloudFront
+request-time compression. `src/test/serving/serving.spec.ts` proves every class and the
+304 against a live server and its edge; the `Content-Encoding` negotiation is only
+recorded there, not proven, until T19.16.2 produces the siblings. Everything about S3 and CloudFront
 below stays the description of the current production path **until S19.9**.
 
 ## Who sets what

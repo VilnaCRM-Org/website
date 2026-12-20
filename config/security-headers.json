@@ -4,7 +4,8 @@
   "appliedBy": [
     "scripts/cloudfront_security_headers.js",
     "scripts/cloudfront_routing.js",
-    "scripts/ci/generate-serving-config.mjs"
+    "scripts/ci/generate-serving-config.mjs",
+    "scripts/ci/serving-config.mjs"
   ],
   "headers": {
     "content-security-policy": "frame-ancestors 'none'",

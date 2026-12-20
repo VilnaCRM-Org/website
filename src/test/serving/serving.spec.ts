@@ -1,4 +1,6 @@
-import { existsSync } from 'node:fs';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 
@@ -59,7 +61,7 @@ interface GoodRow {
 // after #333.
 const GOOD_ROWS: readonly GoodRow[] = [
   { path: '/en', contains: 'lang="en"' },
-  { path: '/en/docs/api' },
+  { path: '/en/docs/api', contains: 'Open the interactive API reference' },
   { path: '/' },
   { path: '/en/' },
   { path: '/swagger' },
@@ -241,20 +243,26 @@ test.describe('serving stack', () => {
 
   test.describe('methods other than GET and HEAD', () => {
     for (const method of DENIED_METHODS) {
-      test(`direct ${method} is 405 (OPTIONS 405 or 204) and never 200 with a body`, async () => {
+      test(`direct ${method} is ${method === 'OPTIONS' ? '204 with no body' : '405'}`, async () => {
         const response: RawResponse = await rawRequest(DIRECT_URL, '/', { method });
+        const tokens: string[] = allowTokens(response);
 
-        recorder.record('direct.methods', method, summary(response));
+        // SWS 2.44.4 sends no `Allow` on a 405 (docs/serving.md Q9, a recorded deviation of
+        // WEB-FR-11 for the direct layer; the edge answers 403 before the server). The
+        // answer is recorded; an `Allow` that IS present must never name a mutating method.
+        recorder.record('direct.methods', method, {
+          ...summary(response),
+          allowPresent: tokens.length > 0,
+        });
 
-        const allowed: number[] = method === 'OPTIONS' ? [405, 204] : [405];
-
-        expect(allowed).toContain(response.status);
-
-        if (response.status === 200) {
+        if (method === 'OPTIONS') {
+          expect(response.status).toBe(204);
           expect(response.body.length).toBe(0);
+        } else {
+          expect(response.status).toBe(405);
         }
 
-        for (const token of allowTokens(response)) {
+        for (const token of tokens) {
           expect(FORBIDDEN_ALLOW).not.toContain(token);
         }
       });
@@ -365,6 +373,77 @@ test.describe('serving stack', () => {
           }
         });
       }
+    });
+  }
+});
+
+/**
+ * WEB-FR-13: a configuration that does not parse must stop the server, never serve. Runs
+ * the pinned image (the reference is read from `docker-compose.serving.yml`, so there is
+ * one pin) with a deliberately broken TOML on a container with no network: a non-zero exit
+ * inside the timeout proves it stopped, and the absence of a listener (no network, no
+ * published port, no "listening" line) proves it never served.
+ */
+test.describe('a configuration that does not parse', () => {
+  const COMPOSE_IMAGE: RegExp = /^\s*image:\s*(ghcr\.io\/static-web-server\/\S+)\s*$/m;
+  const TIMEOUT_MS: number = 30_000;
+
+  function runWith(toml: string): SpawnSyncReturns<string> {
+    const image: string | undefined = COMPOSE_IMAGE.exec(
+      readFileSync('docker-compose.serving.yml', 'utf8')
+    )?.[1];
+
+    expect(image).toBeDefined();
+
+    const directory: string = mkdtempSync(join(tmpdir(), 'serving-broken-'));
+
+    try {
+      chmodSync(directory, 0o755);
+      writeFileSync(join(directory, 'broken.toml'), toml, { mode: 0o644 });
+
+      return spawnSync(
+        'docker',
+        [
+          'run',
+          '--rm',
+          '--read-only',
+          '--network',
+          'none',
+          '--user',
+          '65532:65532',
+          '--cap-drop',
+          'ALL',
+          '-v',
+          `${directory}:/etc/static-web-server:ro`,
+          image as string,
+          '--config-file',
+          '/etc/static-web-server/broken.toml',
+        ],
+        { encoding: 'utf8', timeout: TIMEOUT_MS }
+      );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+
+  for (const [name, toml] of [
+    ['an unclosed table', '[general\nport = \n'],
+    ['a value of the wrong type', '[general]\nport = "not-a-port"\n'],
+  ] as const) {
+    test(`${name} exits non-zero within the timeout and never serves`, () => {
+      const result: SpawnSyncReturns<string> = runWith(toml);
+      const output: string = `${result.stdout}${result.stderr}`;
+
+      recorder.record('config.parseFailure', name, {
+        status: result.status,
+        timedOut: result.error !== undefined,
+        listening: /listening/i.test(output),
+      });
+
+      expect(result.error).toBeUndefined();
+      expect(result.status).not.toBeNull();
+      expect(result.status).not.toBe(0);
+      expect(output).not.toMatch(/listening/i);
     });
   }
 });

@@ -12,8 +12,10 @@
  * points the run at another checkout (used by the unit spec). Dependency-free on purpose,
  * like the other generators in this folder.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 
 import { runServingConfig } from './serving-config.mjs';
 
@@ -56,6 +58,15 @@ function main(argv) {
   process.exit(result.ok ? 0 : 1);
 }
 
-if (process.argv[1] === import.meta.filename) {
+/** True when this file is the entry point, also when it is reached through a symlinked path. */
+function isMainModule() {
+  const entry = process.argv[1];
+  return (
+    entry !== undefined &&
+    fs.realpathSync(entry) === fs.realpathSync(fileURLToPath(import.meta.url))
+  );
+}
+
+if (isMainModule()) {
   main(process.argv.slice(2));
 }

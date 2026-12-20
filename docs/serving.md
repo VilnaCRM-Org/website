@@ -50,8 +50,8 @@ reviewed change that re-runs the spec below.
 ### arm64
 
 The index carries an arm64 manifest, but the spike host is amd64 without emulation, so
-the arm64 run is **deferred**. ADR W-23 keeps S19.7 amd64-only until the multi-arch
-milestone (M-WEB); record the arm64 measurement then.
+the arm64 run is **deferred**. Per ADR W-23 and T19.7.3 arm64 follows M-WEB in S24.2: the
+arm64 half of T19.3.1 moves to S24.2, and S19.7 stays amd64-only until then.
 
 ### Registry check (feeds S19.7)
 
@@ -91,7 +91,9 @@ Measured 2026-12-20 on amd64 with static-web-server 2.44.4 against a real `out/`
 - **Q3, escapes and dot segments.** `/%73w.js` is decoded and served as `/sw.js` (200);
   `%2E%2E`, `%2F`, `%25`, `%00` and `/secret%2Ejson` give 404. _Fallback chosen:_ the edge
   fallback. Direct-server hostile rows are recorded, not required (see "Percent-escapes at
-  the edge" for the one deviation).
+  the edge" for the one deviation). The Cloudflare raw-path refusal is tracked by the spec
+  amendment in `specs/546-k8s-static-web-server/` (S19.5 task T19.5.12), and the k3d edge
+  run of the full hostile table is T19.5.13.
 - **Q4, `/.well-known/security.txt`.** `ignore-hidden-files = false` serves it. Other
   dotfiles are kept out by the served-root allow-list and the listing test, not by the
   server.
@@ -113,7 +115,11 @@ Measured 2026-12-20 on amd64 with static-web-server 2.44.4 against a real `out/`
   DELETE and TRACE give 405 with an HTML body, no `Allow` and no configured headers.
   OPTIONS gives 204 with `allow: OPTIONS, HEAD, GET` and the configured headers.
   _Fallback chosen:_ the edge method deny, so the edge never answers 200 and always adds
-  the six headers.
+  the six headers. **Recorded deviation of WEB-FR-11 for the direct layer:** SWS 2.44.4
+  sends no `Allow` on a 405, so the spec asserts 405, records `allowPresent` per method in
+  `test-results/serving-observed.json`, and requires that an `Allow` header, if a later
+  server sends one, excludes POST, PUT, PATCH, DELETE and TRACE. The edge answers 403
+  before the server is reached; the spec amendment is made in the planning bundle.
 - **Q10, precedence.** Built-in `cache-control-headers` is off. For the same header name
   the later `[[advanced.headers]]` entry wins, so `/_next/static/**` is written after
   `**`.
@@ -156,7 +162,9 @@ routers and middlewares run (verified: even a local Yaegi plugin sees `/sw.js`;
 `/sw.js` and are answered as `/sw.js`. Every other hostile row is the 404 shape.
 
 This is a documented deviation from WEB-FR-11 at the local edge, and is visible to the
-owner: the spec records those two rows and asserts that the body equals `/sw.js`
+owner (the Cloudflare rule and the full hostile table at the edge are tracked as T19.5.12
+and T19.5.13 of the spec amendment in `specs/546-k8s-static-web-server/`): the spec
+records those two rows and asserts that the body equals `/sw.js`
 byte for byte (or, if a later Traefik refuses, the 404 shape). The contract is held one
 layer out: a Cloudflare WAF custom rule on
 `raw.http.request.uri.path contains "%"` that answers the 404 (or refuses) before the
@@ -203,6 +211,12 @@ Traefik does not watch `config/serving/edge-dynamic.yml` (`watch: false`). After
 `make generate-serving-config`, run `make start-serving` again: it recreates both containers,
 so the edge reads the regenerated headers and routes.
 
+`SERVING_SITE`, `SERVING_DIRECT_PORT` and `SERVING_EDGE_PORT` are exported to Compose, which
+interpolates them (defaults `.serving/site`, `18080`, `18081`), so an override of any of them
+reaches the stack, the readiness probes and the spec alike. The container port, the served
+root and the config directory in `docker-compose.serving.yml` come from the policy `server`
+block; `make lint-serving-config` fails when they disagree.
+
 By hand, on the host (the stack publishes on the host's loopback, which the dev and
 Playwright containers cannot reach, so every serving target is host-only and needs the
 host's `node_modules` and Playwright install):
@@ -228,9 +242,12 @@ What the spec covers:
   `max-age=60` or `no-store` under `/_next/static/`, six headers, marker and `noindex`;
   HEAD the same without a body). Direct-server rows are recorded and only checked for
   "never 5xx", because of Q3.
-- Methods other than GET and HEAD: direct 405 (OPTIONS 405 or 204) with an `Allow`
-  that excludes POST, PUT, PATCH, DELETE and TRACE; edge 403 or 405, never 200, six
-  headers.
+- Methods other than GET and HEAD: direct 405 (OPTIONS 204 with an empty body), `Allow`
+  recorded as `allowPresent` and, when present, free of POST, PUT, PATCH, DELETE and
+  TRACE (Q9 deviation); edge 403 or 405, never 200, six headers.
 - Cache classes, 304 on `If-Modified-Since` and pre-compressed siblings.
+- WEB-FR-13: the pinned image (read from `docker-compose.serving.yml`) started on a
+  deliberately broken TOML exits non-zero within 30 seconds and never listens. It needs
+  Docker on the host and runs in the build-artifact serving job.
 
 `make test-a11y` scans the generated 404 with axe, contrast included, with no allow-list.

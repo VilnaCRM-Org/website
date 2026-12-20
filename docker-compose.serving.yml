@@ -3,8 +3,12 @@
 # gateway until S19.5. Nothing here is a deployed artifact; the digests below are
 # the pins S19.7 builds on (docs/serving.md).
 #
-#   direct server  http://127.0.0.1:18080   (SERVING_DIRECT_URL)
-#   edge           http://127.0.0.1:18081   (SERVING_EDGE_URL)
+#   direct server  http://127.0.0.1:18080   (host port SERVING_DIRECT_PORT)
+#   edge           http://127.0.0.1:18081   (host port SERVING_EDGE_PORT)
+# The served root is SERVING_SITE (default ./.serving/site). The Makefile exports all three,
+# so `make start-serving SERVING_EDGE_PORT=...` and the compose file cannot drift. The port
+# 8080, the root and the config directory below come from config/serving-policy.json
+# `server`; `make lint-serving-config` fails when they disagree.
 #
 # Topology: no compose network is created. Developer hosts whose Docker address
 # pools are exhausted cannot create one, and a user-defined network is not needed
@@ -24,7 +28,7 @@ services:
     container_name: website-serving-sws
     pull_policy: missing
     # The image has no shell, so there is no in-container healthcheck: the
-    # host-side wait polls /health (make test-serving), and `edge` only depends on
+    # host-side wait polls /health (`make start-serving`), and `edge` only depends on
     # the container having started.
     user: '65532:65532'
     read_only: true
@@ -35,12 +39,12 @@ services:
       - no-new-privileges:true
     command: ['--config-file', '/etc/static-web-server/static-web-server.toml']
     volumes:
-      - ./.serving/site:/srv/website/site:ro
+      - ${SERVING_SITE:-./.serving/site}:/srv/website/site:ro
       - ./config/serving:/etc/static-web-server:ro
     ports:
-      - '127.0.0.1:18080:8080'
+      - '127.0.0.1:${SERVING_DIRECT_PORT:-18080}:8080'
       # The edge shares this network namespace, so its entrypoint is published here.
-      - '127.0.0.1:18081:8081'
+      - '127.0.0.1:${SERVING_EDGE_PORT:-18081}:8081'
     restart: 'no'
 
   edge:

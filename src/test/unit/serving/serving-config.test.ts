@@ -31,8 +31,10 @@ import {
   RewriteSources,
   RewriteTable,
   SECURITY_HEADER_NAMES,
+  SERVING_COMPOSE,
   SERVING_INPUTS,
   SERVING_OUTPUTS,
+  ComposeContract,
   ServingConfigGenerator,
   ServingPolicy,
   TomlWriter,
@@ -49,6 +51,9 @@ const EDGE_PATH: string = path.join(REPO_ROOT, 'scripts/cloudfront_routing.js');
 function readJson(relativePath: string): unknown {
   return JSON.parse(fs.readFileSync(path.join(REPO_ROOT, relativePath), 'utf8'));
 }
+
+/** Every file `runServingConfig` reads: the three JSON inputs and the compose file it verifies. */
+const ALL_INPUTS: readonly string[] = [...Object.values(SERVING_INPUTS), SERVING_COMPOSE];
 
 const rawPolicy = readJson(SERVING_INPUTS.policy) as Record<string, unknown>;
 const rawRoutes = readJson(SERVING_INPUTS.routes) as Record<string, string>;
@@ -1021,7 +1026,7 @@ describe('runServingConfig on a checkout copy', () => {
   let root: string;
 
   function copyInputs(target: string): void {
-    for (const relativePath of Object.values(SERVING_INPUTS)) {
+    for (const relativePath of ALL_INPUTS) {
       fs.mkdirSync(path.dirname(path.join(target, relativePath)), { recursive: true });
       fs.copyFileSync(path.join(REPO_ROOT, relativePath), path.join(target, relativePath));
     }
@@ -1131,14 +1136,17 @@ describe('runServingConfig on a checkout copy', () => {
     expect(fs.readFileSync(outputPath('toml'), 'utf8')).not.toContain('/swagger.html');
   });
 
-  test.each(Object.entries(SERVING_INPUTS))('reports a missing %s input', (_kind, relativePath) => {
-    fs.rmSync(path.join(root, relativePath));
-    expect(runServingConfig({ root })).toEqual({
-      ok: false,
-      notes: [],
-      errors: [`::error::serving-config: ${relativePath} does not exist`],
-    });
-  });
+  test.each([...Object.entries(SERVING_INPUTS), ['compose', SERVING_COMPOSE]])(
+    'reports a missing %s input',
+    (_kind, relativePath) => {
+      fs.rmSync(path.join(root, relativePath));
+      expect(runServingConfig({ root })).toEqual({
+        ok: false,
+        notes: [],
+        errors: [`::error::serving-config: ${relativePath} does not exist`],
+      });
+    }
+  );
 
   test('reports an invalid policy as an error line without writing', () => {
     const policyPath = path.join(root, SERVING_INPUTS.policy);
@@ -1173,6 +1181,121 @@ describe('runServingConfig on a checkout copy', () => {
   });
 });
 
+describe('RewriteTable ordering', () => {
+  test('emits the same entries whatever the key order of the route manifest', () => {
+    const policy = new ServingPolicy(rawPolicy);
+    const forward = Object.fromEntries(Object.entries(rawRoutes));
+    const backward = Object.fromEntries(Object.entries(rawRoutes).reverse());
+    expect(Object.keys(backward)).not.toEqual(Object.keys(forward));
+    const table = new RewriteTable(backward, policy);
+    expect(table.entries()).toEqual(new RewriteTable(forward, policy).entries());
+    const routed = table.routes.map((entry: { source: string }) => entry.source);
+    expect(routed).toEqual([...routed].sort());
+  });
+});
+
+describe('ComposeContract', () => {
+  const server = { port: 8080, root: '/srv/website/site', configDir: '/etc/static-web-server' };
+  const committed = fs.readFileSync(path.join(REPO_ROOT, SERVING_COMPOSE), 'utf8');
+
+  function compose(sws: Record<string, unknown> | null): string {
+    return JSON.stringify({ services: sws === null ? {} : { sws } });
+  }
+
+  const DOLLAR = '$';
+  const good = {
+    command: ['--config-file', '/etc/static-web-server/static-web-server.toml'],
+    volumes: [
+      `${DOLLAR}{SERVING_SITE:-./.serving/site}:/srv/website/site:ro`,
+      './config/serving:/etc/static-web-server:ro',
+    ],
+    ports: [`127.0.0.1:${DOLLAR}{SERVING_DIRECT_PORT:-18080}:8080`],
+  };
+
+  test('the committed compose file agrees with the policy', () => {
+    expect(ComposeContract.problems(committed, rawPolicy.server as typeof server)).toEqual([]);
+    expect(ComposeContract.problems(compose(good), server)).toEqual([]);
+  });
+
+  test('names the command when the config path or the flag differs', () => {
+    expect(
+      ComposeContract.problems(
+        compose({ ...good, command: ['--config-file', '/etc/other/static-web-server.toml'] }),
+        server
+      )
+    ).toEqual([
+      'services.sws.command must be ' +
+        '["--config-file","/etc/static-web-server/static-web-server.toml"] ' +
+        '(policy server.configDir), got ["--config-file","/etc/other/static-web-server.toml"]',
+    ]);
+    expect(ComposeContract.problems(compose({ ...good, command: 'x' }), server)).toEqual([
+      expect.stringContaining('got []'),
+    ]);
+  });
+
+  test('names each volume target that is not mounted read-only', () => {
+    expect(
+      ComposeContract.problems(
+        compose({ ...good, volumes: ['./a:/srv/other:ro', './b:/etc/static-web-server:rw'] }),
+        server
+      )
+    ).toEqual([
+      'services.sws.volumes must mount /srv/website/site read-only (policy server.root)',
+      'services.sws.volumes must mount /etc/static-web-server read-only (policy server.configDir)',
+    ]);
+    expect(ComposeContract.problems(compose({ ...good, volumes: 'x' }), server)).toHaveLength(2);
+  });
+
+  test('names the container port when it is not published', () => {
+    const expected = ['services.sws.ports must publish container port 8080 (policy server.port)'];
+    expect(ComposeContract.problems(compose({ ...good, ports: ['18080:9090'] }), server)).toEqual(
+      expected
+    );
+    expect(ComposeContract.problems(compose({ ...good, ports: ['8080:80801'] }), server)).toEqual(
+      expected
+    );
+    expect(ComposeContract.problems(compose({ ...good, ports: 'x' }), server)).toEqual(expected);
+    expect(ComposeContract.problems(compose({ ...good, ports: [18081, 8080] }), server)).toEqual(
+      []
+    );
+  });
+
+  test('reports YAML that does not parse and a missing server service', () => {
+    expect(ComposeContract.problems('a: [', server)).toEqual([
+      expect.stringMatching(/^docker-compose\.serving\.yml is not valid YAML: .+/),
+    ]);
+    const missing = ['docker-compose.serving.yml has no services.sws'];
+    expect(ComposeContract.problems(compose(null), server)).toEqual(missing);
+    expect(ComposeContract.problems('42', server)).toEqual(missing);
+    expect(ComposeContract.problems('services:\n  sws: [a]\n', server)).toEqual(missing);
+  });
+
+  test('runServingConfig fails in both modes when the compose file drifts from the policy', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'serving-compose-'));
+    try {
+      for (const relativePath of ALL_INPUTS) {
+        fs.mkdirSync(path.dirname(path.join(root, relativePath)), { recursive: true });
+        fs.copyFileSync(path.join(REPO_ROOT, relativePath), path.join(root, relativePath));
+      }
+      expect(runServingConfig({ root }).ok).toBe(true);
+      fs.writeFileSync(
+        path.join(root, SERVING_COMPOSE),
+        committed.replace(':/srv/website/site:ro', ':/srv/elsewhere:ro')
+      );
+      for (const check of [true, false]) {
+        const result = runServingConfig({ root, check });
+        expect(result.ok).toBe(false);
+        expect(result.errors).toEqual([
+          '::error::serving-config: services.sws.volumes must mount /srv/website/site ' +
+            'read-only (policy server.root)',
+        ]);
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the generate-serving-config CLI', () => {
   test('--check passes on the committed artefacts without writing', () => {
     const before = fs.readFileSync(path.join(REPO_ROOT, SERVING_OUTPUTS.toml), 'utf8');
@@ -1184,13 +1307,26 @@ describe('the generate-serving-config CLI', () => {
     expect(fs.readFileSync(path.join(REPO_ROOT, SERVING_OUTPUTS.toml), 'utf8')).toBe(before);
   });
 
+  test('runs as the entry point when invoked through a symlinked path', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'serving-cli-link-'));
+    try {
+      const link = path.join(directory, 'generate.mjs');
+      fs.symlinkSync(CLI_PATH, link);
+      const result = spawnSync(process.execPath, [link, '--check'], {
+        cwd: REPO_ROOT,
+        encoding: 'utf8',
+      });
+      expect(result.stdout).toContain('already up to date');
+      expect(result.status).toBe(0);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   test('--check exits 1 and names the make target when an artefact is stale', () => {
     const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'serving-cli-'));
     try {
-      for (const relativePath of [
-        ...Object.values(SERVING_INPUTS),
-        ...Object.values(SERVING_OUTPUTS),
-      ]) {
+      for (const relativePath of [...ALL_INPUTS, ...Object.values(SERVING_OUTPUTS)]) {
         fs.mkdirSync(path.dirname(path.join(copy, relativePath)), { recursive: true });
         fs.copyFileSync(path.join(REPO_ROOT, relativePath), path.join(copy, relativePath));
       }
@@ -1210,7 +1346,7 @@ describe('the generate-serving-config CLI', () => {
   test('without --check it regenerates a stale copy and exits 0', () => {
     const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'serving-cli-'));
     try {
-      for (const relativePath of Object.values(SERVING_INPUTS)) {
+      for (const relativePath of ALL_INPUTS) {
         fs.mkdirSync(path.dirname(path.join(copy, relativePath)), { recursive: true });
         fs.copyFileSync(path.join(REPO_ROOT, relativePath), path.join(copy, relativePath));
       }

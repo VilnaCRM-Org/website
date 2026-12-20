@@ -1470,10 +1470,51 @@ describe('ServedRootBuilder', () => {
       expect(result.errors).toEqual([]);
       expect(fs.existsSync(path.join(dest, 'index.html'))).toBe(true);
       expect(stagingLeftovers(dest)).toEqual([]);
-      // Readable by another user (the container), as a plain mkdir would have made it.
-      expect(fs.statSync(dest).mode.toString(8).slice(-3)).toBe(
-        (0o777 - process.umask()).toString(8)
-      );
+    });
+
+    test('pins 0755 on directories and 0644 on files whatever the umask or source mode', () => {
+      const out = makeOut('r1');
+      fs.chmodSync(path.join(out, 'index.html'), 0o600);
+      const dest = path.join(tmp(), 'site');
+      const previous = process.umask(0o077);
+      try {
+        expect(build({ out, dest }).errors).toEqual([]);
+      } finally {
+        process.umask(previous);
+      }
+      const modeOf = (target: string) => (fs.statSync(target).mode % 0o1000).toString(8);
+      const walk = (dir: string): string[] =>
+        fs
+          .readdirSync(dir, { withFileTypes: true })
+          .flatMap(child =>
+            child.isDirectory()
+              ? [path.join(dir, child.name), ...walk(path.join(dir, child.name))]
+              : [path.join(dir, child.name)]
+          );
+      const all = walk(dest);
+      const directories = all.filter(item => fs.statSync(item).isDirectory());
+      expect(directories.length).toBeGreaterThan(0);
+      expect(modeOf(dest)).toBe('755');
+      expect(directories.map(modeOf)).toEqual(directories.map(() => '755'));
+      const files = all.filter(item => fs.statSync(item).isFile());
+      expect(files.map(modeOf)).toEqual(files.map(() => '644'));
+    });
+
+    test('writes the manifest only after the root is renamed into place', () => {
+      const base = tmp();
+      const dest = path.join(base, 'site');
+      const manifestPath = path.join(base, 'meta', 'retention.json');
+      const spy = jest.spyOn(fs, 'renameSync').mockImplementation(() => {
+        throw new Error('rename refused');
+      });
+      try {
+        expect(() => build({ out: makeOut('r1'), dest, manifestPath })).toThrow('rename refused');
+      } finally {
+        spy.mockRestore();
+      }
+      expect(fs.existsSync(manifestPath)).toBe(false);
+      expect(fs.existsSync(dest)).toBe(false);
+      expect(stagingLeftovers(dest)).toEqual([]);
     });
 
     test('a failed listing publishes nothing and cleans its staging directory', () => {

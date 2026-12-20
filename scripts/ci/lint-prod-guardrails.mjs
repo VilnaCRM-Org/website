@@ -897,6 +897,24 @@ function generateServingConfig(assertion, inputs) {
   }
 }
 
+// A deep copy through JSON text whose every object has its keys in reverse insertion order.
+function reverseKeyOrder(value) {
+  const reverse = item => {
+    if (Array.isArray(item)) {
+      return item.map(reverse);
+    }
+    if (item !== null && typeof item === 'object') {
+      return Object.fromEntries(
+        Object.entries(item)
+          .reverse()
+          .map(([key, child]) => [key, reverse(child)])
+      );
+    }
+    return item;
+  };
+  return reverse(JSON.parse(JSON.stringify(value)));
+}
+
 // One regeneration per run, shared by B2 and D2 once B2 has proved it deterministic.
 let servingRegeneration = null;
 
@@ -924,6 +942,20 @@ function assertServingConfigGenerated() {
       );
     }
   });
+  // Key order is not an input: the same data re-parsed with every object's keys reversed
+  // must regenerate byte-identical output, or the generator depends on property order.
+  const shuffled = generateServingConfig('B2', reverseKeyOrder(inputs));
+  if (shuffled !== null) {
+    kinds.forEach(kind => {
+      if (first[kind] !== shuffled[kind]) {
+        fail(
+          'B2',
+          `the serving-config generator depends on input key order: reversing the keys of ` +
+            `the inputs changes the ${kind} output.`
+        );
+      }
+    });
+  }
   servingRegeneration = first;
   Object.values(SERVING_OUTPUTS).forEach(relative => {
     if (readIfPresent(relative) === null) {

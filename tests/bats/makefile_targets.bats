@@ -1849,12 +1849,15 @@ JSON
 @test "build-served-root clears the destination and builds from out/ with an explicit release identity" {
   mkdir -p "$MAKEFILE_SANDBOX/out" "$MAKEFILE_SANDBOX/.serving/site"
   : > "$MAKEFILE_SANDBOX/.serving/site/leftover.txt"
+  : > "$MAKEFILE_SANDBOX/.serving/retention-manifest.json"
   reset_command_log
 
   run_make_target build-served-root SERVING_RELEASE=abc123 SERVING_RELEASE_DATE=2026-12-20T10:00:00Z
   [ "$status" -eq 0 ]
   # The CLI refuses a non-empty destination, so a previous build must be gone.
   [ ! -e "$MAKEFILE_SANDBOX/.serving/site/leftover.txt" ]
+  # A stale manifest must not survive a build that fails before writing its own.
+  [ ! -e "$MAKEFILE_SANDBOX/.serving/retention-manifest.json" ]
   assert_log_contains 'node scripts/ci/build-served-root.mjs out .serving/site --manifest .serving/retention-manifest.json --release abc123 --release-date 2026-12-20T10:00:00Z'
 }
 
@@ -1923,6 +1926,29 @@ STUB
   [ "$status" -ne 0 ]
   assert_output_contains 'http://127.0.0.1:18080/health did not answer after 2 tries'
   assert_log_contains 'docker compose -f docker-compose.serving.yml logs --no-color'
+}
+
+@test "start-serving hands the site and host-port overrides to compose and probes the same ports" {
+  mkdir -p "$MAKEFILE_SANDBOX/custom/site"
+  cat > "$STUB_BIN_DIR/docker" <<'STUB'
+#!/usr/bin/env bash
+printf 'docker %s SITE=%s DIRECT=%s EDGE=%s\n' "$*" "${SERVING_SITE:-}" "${SERVING_DIRECT_PORT:-}" "${SERVING_EDGE_PORT:-}" >> "${COMMAND_LOG:?}"
+STUB
+  chmod +x "$STUB_BIN_DIR/docker"
+  reset_command_log
+
+  run_make_target start-serving SERVING_SITE=custom/site SERVING_DIRECT_PORT=19080 SERVING_EDGE_PORT=19081
+  [ "$status" -eq 0 ]
+  assert_log_contains 'up -d --force-recreate SITE=custom/site DIRECT=19080 EDGE=19081'
+  assert_log_contains 'http://127.0.0.1:19080/health'
+  assert_log_contains 'http://127.0.0.1:19081/health'
+
+  # The defaults reach compose too, so the file's own `:-` fallbacks are never the only source.
+  reset_command_log
+  mkdir -p "$MAKEFILE_SANDBOX/.serving/site"
+  run_make_target start-serving
+  [ "$status" -eq 0 ]
+  assert_log_contains 'SITE=.serving/site DIRECT=18080 EDGE=18081'
 }
 
 @test "stop-serving takes the serving compose project down" {

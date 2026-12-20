@@ -42,6 +42,8 @@ const COMPRESSIBLE_EXTENSIONS = Object.freeze([
 const REFUSED_EXTENSIONS = Object.freeze(['json', 'map']);
 const MANIFEST_SCHEMA = 1;
 const DAY_MS = 86_400_000;
+const DIRECTORY_MODE = 0o755;
+const FILE_MODE = 0o644;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f\\%]/;
 const IMAGE_DIGEST = /^(?:sha256:)?[0-9a-f]{64}$/;
 
@@ -523,6 +525,23 @@ class Fs {
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.copyFileSync(source, destination, fs.constants.COPYFILE_EXCL);
   }
+
+  /**
+   * Gives every directory under `root` (and `root` itself) mode 0755 and every file 0644,
+   * whatever the builder's umask or the mode of the source: the image user is not the
+   * builder, so the published root must be world-readable and never writable.
+   */
+  static normalizeModes(root) {
+    fs.chmodSync(root, DIRECTORY_MODE);
+    for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+      const child = path.join(root, entry.name);
+      if (entry.isDirectory()) {
+        Fs.normalizeModes(child);
+      } else {
+        fs.chmodSync(child, FILE_MODE);
+      }
+    }
+  }
 }
 
 export class ServedRootBuilder {
@@ -579,9 +598,7 @@ export class ServedRootBuilder {
 
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     const staging = fs.mkdtempSync(`${dest}.staging-`);
-    // mkdtemp makes the directory 0700; the published root must have the mode mkdir would give
-    // it, or a container user other than the builder could not read it.
-    fs.chmodSync(staging, 0o777 - process.umask());
+    // mkdtemp makes the directory 0700; the modes are fixed explicitly after the copy.
     let errors;
     let listing;
     try {
@@ -601,6 +618,7 @@ export class ServedRootBuilder {
         }
       }
 
+      Fs.normalizeModes(staging);
       listing = Fs.walk(staging);
       errors = ListingVerifier.verify({
         listing,
@@ -612,9 +630,9 @@ export class ServedRootBuilder {
         allowList,
       });
       if (errors.length === 0) {
+        fs.renameSync(staging, dest);
         fs.mkdirSync(path.dirname(manifestFile), { recursive: true });
         fs.writeFileSync(manifestFile, `${JSON.stringify(plan.manifest, null, 2)}\n`);
-        fs.renameSync(staging, dest);
       }
     } finally {
       fs.rmSync(staging, { recursive: true, force: true });

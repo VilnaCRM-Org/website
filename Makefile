@@ -795,8 +795,14 @@ SERVING_MANIFEST       ?= $(SERVING_DIR)/retention-manifest.json
 SERVING_RELEASE        ?= $(shell git rev-parse HEAD 2>/dev/null)
 SERVING_RELEASE_DATE   ?= $(shell TZ=UTC git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd HEAD 2>/dev/null)
 SERVING_COMPOSE         = $(DOCKER_COMPOSE) -f docker-compose.serving.yml
-SERVING_DIRECT_URL     ?= http://127.0.0.1:18080
-SERVING_EDGE_URL       ?= http://127.0.0.1:18081
+# Host ports of the two layers. docker-compose.serving.yml interpolates SERVING_SITE and these
+# ports, so an override reaches the stack and the readiness/spec URLs below alike. The URLs can
+# still be overridden alone to aim the spec at another deployment (the k3d run of S19.5).
+SERVING_DIRECT_PORT    ?= 18080
+SERVING_EDGE_PORT      ?= 18081
+SERVING_DIRECT_URL     ?= http://127.0.0.1:$(SERVING_DIRECT_PORT)
+SERVING_EDGE_URL       ?= http://127.0.0.1:$(SERVING_EDGE_PORT)
+export SERVING_SITE SERVING_DIRECT_PORT SERVING_EDGE_PORT
 SERVING_WAIT_TRIES     ?= 60
 # Bound each readiness probe, as wait-for-prod does: a listener that accepts and never answers
 # would otherwise block the first curl and SERVING_WAIT_TRIES would never be reached.
@@ -806,7 +812,7 @@ SERVING_PROBE_MAX_TIME ?= 10
 build-served-root: ## Build the static-server root (.serving/site) and its retention manifest from ./out (S19.3) — host-only
 	@test -d "$(OUT_DIR)" || { echo "build-served-root: $(OUT_DIR)/ is missing; run 'make build-out' first" >&2; exit 1; }
 	@[ -n "$(SERVING_RELEASE)" ] && [ -n "$(SERVING_RELEASE_DATE)" ] || { echo "build-served-root: no git HEAD to name the release; pass SERVING_RELEASE and SERVING_RELEASE_DATE" >&2; exit 1; }
-	rm -rf "$(SERVING_SITE)"
+	rm -rf "$(SERVING_SITE)" "$(SERVING_MANIFEST)"
 	node scripts/ci/build-served-root.mjs "$(OUT_DIR)" "$(SERVING_SITE)" --manifest "$(SERVING_MANIFEST)" --release "$(SERVING_RELEASE)" --release-date "$(SERVING_RELEASE_DATE)"
 
 # Host-only in either EXEC_MODE: the stack publishes on the host's loopback (compose creates

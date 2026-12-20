@@ -9,6 +9,7 @@ export const UNMAPPED_ROUTES: readonly string[];
 export const SECURITY_HEADER_NAMES: readonly string[];
 export const FORBIDDEN_EXTENSIONS: readonly string[];
 export const SERVING_INPUTS: Readonly<{ policy: string; routes: string; securityHeaders: string }>;
+export const SERVING_COMPOSE: 'docker-compose.serving.yml';
 export const SERVING_OUTPUTS: Readonly<{ toml: string; html: string; edge: string }>;
 export const GENERATED_NOTICE: string;
 
@@ -165,3 +166,7 @@ export interface ServingConfigResult {
 }
 
 export function runServingConfig(options: { root: string; check?: boolean }): ServingConfigResult;
+
+export declare const ComposeContract: {
+  problems(composeText: string, server: ServerPolicy): string[];
+};
