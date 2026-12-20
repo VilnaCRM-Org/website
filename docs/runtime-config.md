@@ -254,9 +254,10 @@ sandbox against a real `bun x next build` export, not estimated):
   took ~35 s end to end), not this init step.
 - **Startup-probe note.** Config validation, the production-loopback guard and the
   target-dir safety check all run before `copyBuildOutput` starts and leave the target
-  untouched on failure. A failure in `copyBuildOutput` or `renderAll` themselves — a
-  malformed later HTML document, or an I/O error — still exits non-zero, but only after
-  the copy has already started, and can leave the target incomplete; that is safe only
+  untouched on failure; so does a missing source directory, which `copyBuildOutput` checks
+  before it empties or writes anything. A failure after the copy has started — an I/O error
+  inside `copyBuildOutput`, or a malformed later HTML document in `renderAll` — still exits
+  non-zero, but can leave the target incomplete; that is safe only
   because the orchestrator must treat this step the way it treats any init container: the
   pod must not become `Ready` (and the main container must not start serving) until the
   init step exits `0`, so a non-zero exit blocks startup rather than letting the web

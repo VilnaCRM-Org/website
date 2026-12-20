@@ -123,9 +123,9 @@ locale and the contact/policy links.
   S19.3/S7.8 picks, the orchestrator's startup/readiness probe must not mark the pod Ready
   until this step exits `0`: config validation, the production-loopback guard and the
   target-dir safety check all run before any copy or write and leave the target untouched
-  on failure, but a copy or rewrite failure (a malformed later HTML document, or an I/O
-  error) exits non-zero only after `copyBuildOutput` has already started and can leave the
-  target incomplete — that is safe only because the init container's non-zero exit keeps
+  on failure (so does a missing source directory, which `copyBuildOutput` checks before it
+  writes anything), but a failure after the copy has started (an I/O error, or a malformed
+  later HTML document) exits non-zero and can leave the target incomplete — that is safe only because the init container's non-zero exit keeps
   the pod from becoming Ready, so the incomplete mount is never served.
 - `src/config/env.ts`'s https-or-loopback transport check (#378) now has two copies in
   spirit — one on the remaining build-time locale/contact fields (none of which need it)
