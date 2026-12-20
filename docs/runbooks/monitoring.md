@@ -168,12 +168,20 @@ container starts, so the same built image serves every environment.
   **`0.1` in a production build**, `1.0` in development. To change the production rate, set
   `RUNTIME_SENTRY_TRACES_SAMPLE_RATE` in the container's environment and restart it; `0`
   switches tracing off. Errors are never sampled.
-  No container sets `RUNTIME_SENTRY_DSN` today, and — more fundamentally — the init step
-  that would rewrite the document with it is not wired into this repository's `production`
-  Dockerfile stage or its deploy path at all yet (S19.3/S7.8, `docs/runtime-config.md`), so
-  the exported document still carries `NEUTRAL_RUNTIME_CONFIG`'s empty placeholder
-  (`src/config/runtime/defaults.ts`) everywhere, and the SDK builds with `enabled: false`
-  and sends nothing.
+  No container sets `RUNTIME_SENTRY_DSN` today. The `production` Dockerfile stage's own
+  `CMD` always runs the init step that rewrites the document (issue #571 item 1,
+  unconditionally since pass 17, `docs/runtime-config.md`), since the render step
+  validates and writes every `RUNTIME_*` field in a single pass — but
+  `RUNTIME_GRAPHQL_API_URL` (the schema's one required field) is the only one of the five
+  that now has a checked-in default (the real production GraphQL endpoint, when unset or
+  empty); `RUNTIME_SENTRY_DSN` has none, so it still renders as the empty string unless an
+  operator sets it explicitly. Nothing in this repository's CI or deploy tooling sets
+  `RUNTIME_SENTRY_DSN` on a deployed container yet, and the Kubernetes init-container +
+  `emptyDir` wiring (S19.3/S7.8) remains a separate, deferred concern — so in practice the
+  rendered document still carries an empty `sentryDsn` everywhere today (it is no longer
+  `NEUTRAL_RUNTIME_CONFIG`'s placeholder once a container actually runs the `CMD`, since
+  that now always renders, but the rendered `sentryDsn` field is itself empty by default),
+  and the SDK builds with `enabled: false` and sends nothing.
   Handled errors — the sign-up path, a caught Apollo GraphQL/network error
   (`src/features/landing/api/graphql/apollo.ts`'s `ErrorLink`, which
   only reports and never retries) and an uncaught render crash — carry the same static
@@ -212,11 +220,22 @@ container starts, so the same built image serves every environment.
   `console.log`/`debug` from the production bundle but keeps `console.error` and
   `console.warn`, so the browser console is still a diagnostic channel on a live page.
 
-What unblocks each, once S19.3/S7.8 wires an init step into a path that actually runs it:
-a maintainer sets `RUNTIME_SENTRY_DSN` and `RUNTIME_ANALYTICS_ID` in the container's
-environment at start time. Both are public client-side keys; unlike the old
-`NEXT_PUBLIC_*` shape, they are never baked into the static export or committed to an
-`.env*` file — see [`docs/runtime-config.md`](../runtime-config.md). `make lint-runtime-config`
+What unblocks each: a maintainer sets `RUNTIME_SENTRY_DSN` and `RUNTIME_ANALYTICS_ID` in
+the deployed container's environment at start time — the `production` Dockerfile image's
+`CMD` already runs the render step itself unconditionally (issue #571 item 1, always
+since pass 17), so neither one needs `RUNTIME_GRAPHQL_API_URL` to be set deliberately any
+more: that variable now defaults to the real production GraphQL endpoint on its own when
+left unset, which is exactly what let the render step start running unconditionally
+(`docs/runtime-config.md`'s "Pass 17" section). What is still missing is any CI or deploy
+tooling in this repository that actually sets `RUNTIME_SENTRY_DSN` / `RUNTIME_ANALYTICS_ID`
+on a deployed container, and the Kubernetes init-container + `emptyDir` wiring a future
+orchestrated deployment would use (S19.3/S7.8) remains deferred. Both `RUNTIME_SENTRY_DSN`
+and `RUNTIME_ANALYTICS_ID` are public client-side keys; unlike the old `NEXT_PUBLIC_*`
+shape, they are never baked into the static export or committed to an `.env*` file —
+`RUNTIME_GRAPHQL_API_URL` is the one exception, now checked into `.env.production` as its
+production default for exactly the reason above — see
+[`docs/runtime-config.md`](../runtime-config.md).
+`make lint-runtime-config`
 scans a built `out/` for the current build environment's VALUE of each of the six migrated
 `NEXT_PUBLIC_*` names (skipping any left unset, the normal case now that nothing sets
 them), so it catches a value actually left in the bundle — not, by itself, an

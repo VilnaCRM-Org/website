@@ -22,12 +22,25 @@ build-time `NEXT_PUBLIC_*` variable: `RUNTIME_GRAPHQL_API_URL` is validated by
 attaches trace headers to) is held to the same rule — a cleartext remote host is not
 something to hand trace headers to either. A malformed or cleartext-remote value fails
 `scripts/render-runtime-config.mjs` at container start rather than shipping, which is what
-makes a bad value a deploy-time signal instead of a silent production no-op — **once an
-init step actually invokes that script** (`docs/runtime-config.md`, `docs/adr/0017-runtime-config-seam.md`).
-Today neither the `production` Dockerfile stage nor the deploy path runs it, so every
-document they ship still carries the neutral `.invalid` placeholder rather than a validated
-endpoint; wiring the init step in is S19.3/S7.8's job. The shape of the matching pattern is
-explained in `docs/extending-the-website.md`.
+makes a bad value a deploy-time signal instead of a silent production no-op — **whenever
+an init step actually invokes that script** (`docs/runtime-config.md`,
+`docs/adr/0017-runtime-config-seam.md`). The `production` Dockerfile stage's own `CMD`
+now does this unconditionally (issue #571 item 1, always since pass 17): a container
+started with `RUNTIME_GRAPHQL_API_URL` unset or empty no longer serves `out/` with the
+neutral `.invalid` placeholder — it defaults the variable to the real production
+endpoint, `https://api.vilnacrm.com/graphql`, and renders and validates that instead,
+warning on stderr that it did so. This closed a real gap, not a hypothetical one: the
+external AWS CodePipeline that used to bake that exact value into the static export at
+build time no longer exists (the accounts it deployed through were emptied), so a
+Docker/Compose deploy of this image is the one checked-in path left that can serve the
+site, and the old fallback silently shipped a broken sign-up form on any such deploy that
+forgot to set the variable. **A test or staging deploy of this image must set
+`RUNTIME_GRAPHQL_API_URL` itself** to its own endpoint, or it now gets production traffic
+by default — `docker-compose.test.yml`'s `prod` service does this for every e2e/visual/
+memory-leak/load-testing CI job (see that file's comment on the service). No CI or deploy
+tooling in this repository sets `RUNTIME_*` on a real deployed container yet, and the
+Kubernetes init-container + `emptyDir` wiring (S19.3/S7.8) remains deferred. The shape of
+the matching pattern is explained in `docs/extending-the-website.md`.
 
 ## F2 — Links that open a new browsing context
 

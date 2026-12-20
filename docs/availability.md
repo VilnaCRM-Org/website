@@ -35,12 +35,24 @@ push to main ──▶ deploy.yml ──▶ CodePipeline (AWS) ──▶ S3 buck
   the AWS account. Both are retired now that the account is empty.
 - **The sign-up form** is the one dynamic dependency: it posts to the user-service
   GraphQL endpoint, read from a runtime-config data block (`RUNTIME_GRAPHQL_API_URL`,
-  [`docs/runtime-config.md`](runtime-config.md)) rather than webpack-inlined. The init step
-  that rewrites that block with a real endpoint is not wired into this deploy path yet
-  (S19.3/S7.8) — until it is, the published export still carries the neutral `.invalid`
-  placeholder, exactly as `pages/_document.tsx` always embeds it. Once wired, the
-  endpoint's availability is the user-service's posture, not this one's; the site renders
-  fully without it either way.
+  [`docs/runtime-config.md`](runtime-config.md)) rather than webpack-inlined. The
+  `production` Dockerfile image's own `CMD` always runs the init step that rewrites that
+  block (issue #571 item 1, unconditionally since pass 17, defaulting an unset or empty
+  `RUNTIME_GRAPHQL_API_URL` to the real `https://api.vilnacrm.com/graphql` — the same
+  value the CodePipeline below used to bake into the export directly) — but this
+  S3-and-CloudFront deploy path, described above, publishes the static export directly
+  and runs no container at all, so nothing in it ever invokes that `CMD`: the published
+  export still carries the neutral `.invalid` placeholder, exactly as
+  `pages/_document.tsx` always embeds it, regardless of the Docker image's own
+  capability. This is also why pass 17 checked the same production value into
+  `.env.production` as a `RUNTIME_GRAPHQL_API_URL` default: a future static-export
+  pipeline that runs `node scripts/render-runtime-config.mjs` directly against an export
+  (closer in shape to the retired CodePipeline than to a Docker/Compose deploy) now has a
+  working default too, rather than failing outright. A future deploy path that runs the
+  `production` image itself (or the Kubernetes init-container + `emptyDir` shape,
+  S19.3/S7.8) would pick up the real init step as shipped; the endpoint's availability
+  would then be the user-service's posture, not this one's — the site renders fully
+  without it either way.
 
 ### What lives outside this repository
 

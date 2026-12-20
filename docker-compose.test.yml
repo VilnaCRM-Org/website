@@ -9,6 +9,26 @@ services:
     ports:
       - '3001:3001'
     shm_size: ${SHM_SIZE:-1g}
+    environment:
+      # Issue #571 item 1 made the production Dockerfile CMD default an unset or
+      # empty RUNTIME_GRAPHQL_API_URL to the real https://api.vilnacrm.com/graphql
+      # (docs/runtime-config.md). This "prod" service is what every e2e, visual,
+      # memory-leak and load-testing CI job boots to exercise the sign-up journey,
+      # with no network path to the real user-service, so it must keep pointing at
+      # the Apollo mock explicitly or those suites would try to reach the real API.
+      #
+      # Deliberately NOT `${RUNTIME_GRAPHQL_API_URL}`: this repository's Makefile
+      # loads `.env` then unconditionally `-include`s `.env.production`, and
+      # `.env.production` now declares `RUNTIME_GRAPHQL_API_URL` as the production
+      # default above — Make's last-assignment-wins resolution of that name
+      # therefore already IS the production endpoint by the time `make start-prod`
+      # exports it into `docker compose`'s own process environment, which would
+      # take precedence over any compose-level default and hand this service the
+      # real endpoint instead. Spelled out from the same `WEBSITE_DOMAIN`,
+      # `GRAPHQL_PORT` and `GRAPHQL_API_PATH` variables the sibling `apollo`
+      # service's healthcheck below already uses, this is byte-for-byte what
+      # `.env`'s own (unclobbered) `RUNTIME_GRAPHQL_API_URL` assignment resolves to.
+      RUNTIME_GRAPHQL_API_URL: http://${WEBSITE_DOMAIN}:${GRAPHQL_PORT}/${GRAPHQL_API_PATH}
     healthcheck:
       test: ['CMD', 'curl', '-f', 'http://${WEBSITE_DOMAIN}:${NEXT_PUBLIC_PROD_PORT}']
     networks:

@@ -56,8 +56,13 @@ justified a decision still holds.
   which keeps no exemptions. _Accepted._
 - [ADR 0017](0017-runtime-config-seam.md) — the GraphQL endpoint, Sentry and analytics
   config move from a build-time `NEXT_PUBLIC_*` bake to a runtime seam rewritten when the
-  container starts, so one built image serves every environment. _Accepted (operational
-  once S19.3/S7.8 wires the init step)._
+  container starts, so one built image serves every environment; an unset
+  `RUNTIME_GRAPHQL_API_URL` defaults to the real production endpoint rather than a
+  neutral placeholder (issue #571 pass 17), closing the gap left by the retired
+  CodePipeline that used to guarantee one by baking it into the export at build time.
+  _Accepted (operational for the `production` Dockerfile image's own `CMD` since issue
+  #571 item 1; the Kubernetes init-container + `emptyDir` wiring, S19.3/S7.8, remains
+  deferred)._
 
 The template for a new record is [`0000-template.md`](0000-template.md).
 

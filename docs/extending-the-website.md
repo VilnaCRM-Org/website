@@ -45,10 +45,22 @@ The GraphQL endpoint, Sentry DSN/sample-rate, analytics id and Sentry trace-prop
 targets are **not** build-time `NEXT_PUBLIC_*` variables — since S19.1
 ([`docs/runtime-config.md`](runtime-config.md)) they are read from a single inline data
 block that `scripts/render-runtime-config.mjs` rewrites from `RUNTIME_*` when a container
-starts, so the same built image serves every environment — operationally, once S19.3/S7.8
-wires an init step into a path that actually runs that script; today it does not run in
-this repository's `production` Dockerfile stage or deploy path, so every document they
-ship carries the neutral placeholder regardless of what `RUNTIME_*` would resolve to. Add
+starts, so the same built image serves every environment. The `production` Dockerfile
+stage's own `CMD` now runs that script at container start unconditionally (issue #571
+item 1, always since pass 17), rendering into a scratch directory and serving that
+instead of the immutable `out/`; a container started with `RUNTIME_GRAPHQL_API_URL`
+unset or empty defaults it to the real production endpoint,
+`https://api.vilnacrm.com/graphql`, before rendering — the same value the retired
+external AWS CodePipeline used to bake into the static export at build time — and warns
+on stderr naming the default, rather than serving `out/` carrying the neutral
+placeholder as it once did. A test or staging deploy of this image must set
+`RUNTIME_GRAPHQL_API_URL` itself, or it now gets production traffic by default.
+`.env.production` carries that same value as a checked-in default for the equivalent
+static-export case. No CI or deploy tooling in this repository sets `RUNTIME_*` on a
+deployed container yet, and the Kubernetes init-container + `emptyDir` wiring a future
+orchestrated deployment would use (S19.3/S7.8) remains deferred — what ships today is
+this one image rendering and serving its own config, not yet an environment-promotion
+pipeline around it. Add
 a new field to this contract
 by extending `RuntimeConfig` in `src/config/runtime/types.ts`, its neutral placeholder in
 `src/config/runtime/defaults.ts`, its validation in `src/config/runtime/schema.ts`, its

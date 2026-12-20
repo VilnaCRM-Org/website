@@ -1301,13 +1301,25 @@ STUB
 }
 
 # Same reasoning as lint-runtime-config above: without forwarding through env INSIDE the
-# exec, the container never sees .env's RUNTIME_GRAPHQL_API_URL (#550 pass 6 item 9).
+# exec, the container never sees the resolved RUNTIME_GRAPHQL_API_URL (#550 pass 6 item 9).
+#
+# The expected value is the PRODUCTION default, not .env's local Apollo-mock loopback
+# (http://localhost:4000/graphql): the sandbox Makefile include chain is `include .env`
+# then an unconditional `-include .env.production`, and .env.production now declares
+# RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql as the checked-in production
+# default (issue #571 pass 17, docs/runtime-config.md) — a later `-include` always wins
+# over an earlier one for the same Make variable name, so .env.production's value
+# overrides .env's whenever nothing else (a shell export or a `make
+# RUNTIME_GRAPHQL_API_URL=...` override) wins instead. This is the real behavior of
+# `make render-runtime-config` with no override today, confirmed against a real `make -n`
+# run of this exact target; docker-compose.test.yml's "prod" service deliberately does
+# NOT rely on this Make-resolved value for exactly this reason (see that file's comment).
 @test "render-runtime-config forwards the six RUNTIME_* vars through env in the default container executor" {
   reset_command_log
 
   run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
   [ "$status" -eq 0 ]
-  assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=http://localhost:4000/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
+  assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
 }
 
 # #550 pass 7 item 7: every forwarded env assignment in lint-runtime-config and

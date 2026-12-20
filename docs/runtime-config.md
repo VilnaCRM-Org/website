@@ -135,20 +135,53 @@ tag also carries a `data-nscript="beforeInteractive"` attribute Next adds on its
 the DOM reader (`source.ts`'s `document.getElementById`) and the regex-based rewriter
 (`render-runtime-config.mjs`'s block pattern) are already tolerant of extra attributes and
 attribute order, so this changes nothing downstream — the container-start init step is
-what rewrites it there, and this repository's
-production image `Dockerfile` does not yet run that init step: its `production` stage's
-`CMD` serves `out/` with `serve` directly, so **every document currently shipped from that
-image still carries the neutral `.invalid` placeholder, not a rendered endpoint**, and no
-CI workflow runs the init step as part of deploying or starting a production container
-either — `deploy.yml` and the CodePipeline it used to trigger were retired on 2026-12-11.
-(The e2e job does run `scripts/render-runtime-config.mjs` directly — twice, with two
-different `RUNTIME_GRAPHQL_API_URL` values — from `src/test/e2e/runtime-config.spec.ts`;
-that proves the script's own rendering behaviour, not that any shipped image's startup
-sequence invokes it.) Wiring the init step into that startup sequence is S19.3/S7.8's job,
-not this story's, and that story also has to
-package `scripts/render-runtime-config.mjs` together with its `zod` dependency (bundle it,
-or ship `node_modules` into the runtime image) — the `production` stage installs no
-`node_modules` at all today, so the unmodified script cannot run there yet. In `next dev`
+what rewrites it there, and this repository's `production` Dockerfile stage now runs that
+init step itself (issue #571 item 1), unconditionally (issue #571 pass 17): its `CMD`
+always runs `scripts/render-runtime-config.mjs`, rendering into `/tmp/site` and serving
+that instead of `out/`; `out/` itself is never written to, so it stays the immutable
+source the render step copies from on every container start. **An unset or empty
+`RUNTIME_GRAPHQL_API_URL` no longer serves `out/` unrendered.** Pass 17 found the reason
+that mattered in practice: the external AWS CodePipeline that used to build the static
+export directly and bake `NEXT_PUBLIC_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql`
+into it from `.env.production` at `next build` time no longer exists — the AWS accounts it
+deployed through were emptied on 2026-12-11 (`docs/availability.md`) — so a Docker/Compose
+deploy of this image is the one live path left that can actually serve this site, and
+shipping the neutral `.invalid` placeholder by default on that path silently broke sign-up
+on every such deploy that forgot to set the variable. The `CMD` now defaults an unset or
+empty `RUNTIME_GRAPHQL_API_URL` to that exact same real production value,
+`https://api.vilnacrm.com/graphql`, via a shell parameter expansion
+(`${RUNTIME_GRAPHQL_API_URL:-https://api.vilnacrm.com/graphql}`) before the render step
+ever runs, and still prints one warning line to stderr naming the default so an operator
+who forgot to set it notices — it is only a warning, not a failure, because the default
+renders a working, correct production endpoint rather than a placeholder. **A test or
+staging deploy of this image MUST set `RUNTIME_GRAPHQL_API_URL` itself** to its own
+mock/staging endpoint, or it gets production traffic by default now rather than a harmless
+placeholder; `docker-compose.test.yml`'s `prod` service does exactly that (see its own
+comment on the service for why it does not simply reference `${RUNTIME_GRAPHQL_API_URL}`),
+and so does the e2e job's `docker cp website-prod:/app/out` extraction below, which only
+ever reads `out/` — itself still never written to by the render step regardless of which
+branch runs. `.env.production` also now declares this exact same production value as a
+checked-in `RUNTIME_GRAPHQL_API_URL` default (issue #571 pass 17, below) for the
+static-export side of this story. No CI workflow in this repository sets `RUNTIME_*` on a
+deployed container at all yet — `deploy.yml` and the CodePipeline it used to trigger were
+retired on 2026-12-11, and nothing has replaced them — so a real orchestrated deployment of
+this image, with its own staging/production distinction, is still a capability the image
+carries rather than an operational deploy path; see `docs/adr/0017-runtime-config-seam.md`.
+The stage now copies `scripts/render-runtime-config.mjs`, `src/config/runtime/` and the
+`zod` package it imports (its one third-party dependency) from the `base` stage's
+`node_modules`, but nothing else — the `production` stage still installs no other
+`node_modules`, so a second import added to the render script's dependency chain would need
+the same treatment.
+(The e2e job also runs `scripts/render-runtime-config.mjs` directly — twice, with two
+different `RUNTIME_GRAPHQL_API_URL` values — from `src/test/e2e/runtime-config.spec.ts`,
+against a host-extracted copy of `out/`; that proves the script's own rendering behaviour
+on the host, independently of the Dockerfile `CMD` above.) The Kubernetes
+init-container + `emptyDir` wiring (S19.3/S7.8) — a dedicated init container sharing an
+orchestrator-provided volume with the main container, the shape `docs/runtime-config.md`'s
+T19.1.5 section below was written for — remains deferred; what ships here is the same
+render step invoked as this one image's own entrypoint instead, which is sufficient for a
+plain Docker/Compose deployment but not yet for the k8s epic's per-environment promotion
+story. In `next dev`
 (`NODE_ENV==='development'`) there is no init step at
 all and never will be, so without a dev-only path sign-up stays broken on every local
 checkout: `Document` instead calls `resolveDocumentRuntimeConfig(getNodeEnv(), getRuntimeEnv())`
@@ -228,22 +261,28 @@ from):
    block before **and** after the rewrite. A document with zero or more than one block
    fails the run, naming the file.
 
-**What S19.3/S7.8 needs to know before wiring this in** (#571 item 10, measured in this
-sandbox against a real `bun x next build` export, not estimated):
+**What S19.3/S7.8 (the Kubernetes init-container + `emptyDir` wiring) still needs, on top
+of what issue #571 item 1 already wires into the `production` Dockerfile stage** (#571
+item 10, measured in this sandbox against a real `bun x next build` export, not
+estimated):
 
-- **Image variant.** This repository's `production` Dockerfile stage serves `out/` with
-  `serve` alone and ships no `node_modules`, so the script cannot run unmodified inside
-  that image (`docs/adr/0017-runtime-config-seam.md` already records this as an open
-  cost). Its only third-party dependency is `zod`, so inlining that is one dependency to
-  bundle — but the script also imports the `.ts` sources directly from
-  `src/config/runtime/` (`from-env.ts`, `constants.ts`, `schema.ts`, `serialize.ts`) rather
-  than a pre-compiled `.js`/`.mjs` copy, so even loading it unbundled needs a runtime
-  capable of stripping or compiling those types (Node's built-in type-stripping, or an
-  equivalent transpile step) on top of whatever ships `node` itself. The init step
-  therefore needs either a bundled, dependency-free copy of the script run from the
-  `production` image itself, or a separate node-capable init container/image that shares
-  the orchestrator-provided volumes with `production` — a plain `kubectl exec` into the
-  `production` container cannot work, since that image has no `node` binary either.
+- **Image variant — now runs unmodified in the `production` image (issue #571 item 1).**
+  The `production` stage copies `scripts/render-runtime-config.mjs`, `src/config/runtime/`
+  and the `zod` package (its one third-party dependency) from the `base` stage's
+  `node_modules`, alongside the `out/` it already copied from `build` — so the script now
+  runs there, by its own `CMD`, with no bundling step. The script still imports the `.ts`
+  sources directly from `src/config/runtime/` (`from-env.ts`, `constants.ts`, `schema.ts`,
+  `serialize.ts`) rather than a pre-compiled `.js`/`.mjs` copy, so this relies on the
+  `production` image's `node` (the same `node:24.18.0-alpine3.23` base as every other
+  stage) being able to strip or compile those types unflagged, which it is. This closes
+  the "cannot run unmodified inside that image" cost `docs/adr/0017-runtime-config-seam.md`
+  used to record. What it does NOT close: a Kubernetes deployment that wants the
+  orchestrator-owned `emptyDir` + init-container shape (one init container, sharing a
+  volume with a main container that serves it, both outliving a single `CMD`) still needs
+  S19.3/S7.8 to wire that shape up — a plain `kubectl exec` into the `production`
+  container's main process cannot retroactively split it into two containers. What ships
+  here is one container rendering into its own `/tmp/site` and serving that itself, which
+  is sufficient for Docker/Compose but is a different shape from the k8s one.
 - **Copy time and size.** A real `bun x next build` export in this sandbox was
   **6,715,083 bytes (≈6.4 MiB) across 160 files**. `copyBuildOutput`'s `fs.cpSync`
   (recursive, same-filesystem) copied that export in **~6 ms** in this sandbox; a real
@@ -273,10 +312,26 @@ sandbox against a real `bun x next build` export, not estimated):
 
 `make render-runtime-config` runs it locally with `OUT_DIR` (default `out`) and
 `RUNTIME_CONFIG_TARGET_DIR`. This is the same command a container's init/entry step runs;
-nothing here is Docker-specific. This repository's production image `Dockerfile` does not
-yet invoke it at container start — wiring an init/entry step to call `make
-render-runtime-config` (or the script directly) against the orchestrator-provided
-`RUNTIME_CONFIG_TARGET_DIR` is S19.3/S7.8's job, out of this story's scope.
+nothing here is Docker-specific. The `production` Dockerfile stage's own `CMD` now invokes
+the script directly (not through `make`, which the stage does not ship) against the
+hardcoded target `/tmp/site`, always (issue #571 item 1, pass 17) — defaulting an unset or
+empty `RUNTIME_GRAPHQL_API_URL` to the real production endpoint before it does, rather than
+falling back to serving `out/` unrendered. `make render-runtime-config` itself picks up
+that same default indirectly: this repository's Makefile loads `.env` and then
+unconditionally `-include`s `.env.production`, and `.env.production` now declares
+`RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql` too (below), so a later
+include's assignment wins Make's own variable resolution whenever nothing else (a shell
+export, or a `make RUNTIME_GRAPHQL_API_URL=...` override) wins instead — a local
+`make render-runtime-config` run with no override therefore now renders the production
+endpoint rather than failing with "RUNTIME_GRAPHQL_API_URL is required". Anything that
+wants the local Apollo mock instead (the default container executor's own
+`docker compose exec` forwarding, or any other caller) must still pass or export its own
+value; `docker-compose.test.yml`'s `prod` service deliberately does not rely on the bare
+Make variable for exactly this reason (see that file's comment on the service). Wiring an
+init/entry step against an orchestrator-provided `RUNTIME_CONFIG_TARGET_DIR` — the
+Kubernetes init-container + `emptyDir` shape, where the target is a volume rather than a
+path baked into one image's own `CMD` — is still S19.3/S7.8's job, out of this story's
+scope.
 
 ## T19.1.6 — `make lint-runtime-config`
 
@@ -409,6 +464,19 @@ used to be sent from.
   same script through a real `node` invocation over a seeded `out/` directory, and
   `tests/bats/validate_build_artifact.bats` covers it wired into
   `scripts/ci/validate-build-artifact.sh`.
+- `tests/bats/dockerfile_runtime_config.bats` (issue #571 item 1, pass 17) — the
+  `production` Dockerfile stage's own wiring: static assertions that it copies the render
+  script, `src/config/runtime/` and `zod`, that its `CMD` renders into a directory other
+  than `out/`, that it no longer carries a "serve out/ unrendered" branch at all, that it
+  defaults `RUNTIME_GRAPHQL_API_URL` via `${RUNTIME_GRAPHQL_API_URL:-…}` to the production
+  endpoint, and that the one remaining emptiness check is on that same variable; plus a
+  behavioral run of the real extracted `CMD` script (with a stubbed `serve` on `PATH`)
+  proving a set `RUNTIME_GRAPHQL_API_URL` renders and serves the target directory with no
+  warning, and an unset/empty one renders and serves that same target directory with the
+  default production value and the stderr warning naming it — `out/` stays untouched in
+  every case. Two more cases cover `docker-compose.test.yml`'s `prod` service: it declares
+  a non-empty `RUNTIME_GRAPHQL_API_URL`, and that value is not the bare
+  `${RUNTIME_GRAPHQL_API_URL}` Make variable.
 - `src/test/e2e/runtime-config.spec.ts` — one build, two runtime configurations each
   rendered by the real render step into its own `os.tmpdir()`-rooted directory and served
   on its own OS-assigned free port (`test.describe.configure({ mode: 'serial' })` keeps the
@@ -474,3 +542,55 @@ document and no longer name a removed `NEXT_PUBLIC_*` variable as the live mecha
 `docs/cdn-cache-strategy.md` also dropped its "Continuous deployment and staging" section,
 since `NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER_NAME` / `_VALUE` (T19.1.4 above) were removed
 outright with no replacement, and `scripts/ci/batch_lhci_leak.sh` no longer exports them.
+
+## Pass 17: the Dockerfile's "serve `out/` unrendered" fallback was the actual outage
+
+Item 1 above shipped the `production` Dockerfile stage's own init step, but only when
+`RUNTIME_GRAPHQL_API_URL` was already set — and nothing in this repository's checked-in
+paths ever set it, because the one path that used to carry a working endpoint by
+construction, the external AWS CodePipeline building the static export directly with
+`NEXT_PUBLIC_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql` baked in from
+`.env.production` at `next build` time, was retired along with the AWS accounts it
+deployed through (2026-12-11, `docs/availability.md`). That left the Docker/Compose image
+as the one live serving path, defaulting to the neutral `.invalid` placeholder on every
+deploy that did not separately wire up `RUNTIME_*` — silently broken sign-up, not a
+hypothetical.
+
+Three checked-in paths now keep a working endpoint with no manual step:
+
+- **The `production` Dockerfile `CMD`** defaults an unset or empty
+  `RUNTIME_GRAPHQL_API_URL` to `https://api.vilnacrm.com/graphql` before rendering, always
+  renders (there is no more "serve `out/` unrendered" branch), and still warns on stderr
+  when the default was used. See the T19.1.5 section above and the Dockerfile's own
+  comment.
+- **`.env.production`** declares that same value as `RUNTIME_GRAPHQL_API_URL` — public
+  config, no secret (#212) — so a static-export pipeline that runs
+  `make render-runtime-config` / `node scripts/render-runtime-config.mjs` directly, reading
+  whatever environment it was invoked with, has a working default checked in rather than
+  failing the render step outright. Because this repository's own Makefile
+  unconditionally `-include`s `.env.production` on every invocation, dev or CI, this value
+  is also now the resolved default for a **local** `make render-runtime-config` with no
+  override — see the T19.1.5 section above for the mechanics, and
+  `tests/bats/makefile_targets.bats`'s "forwards the six RUNTIME\_\* vars" test for the
+  proof against a real `make` run.
+- **`docker-compose.test.yml`'s `prod` service** — the one every e2e, visual, memory-leak
+  and load-testing CI job boots — now sets `RUNTIME_GRAPHQL_API_URL` explicitly to the
+  Apollo mock's address, spelled out from the same `WEBSITE_DOMAIN`/`GRAPHQL_PORT`/
+  `GRAPHQL_API_PATH` variables the sibling `apollo` service's healthcheck already uses,
+  rather than referencing the bare `${RUNTIME_GRAPHQL_API_URL}` Make variable — which, per
+  the point above, now resolves to the production endpoint by default and would otherwise
+  hand every one of those suites the real API. See the comment on that service.
+
+A test or staging deploy of the `production` image **must** set `RUNTIME_GRAPHQL_API_URL`
+itself to its own endpoint; the Dockerfile default exists for production only, and every
+checked-in path that is not production (local dev's `make render-runtime-config`, this
+repository's own CI stacks) sets its own value explicitly rather than relying on it.
+
+`tests/bats/dockerfile_runtime_config.bats` was rewritten for the new CMD shape (no
+"serve `out/` unrendered" branch, the `[ -z … ]` emptiness check, the shell default
+expansion, and the two new `docker-compose.test.yml` assertions); `tests/bats/env_config.bats`
+gained the `.env.production` production-default assertion and a behavioral render through
+the real script; and the one existing assertion that depended on the Make-resolved
+`RUNTIME_GRAPHQL_API_URL` defaulting to the local Apollo mock
+(`tests/bats/makefile_targets.bats`) was updated to the new, confirmed-against-a-real-`make`
+value instead.

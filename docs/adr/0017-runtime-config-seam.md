@@ -1,8 +1,14 @@
 # ADR 0017: Runtime-config seam for the GraphQL endpoint, Sentry and analytics
 
-- **Status:** Accepted (operational once S19.3/S7.8 wires the init step into a Dockerfile
-  or deploy path that actually runs it — see "What this costs" below)
-- **Date:** 2026-12-17
+- **Status:** Accepted. Operational for a plain Docker/Compose deployment as of issue
+  #571 item 1: the `production` Dockerfile stage's own `CMD` runs the init step
+  unconditionally. Issue #571 pass 17 (2026-12-20) additionally defaults an unset or
+  empty `RUNTIME_GRAPHQL_API_URL` to the real production endpoint rather than leaving the
+  init step unrun, closing the gap left by the retirement of the external AWS CodePipeline
+  that used to bake that same value into the static export at build time — see "What this
+  costs" below. The Kubernetes init-container + `emptyDir` wiring (S19.3/S7.8) this ADR
+  was originally written for remains deferred.
+- **Date:** 2026-12-17 (pass 17 addendum: 2026-12-20)
 - **Deciders:** repository maintainer (issue #550, S19.1)
 - **Related:** issue #550; org issue `VilnaCRM-Org/bootstrap-infrastructure#580`; epic #546
 
@@ -23,8 +29,13 @@ once per build:
 
 - `pages/_document.tsx` embeds one inline `<script type="application/json"
 id="runtime-config">` data block carrying neutral, non-production placeholder values
-  (`src/config/runtime/defaults.ts`) in a production export, which has no init step until
-  one is wired into the image at container start (S19.3/S7.8). It renders that block
+  (`src/config/runtime/defaults.ts`) in a production export; the export itself carries no
+  init step, so what a deployed container actually serves depends on whether one runs
+  against it at container start — the `production` Dockerfile image's own `CMD` now
+  always does (issue #571 item 1, unconditionally since pass 17, below), while the
+  S3-and-CloudFront deploy path described in `docs/availability.md` runs no container at
+  all and so never invokes it, and the Kubernetes init-container shape (S19.3/S7.8)
+  remains a separate, deferred wiring. It renders that block
   through `next/script` (`strategy="beforeInteractive"`, the serialized string passed as
   `children`) rather than a raw `<script>` with `dangerouslySetInnerHTML`: Next's own
   `pages/_document` renderer still assigns the string to the element's `__html` directly
@@ -105,29 +116,54 @@ locale and the contact/policy links.
   `render-runtime-config`); folding the lint gate into that aggregate is left to a
   follow-up change that also updates `CLAUDE.md`'s documented composition in the same
   commit.
-- The init step is not operational anywhere yet. This repository's `production` Dockerfile
-  stage serves `out/` with `serve` only — it has no `node_modules`, so
-  `scripts/render-runtime-config.mjs` cannot run there unmodified — and nothing in this
-  repository's CI calls it either (`.github/workflows/deploy.yml` and the CodePipeline it
-  used to trigger, which this ADR originally named here, were retired on 2026-12-11).
-  Every document shipped still carries the neutral `.invalid` placeholder.
-  S19.3/S7.8 must wire an init/entry step into one of those paths AND package the script
-  with its `zod` dependency (bundle it, or ship `node_modules` into the runtime image) —
-  this ADR's "one image serves every environment" benefit is therefore not yet realized.
-  Measured in this sandbox against a real `bun x next build` export (#571 item 10, detail
-  in `docs/runtime-config.md`'s T19.1.5 section): the export is small (6,715,083 bytes
-  across 160 files) and `fs.cpSync` copies it in ~6 ms on a local filesystem, so copy time
-  is very unlikely to be the pacing factor for container startup; the export ships no
-  `.br`/`.gz` precompressed sibling for any file, so a future precompression step must
-  keep those siblings in sync with this script's HTML rewrite itself; and whichever path
-  S19.3/S7.8 picks, the orchestrator's startup/readiness probe must not mark the pod Ready
-  until this step exits `0`: config validation, the production-loopback guard and the
-  target-dir safety check all run before any copy or write and leave the target untouched
-  on failure (so does a missing source directory, which `copyBuildOutput` checks before it
-  writes anything), but a failure after the copy has started (an I/O error, or a malformed
-  later HTML document) exits non-zero and can leave the target incomplete — that is safe
-  only because the init container's non-zero exit keeps the pod from becoming Ready, so
-  the incomplete mount is never served.
+- The init step is operational inside the `production` Dockerfile stage's own `CMD`
+  (issue #571 item 1): the stage now copies `scripts/render-runtime-config.mjs`,
+  `src/config/runtime/` and the `zod` package it imports from the `base` stage's
+  `node_modules`, and `CMD` runs the script against `/tmp/site` (never `out/`, which stays
+  the immutable source), always. This realizes the "one image serves every environment"
+  benefit for a plain Docker/Compose deployment. What remains unrealized: nothing in this
+  repository's CI or deploy tooling actually sets `RUNTIME_*` on a deployed container —
+  `.github/workflows/deploy.yml` and the CodePipeline it used to trigger, which this ADR
+  originally named here, were retired on 2026-12-11, and no replacement exists yet — and
+  the Kubernetes init-container + `emptyDir` shape S19.3/S7.8 was scoped for (a dedicated
+  init container sharing an orchestrator-provided volume with a separate main container)
+  is a different shape from "one container renders its own `/tmp/site` and serves it," so
+  that wiring is still S19.3/S7.8's job, not this change's.
+  - **Pass 17 addendum (issue #571).** The original item-1 `CMD` rendered conditionally
+    — only when `RUNTIME_GRAPHQL_API_URL` was already non-empty — and fell back to
+    serving `out/` unrendered, with a stderr warning, when it was not. That fallback
+    turned out to be the live outage, not a safe default: the retirement above left this
+    image as the one checked-in path that can still serve the site, and the retired
+    CodePipeline used to guarantee a working endpoint by construction (it baked
+    `NEXT_PUBLIC_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql` into the static export
+    directly from `.env.production` at build time), so "fall back to the neutral
+    placeholder" silently broke sign-up on every deploy that forgot to set the variable.
+    The `CMD` now defaults an unset or empty `RUNTIME_GRAPHQL_API_URL` to that exact same
+    value via a shell parameter expansion before rendering, always renders, and keeps the
+    stderr warning naming the default. `.env.production` carries the identical value as a
+    checked-in `RUNTIME_GRAPHQL_API_URL` default for the same reason, for the
+    static-export side of this story (`docs/runtime-config.md`'s "Pass 17" section). A
+    test or staging deploy of this image now has to set `RUNTIME_GRAPHQL_API_URL` itself,
+    or it gets production traffic by default rather than a harmless placeholder;
+    `docker-compose.test.yml`'s `prod` service does, and does not rely on the bare
+    `${RUNTIME_GRAPHQL_API_URL}` Make variable to do it, because this repository's own
+    Makefile unconditionally loads `.env.production` and would otherwise resolve that
+    variable to the production value for every local/CI invocation too — see that file's
+    comment on the service.
+    Measured in this sandbox against a real `bun x next build` export (#571 item 10, detail
+    in `docs/runtime-config.md`'s T19.1.5 section): the export is small (6,715,083 bytes
+    across 160 files) and `fs.cpSync` copies it in ~6 ms on a local filesystem, so copy time
+    is very unlikely to be the pacing factor for container startup; the export ships no
+    `.br`/`.gz` precompressed sibling for any file, so a future precompression step must
+    keep those siblings in sync with this script's HTML rewrite itself; and whichever path
+    S19.3/S7.8 picks, the orchestrator's startup/readiness probe must not mark the pod Ready
+    until this step exits `0`: config validation, the production-loopback guard and the
+    target-dir safety check all run before any copy or write and leave the target untouched
+    on failure (so does a missing source directory, which `copyBuildOutput` checks before it
+    writes anything), but a failure after the copy has started (an I/O error, or a malformed
+    later HTML document) exits non-zero and can leave the target incomplete — that is safe
+    only because the init container's non-zero exit keeps the pod from becoming Ready, so
+    the incomplete mount is never served.
 - `src/config/env.ts`'s https-or-loopback transport check (#378) now has two copies in
   spirit — one on the remaining build-time locale/contact fields (none of which need it)
   and one in `src/config/runtime/schema.ts` for `graphqlApiUrl`/`tracePropagationTargets`.

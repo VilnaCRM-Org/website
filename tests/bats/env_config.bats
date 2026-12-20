@@ -64,6 +64,53 @@ FORBIDDEN_PATTERN='localhost:4000|yourserver\.io|G-XYZ'
   [ "$status" -eq 0 ]
 }
 
+# Issue #571 pass 17: the external AWS CodePipeline that used to bake
+# NEXT_PUBLIC_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql into the static export
+# from .env.production at build time no longer exists, so .env.production now carries
+# the same value as a checked-in RUNTIME_GRAPHQL_API_URL default — the production
+# Dockerfile CMD's own fallback for an unset/empty value (Dockerfile, docs/runtime-config.md).
+@test ".env.production declares the checked-in production default RUNTIME_GRAPHQL_API_URL (issue #571 pass 17)" {
+  local env_prod="$PROJECT_ROOT/.env.production"
+  [ -f "$env_prod" ]
+
+  run grep -xF 'RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql' "$env_prod"
+  [ "$status" -eq 0 ]
+}
+
+# lint-runtime-config.mjs's leak scan (T19.1.6, docs/runtime-config.md) only ever reads
+# .env.production for the six NEXT_PUBLIC_* names it migrated off the static export;
+# RUNTIME_GRAPHQL_API_URL is a seventh, unrelated name it must never pick up, or a
+# perfectly legitimate checked-in runtime default would start failing that gate.
+@test "lint-runtime-config.mjs's leak-check var list never names RUNTIME_GRAPHQL_API_URL (issue #571 pass 17)" {
+  run grep -F 'RUNTIME_GRAPHQL_API_URL' "$PROJECT_ROOT/scripts/lint-runtime-config.mjs"
+  [ "$status" -ne 0 ]
+}
+
+# Confirms the production default above is not just a string this repository asserts is
+# right, but a value the real render script's own schema accepts end to end -- a fixture
+# `out/` tree, no loopback, RUNTIME_ENVIRONMENT unset (never 'production' here), exit 0.
+@test ".env.production's RUNTIME_GRAPHQL_API_URL renders cleanly through the real render script (issue #571 pass 17)" {
+  local value
+  value="$(grep -E '^RUNTIME_GRAPHQL_API_URL=' "$PROJECT_ROOT/.env.production" | head -n1 | cut -d= -f2-)"
+  [ -n "$value" ]
+
+  local fixture_out="$BATS_TEST_TMPDIR/out"
+  local target_dir="$BATS_TEST_TMPDIR/rendered"
+  mkdir -p "$fixture_out"
+  cat > "$fixture_out/index.html" <<'HTML'
+<!doctype html><html><body><script type="application/json" id="runtime-config">{"graphqlApiUrl":"http://runtime-config-not-rendered.invalid/graphql","sentryDsn":"","sentryTracesSampleRate":"","analyticsId":"","tracePropagationTargets":[]}</script></body></html>
+HTML
+
+  run env -u RUNTIME_SENTRY_DSN -u RUNTIME_SENTRY_TRACES_SAMPLE_RATE -u RUNTIME_ANALYTICS_ID \
+    -u RUNTIME_TRACE_PROPAGATION_TARGETS -u RUNTIME_ENVIRONMENT \
+    RUNTIME_GRAPHQL_API_URL="$value" \
+    node "$PROJECT_ROOT/scripts/render-runtime-config.mjs" "$fixture_out" "$target_dir"
+  [ "$status" -eq 0 ]
+
+  run cat "$target_dir/index.html"
+  [[ "$output" == *"\"graphqlApiUrl\":\"$value\""* ]]
+}
+
 @test ".env.example documents every NEXT_PUBLIC_ variable validated by the env schema" {
   local example="$PROJECT_ROOT/.env.example"
   local schema="$PROJECT_ROOT/src/config/env.ts"
