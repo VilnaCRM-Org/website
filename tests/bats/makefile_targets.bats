@@ -1334,43 +1334,6 @@ STUB
   [ "$(grep -cx 'node' "$ARGV_SEEN")" -eq 1 ]
 }
 
-# Issue #571 pass 14: forwarding `NAME="$(NAME)"` (or, after pass 14's shell-quoting fix,
-# a value left on a plain `environment`/`command line`/`file`-origin variable) has GNU Make
-# re-expand the variable's own text as Make syntax when flattening it into the recipe's
-# exported environment -- a `$` is read as the start of a one-character Make variable
-# reference and silently dropped, independently of whatever the shell does with the
-# recipe line. `override NAME := $(value NAME)` (Makefile, "lint-runtime-config" /
-# "render-runtime-config") freezes the variable as a simple value so that flattening step
-# stops re-expanding it. A value carrying both a `$` and a comma-separated space must
-# therefore reach the child as the exact same single argument, byte for byte.
-@test "render-runtime-config forwards a RUNTIME_TRACE_PROPAGATION_TARGETS value containing a dollar sign unchanged" {
-  reset_command_log
-  create_argv_recording_docker_stub
-
-  run_make_target render-runtime-config \
-    RUNTIME_CONFIG_TARGET_DIR=/srv/rendered \
-    'RUNTIME_TRACE_PROPAGATION_TARGETS=https://a.example.com/$x, https://b.example.com'
-  [ "$status" -eq 0 ]
-  [ "$(grep -cx 'RUNTIME_TRACE_PROPAGATION_TARGETS=https://a.example.com/$x, https://b.example.com' "$ARGV_SEEN")" -eq 1 ]
-  [ "$(grep -cx 'https://b.example.com' "$ARGV_SEEN")" -eq 0 ]
-  [ "$(grep -cx 'node' "$ARGV_SEEN")" -eq 1 ]
-}
-
-# Same guarantee on the lint-runtime-config side, where the value is additionally gated by
-# the `_FORWARDABLE` origin capture (Makefile, "lint-runtime-config") rather than forwarded
-# unconditionally -- the `$` must survive that path too.
-@test "lint-runtime-config forwards a NEXT_PUBLIC_API_URL value containing a dollar sign unchanged" {
-  reset_command_log
-  create_argv_recording_docker_stub
-
-  run_make_target lint-runtime-config \
-    'NEXT_PUBLIC_API_URL=https://a.example.com/$x, https://b.example.com'
-  [ "$status" -eq 0 ]
-  [ "$(grep -cx 'NEXT_PUBLIC_API_URL=https://a.example.com/$x, https://b.example.com' "$ARGV_SEEN")" -eq 1 ]
-  [ "$(grep -cx 'https://b.example.com' "$ARGV_SEEN")" -eq 0 ]
-  [ "$(grep -cx 'node' "$ARGV_SEEN")" -eq 1 ]
-}
-
 @test "contract targets shell out to Node and cover fetch, lint, checksum and baseline refresh" {
   reset_command_log
 

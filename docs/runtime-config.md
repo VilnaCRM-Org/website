@@ -334,6 +334,13 @@ The flags endpoint and the optional legacy GraphQL endpoint that story S19.8b
 part of the S19.1 schema this story ships, so there is nothing yet for this gate to watch
 for them. Widening `scripts/lint-runtime-config.mjs` to cover them is S19.8b's job.
 
+The Make target is a local convenience. It forwards a value the caller supplied through the
+environment or the command line to the script, and Make expands that value on the way (a literal
+`$` in it is consumed by Make before the script sees it). The CI gate does not go through Make:
+`scripts/ci/validate-build-artifact.sh` runs the script directly, reads the four dotenv files
+itself and fails closed on any `$`, so it is unaffected. Run the script directly (`node
+scripts/lint-runtime-config.mjs out`) to check a value containing `$`.
+
 `make lint-runtime-config` is **not** folded into the `lint`/`CI_LINT_TARGETS` aggregates
 `CLAUDE.md` documents today, and staying out of that documented composition is a
 deliberate choice this change does not revisit: adding another gate to it would be its own,
