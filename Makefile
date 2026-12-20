@@ -799,14 +799,27 @@ OUT_DIR ?= out
 # environment, so in the default container EXEC_MODE a `VAR=v` prefix in front of
 # $(PM_EXEC) would bind the variable to the host docker CLI process and never reach the
 # script, leaving it unable to see a value this gate exists to catch.
+#
+# Each one is forwarded only when `$(origin NAME)` is `environment`/`environment override`
+# (the caller's shell exported it) or `command line` (`make ... NAME=v`) -- never `file`.
+# `include .env` / `-include .env.production` etc. at the top of this Makefile give every
+# NEXT_PUBLIC_* key Make's OWN include order, which is `.env` < `.env.local` <
+# `.env.production` < `.env.production.local` < `.env.development` <
+# `.env.development.local` < `.env.ci` (last file to set a key wins): `.env.development`
+# and `.env.ci` can beat `.env.production` there even though a real `next build` never
+# reads either for a production build. Forwarding that `file`-origin value into the
+# script's own env would override `scripts/lint-runtime-config.mjs`'s correct
+# `PRODUCTION_ENV_FILES` precedence instead of letting it read the same dotenv files
+# itself. A value genuinely supplied by the caller (shell export or `make` command line)
+# has no such ambiguity and is still forwarded.
 lint-runtime-config: ## Fail if a build-time env value or the legacy API origin leaked into out/ (S19.1)
 	$(DEV_READY) $(PM_EXEC_ENV) \
-		NEXT_PUBLIC_GRAPHQL_API_URL="$(NEXT_PUBLIC_GRAPHQL_API_URL)" \
-		NEXT_PUBLIC_API_URL="$(NEXT_PUBLIC_API_URL)" \
-		NEXT_PUBLIC_DEVELOPMENT_API_URL="$(NEXT_PUBLIC_DEVELOPMENT_API_URL)" \
-		NEXT_PUBLIC_SENTRY_DSN="$(NEXT_PUBLIC_SENTRY_DSN)" \
-		NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE="$(NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE)" \
-		NEXT_PUBLIC_GA_MEASUREMENT_ID="$(NEXT_PUBLIC_GA_MEASUREMENT_ID)" \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_GRAPHQL_API_URL)),NEXT_PUBLIC_GRAPHQL_API_URL="$(NEXT_PUBLIC_GRAPHQL_API_URL)") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_API_URL)),NEXT_PUBLIC_API_URL="$(NEXT_PUBLIC_API_URL)") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_DEVELOPMENT_API_URL)),NEXT_PUBLIC_DEVELOPMENT_API_URL="$(NEXT_PUBLIC_DEVELOPMENT_API_URL)") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_SENTRY_DSN)),NEXT_PUBLIC_SENTRY_DSN="$(NEXT_PUBLIC_SENTRY_DSN)") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE)),NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE="$(NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE)") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_GA_MEASUREMENT_ID)),NEXT_PUBLIC_GA_MEASUREMENT_ID="$(NEXT_PUBLIC_GA_MEASUREMENT_ID)") \
 		node scripts/lint-runtime-config.mjs "$(OUT_DIR)"
 
 # Container-start init step (T19.1.5): copies OUT_DIR into RUNTIME_CONFIG_TARGET_DIR

@@ -285,19 +285,26 @@ runs, for three kinds of leak:
 - The removed continuous-deployment header's variable-name prefix
   (`NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER`) and the header name it sent
   (`aws-cf-cd-`), unconditionally (T19.1.4 below; WEB-FR-4).
-- The current build environment's **value** of any of the six migrated `NEXT_PUBLIC_*`
-  variables (`NEXT_PUBLIC_GRAPHQL_API_URL`, `NEXT_PUBLIC_API_URL`,
+- The value Next would actually inline at build time for any of the six migrated
+  `NEXT_PUBLIC_*` variables (`NEXT_PUBLIC_GRAPHQL_API_URL`, `NEXT_PUBLIC_API_URL`,
   `NEXT_PUBLIC_DEVELOPMENT_API_URL`, `NEXT_PUBLIC_SENTRY_DSN`,
-  `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`, `NEXT_PUBLIC_GA_MEASUREMENT_ID`) — skipped
-  entirely when one of the six is unset, which is the normal case now that nothing sets
-  them. It therefore detects a value actually left in the bundle, not, by itself, an
-  application-code regression that reintroduces a `process.env.NEXT_PUBLIC_*` read for one
-  of them: a build that never sets the variable gives the scan nothing to search for, even
-  if that read were reintroduced. A value is only checked when it is shaped like a
-  URL/host (a scheme such as `https://`, or dot-separated host labels) or is at least 8
-  characters: a short scalar such as a sample rate (`"0.1"`) or a locale code (`"en"`/`"uk"`)
-  is near-guaranteed to appear somewhere in a production bundle by sheer coincidence, so
-  flagging it as a leak would be a false positive, not a finding.
+  `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`, `NEXT_PUBLIC_GA_MEASUREMENT_ID`) — not just the
+  real process environment at scan time, but also `.env.production.local`, `.env.local`,
+  `.env.production` and `.env` under the build's working directory, read in that
+  precedence (the real process environment always wins over every file), with any
+  `${VAR}`/`$VAR` reference inside a file's value expanded the way `dotenv-expand` resolves
+  one. Skipped entirely when one of the six is unset everywhere the scan looks, which is
+  the normal case now that nothing sets them. It therefore detects a value actually left in
+  the bundle, not, by itself, an application-code regression that reintroduces a
+  `process.env.NEXT_PUBLIC_*` read for one of them: a build that never sets the variable
+  anywhere gives the scan nothing to search for, even if that read were reintroduced. An
+  expansion the scan cannot resolve for one of the six — a reference to a variable defined
+  nowhere — fails the gate closed, naming the variable, instead of silently treating the
+  unresolved reference as if the variable were unset. A value is only checked when it is
+  shaped like a URL/host (a scheme such as `https://`, or dot-separated host labels) or is
+  at least 8 characters: a short scalar such as a sample rate (`"0.1"`) or a locale code
+  (`"en"`/`"uk"`) is near-guaranteed to appear somewhere in a production bundle by sheer
+  coincidence, so flagging it as a leak would be a false positive, not a finding.
 
 The flags endpoint and the optional legacy GraphQL endpoint that story S19.8b
 (T19.8.6) adds to the runtime schema are **exempt from this check for now** — they are not
@@ -307,9 +314,11 @@ for them. Widening `scripts/lint-runtime-config.mjs` to cover them is S19.8b's j
 `make lint-runtime-config` is **not** folded into the `lint`/`CI_LINT_TARGETS` aggregates
 `CLAUDE.md` documents today, and staying out of that documented composition is a
 deliberate choice this change does not revisit: adding a ninth gate to it would be its own,
-separately-reviewed change. This PR does touch `CLAUDE.md`, but only for the retired-AWS-
-workflows guard (assertion G of `make lint-prod-guardrails`) and that guard's lint-target
-help text — neither edit folds `lint-runtime-config` into the aggregate. The `make` target
+separately-reviewed change. `CLAUDE.md` is edited only for the retired-AWS-workflow text —
+the `smoke-prod`/post-deploy wording, the job-log secrets-scan section, the OIDC-exemption
+wording, and the workflow-concurrency wording — and for assertion G of `make
+lint-prod-guardrails`; it never carries this (or any) target's help text, which lives
+beside the target itself in the Makefile's `##` comment. The `make` target
 itself stays `EXEC_MODE=host`-friendly for local use (the
 script needs nothing beyond `node:fs`/`node:path`, the same reason `lint-pins` and
 `lint-placeholders` run host-only), but in CI the scan runs by calling

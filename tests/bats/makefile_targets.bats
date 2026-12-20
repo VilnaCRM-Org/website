@@ -1249,6 +1249,38 @@ STUB
   assert_log_contains 'compose exec -T dev env NEXT_PUBLIC_GRAPHQL_API_URL=sentinel-graphql-api-url NEXT_PUBLIC_API_URL=sentinel-api-url NEXT_PUBLIC_DEVELOPMENT_API_URL=sentinel-development-api-url NEXT_PUBLIC_SENTRY_DSN=sentinel-sentry-dsn NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=sentinel-sample-rate NEXT_PUBLIC_GA_MEASUREMENT_ID=sentinel-ga-measurement-id node scripts/lint-runtime-config.mjs out'
 }
 
+# #571 item 2: a var the caller's own shell exported (never passed on the `make` command
+# line) has GNU Make origin `environment`, not `command line` -- the forwarding condition
+# must accept both, or this would wrongly stop forwarding a value set the ordinary way
+# (`export NEXT_PUBLIC_API_URL=... && make lint-runtime-config`) rather than through
+# `make lint-runtime-config NEXT_PUBLIC_API_URL=...`.
+@test "lint-runtime-config forwards a leak-check var the caller exported via the shell environment" {
+  reset_command_log
+  export NEXT_PUBLIC_API_URL='sentinel-env-origin-value'
+
+  run_make_target lint-runtime-config
+  [ "$status" -eq 0 ]
+  assert_log_contains 'compose exec -T dev env NEXT_PUBLIC_API_URL=sentinel-env-origin-value node scripts/lint-runtime-config.mjs out'
+}
+
+# #571 item 2: `include .env` / `-include .env.production` etc. at the top of the Makefile
+# give a key declared in one of those files GNU Make origin `file` -- never `environment`
+# or `command line` -- and Make's own include order does not match a real `next build`'s
+# precedence (CLAUDE.md, "Makefile lint-runtime-config"). Forwarding a `file`-origin value
+# would override the script's own, correct dotenv precedence instead of letting it read
+# the files itself, so this must NOT appear in the forwarded `env` invocation at all.
+@test "lint-runtime-config does not forward a leak-check var whose only source is Make's own dotenv include chain" {
+  reset_command_log
+  printf '\nNEXT_PUBLIC_API_URL=file-origin-value\n' >>"$MAKEFILE_SANDBOX/.env"
+
+  run_make_target lint-runtime-config
+  [ "$status" -eq 0 ]
+  assert_log_contains 'compose exec -T dev env node scripts/lint-runtime-config.mjs out'
+
+  run grep -F 'NEXT_PUBLIC_API_URL' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
 # S19.1 (docs/runtime-config.md): deliberately not yet in `lint`/CI_LINT_TARGETS --
 # see the Makefile comment above the target and docs/runtime-config.md's T19.1.6.
 @test "the lint aggregate does not yet run lint-runtime-config" {
