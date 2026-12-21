@@ -77,6 +77,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin" && mv "$RUNNER_TEMP/bin-cosign" "$RUNNER_TEMP/bin/cosign"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
+      - name: Log in to GHCR
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      # Logged in first: cosign reads the Docker credential store, so a private package verifies too.
       - name: Verify the keyless signature of the digest
         run: |
           set -euo pipefail
@@ -90,11 +98,8 @@ jobs:
             "${IMAGE}@${DIGEST}" > /dev/null
 
       - name: Pull the digest
-        env:
-          REGISTRY_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker pull --platform linux/amd64 "${IMAGE}@${DIGEST}"
 
       # Read-only root, uid 65532, every capability dropped, then the route probes. The full

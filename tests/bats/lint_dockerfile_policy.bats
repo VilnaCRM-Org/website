@@ -209,6 +209,19 @@ write_exceptions() {
   [[ "$output" == *"Amazon ECR is forbidden"* ]]
 }
 
+@test "AWS China and FIPS private ECR bases are rejected without an exception" {
+  local host
+  for host in 123456789012.dkr.ecr.cn-north-1.amazonaws.com.cn \
+    123456789012.dkr.ecr-fips.us-gov-west-1.amazonaws.com \
+    123456789012.dkr.ecr-fips.cn-north-1.amazonaws.com.cn; do
+    write_fixture "FROM $host/node:24@sha256:$HEX64"
+    write_exceptions "# none"
+    lint_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Amazon ECR is forbidden"* ]]
+  done
+}
+
 @test "a recorded test-only exception admits the ECR base for that Dockerfile only" {
   write_fixture "FROM public.ecr.aws/docker/library/node:24@sha256:$HEX64"
   write_exceptions "$FIXTURE public.ecr.aws/docker/library/node:24 test-only mock server for the test stacks"
@@ -265,5 +278,5 @@ write_exceptions() {
   last_from="$(grep -E '^FROM ' "$PROJECT_ROOT/Dockerfile" | tail -1)"
   [[ "$last_from" == "FROM ghcr.io/static-web-server/static-web-server:"* ]]
   ref="$(awk '{print $2}' <<<"$last_from")"
-  grep -q "image: $ref\$" "$PROJECT_ROOT/docker-compose.serving.yml"
+  grep -qxF "    image: $ref" "$PROJECT_ROOT/docker-compose.serving.yml"
 }

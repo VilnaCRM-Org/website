@@ -121,9 +121,11 @@ FROM base AS served-root
 
 WORKDIR /app
 
-# `unknown` only for a bare `docker build`; the release id then falls back to a digest of the
-# home page so two builds never share a retention entry. `make build-image` and the publish
-# workflow pass the commit. SOURCE_DATE is an ISO-8601 UTC instant, defaulting to build time.
+# `unknown` for a bare `docker build` and for the CI publish: the org reusable workflow has no
+# build-args input yet, so the published image's version.json reads "unknown" until it gains one
+# (docs/serving.md, "Gaps against the org workflows"). The release id then falls back to a digest
+# of the home page so two builds never share a retention entry. `make build-image` passes the
+# commit; any other value than `unknown` or a 40-hex SHA fails the build. SOURCE_DATE is an ISO-8601 UTC instant, defaulting to build time.
 ARG COMMIT_SHA=unknown
 ARG SOURCE_DATE=
 # Digest of the predecessor image, recorded in the manifest as the compare-and-swap input of

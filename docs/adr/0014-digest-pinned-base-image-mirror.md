@@ -12,9 +12,11 @@
 
 ## Context
 
-Every image CI builds starts from ECR Public: the dev, prod, Apollo, Mockoon and
-memory-leak images from `public.ecr.aws/docker/library/node:<tag>@sha256:<digest>`, the
-k6 image from the same namespace's `golang` and `alpine`. The registry is ECR Public
+Until S19.7 (see the amendment above) every image CI built started from ECR Public; the
+shipped `serving` stage no longer does, and the test-only stacks below still do: the dev,
+prod, Apollo, Mockoon and memory-leak images from
+`public.ecr.aws/docker/library/node:<tag>@sha256:<digest>`, the k6 image from the same
+namespace's `golang` and `alpine`. The registry is ECR Public
 because `make lint-docker-policy` forbids Docker Hub in any Dockerfile (#370), after four
 migrations away from Docker Hub's pull limits. BuildKit resolves each base manifest on
 every build, even when a layer cache holds every layer.
@@ -87,9 +89,12 @@ refuses it in CI, and never change what is fetched.
 - The prod-stack, `build-out` and Dockerfile-performance jobs set `ECR_MIRROR: probe`;
   the e2e and visual `start-prod` retries switch to `always`, because ECR can refuse a
   blob part-way through a build whose manifest probe it answered.
-- Every Dockerfile stays on ECR Public, so `make lint-docker-policy` and local builds are
-  unchanged. `tests/bats/ecr_mirror.bats` pins the derivation, each refusal and the
-  Makefile wiring; `tests/bats/docker_perf.bats` pins the performance job's arguments.
+- The test-only stacks' Dockerfiles stay on ECR Public (recorded as exceptions in
+  `config/docker-policy-exceptions.txt`), so local builds are unchanged; the shipped
+  `serving` stage comes from GHCR and is outside this mirror. `scripts/ci/test-image.sh`
+  applies the same derivation to the Traefik edge it runs. `tests/bats/ecr_mirror.bats` pins
+  the derivation, each refusal and the Makefile wiring; `tests/bats/docker_perf.bats` pins
+  the performance job's arguments.
 
 Deliberately left on ECR: the nightly Docker build canary, whose job is to notice
 registry breakage rather than route around it; `devcontainer-smoke.yml`, whose

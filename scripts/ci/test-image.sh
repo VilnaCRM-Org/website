@@ -11,7 +11,9 @@
 # extracted from the image itself, so the image's own bytes are what is tested.
 #
 # Usage: scripts/ci/test-image.sh [IMAGE]       (default: website-sws:local; build it with `make build-image`)
-# Environment: SERVING_DIRECT_PORT (18082), SERVING_EDGE_PORT (18083), SERVING_IMAGE_SPEC=0 skips the spec.
+# Environment: SERVING_DIRECT_PORT (18082), SERVING_EDGE_PORT (18083), SERVING_IMAGE_SPEC=0 skips the spec,
+# ECR_MIRROR=off|probe|always (as the Makefile; ADR 0014) pulls the Traefik edge from its digest-identical
+# mirror.gcr.io copy when ECR Public refuses it (probe) or always.
 #
 # Host Docker only (it needs no compose network: developer hosts whose address pools are
 # exhausted cannot create one). Exits non-zero on the first failed check.
@@ -46,6 +48,19 @@ check() { # check <description> <expected> <actual>
 # The edge image is the one the compose file pins, read from it so the two cannot drift.
 edge_image="$(awk '/^[[:space:]]+image:[[:space:]]+.*traefik/ {print $2; exit}' "$root_dir/docker-compose.serving.yml")"
 [ -n "$edge_image" ] || fail "no traefik image pin found in docker-compose.serving.yml"
+
+# ECR Public caps anonymous pulls per runner IP (ADR 0014), so with ECR_MIRROR=probe|always the
+# edge comes from mirror.gcr.io, the same digest: public.ecr.aws/docker/library/<name>[:tag]@sha256:<d>
+# -> mirror.gcr.io/library/<name>@sha256:<d>. Anything else is pulled as pinned.
+if [ "${ECR_MIRROR:-off}" != off ]; then
+  if [[ "$edge_image" =~ ^public\.ecr\.aws/docker/library/([a-z0-9._-]+)(:[A-Za-z0-9._-]+)?@(sha256:[0-9a-f]{64})$ ]]; then
+    mirror_image="mirror.gcr.io/library/${BASH_REMATCH[1]}@${BASH_REMATCH[3]}"
+    if [ "$ECR_MIRROR" = always ] || ! docker pull "$edge_image" >/dev/null 2>&1; then
+      docker pull "$mirror_image" >/dev/null || fail "cannot pull the edge image from $mirror_image"
+      edge_image="$mirror_image"
+    fi
+  fi
+fi
 
 # Declared user and port: the pod's securityContext and the Service target rely on them.
 check "image runs as 65532:65532" "65532:65532" "$(docker image inspect --format '{{.Config.User}}' "$image")"
@@ -94,7 +109,7 @@ if [ "${SERVING_IMAGE_SPEC:-1}" = 1 ]; then
     -v "$root_dir/docker/serving-edge/traefik.yml:/etc/traefik/traefik.yml:ro" \
     -v "$root_dir/config/serving/edge-dynamic.yml:/etc/traefik/dynamic.yml:ro" \
     "$edge_image" >/dev/null
-  make -C "$root_dir" test-serving \
+  "${MAKE:-make}" -C "$root_dir" test-serving \
     SERVING_DIRECT_PORT="$direct_port" SERVING_EDGE_PORT="$edge_port" SERVING_SITE="$workdir/website/site"
 fi
 

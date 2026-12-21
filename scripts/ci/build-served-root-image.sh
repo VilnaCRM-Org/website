@@ -9,6 +9,13 @@
 set -euo pipefail
 
 release="${COMMIT_SHA:-unknown}"
+# The commit is either `unknown` (a build with no commit, or a CI publish: the org reusable
+# workflow passes no build args, docs/serving.md "Gaps against the org workflows") or a full
+# 40-character lowercase SHA. Anything else is refused rather than written into version.json.
+if [ "$release" != unknown ] && ! [[ "$release" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "COMMIT_SHA must be 'unknown' or a 40-character lowercase hex commit SHA" >&2
+  exit 1
+fi
 if [ "$release" = unknown ]; then
   # A bare `docker build` has no commit: name the release by its home page so two builds never
   # share a retention entry.
@@ -17,7 +24,9 @@ if [ "$release" = unknown ]; then
 fi
 date="${SOURCE_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 version="$(node -p "require('./package.json').version")"
-printf '{"version":"%s","commit":"%s","builtAt":"%s"}\n' "$version" "${COMMIT_SHA:-unknown}" "$date" > out/version.json
+# JSON-encoded by node, so no value can break the document.
+VERSION="$version" COMMIT="${COMMIT_SHA:-unknown}" BUILT_AT="$date" node -e \
+  'process.stdout.write(JSON.stringify({version: process.env.VERSION, commit: process.env.COMMIT, builtAt: process.env.BUILT_AT}) + "\n")' > out/version.json
 
 mkdir -p /srv/website
 args=(out /srv/website/site --manifest /srv/website/retention-manifest.json

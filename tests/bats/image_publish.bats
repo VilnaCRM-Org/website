@@ -12,38 +12,60 @@
 
 load './test_helper.bash'
 
+workflow_json() {
+  PROJECT_ROOT="$PROJECT_ROOT" node -e '
+    const yaml = require(process.env.PROJECT_ROOT + "/node_modules/js-yaml");
+    const fs = require("fs");
+    const doc = yaml.load(fs.readFileSync(process.argv[1], "utf8")) || {};
+    doc.triggers = doc.on !== undefined ? doc.on : doc.true;
+    process.stdout.write(JSON.stringify(doc));
+  ' "$1"
+}
+
 setup() {
   PUBLISH="$PROJECT_ROOT/.github/workflows/publish.yml"
   IMAGE_TESTING="$PROJECT_ROOT/.github/workflows/image-testing.yml"
+  PUBLISH_DOC="$BATS_TEST_TMPDIR/publish.json"
+  IMAGE_TESTING_DOC="$BATS_TEST_TMPDIR/image-testing.json"
+  workflow_json "$PUBLISH" > "$PUBLISH_DOC"
+  workflow_json "$IMAGE_TESTING" > "$IMAGE_TESTING_DOC"
 }
 
 @test "publish.yml calls the org service-publish workflow pinned by a full commit SHA" {
-  run grep -E '^\s+uses: VilnaCRM-Org/bootstrap-infrastructure/\.github/workflows/service-publish\.yml@[0-9a-f]{40}$' "$PUBLISH"
-  [ "$status" -eq 0 ]
+  run jq -r '.jobs.publish.uses' "$PUBLISH_DOC"
+  [[ "$output" =~ ^VilnaCRM-Org/bootstrap-infrastructure/\.github/workflows/service-publish\.yml@[0-9a-f]{40}$ ]]
 }
 
-@test "publish.yml never calls a reusable workflow by branch or tag" {
-  run grep -E 'uses: VilnaCRM-Org/bootstrap-infrastructure/.*@(main|v[0-9])' "$PUBLISH"
-  [ "$status" -eq 1 ]
+@test "every reusable workflow and action either workflow uses is pinned to a 40-character lowercase SHA" {
+  local doc refs ref
+  for doc in "$PUBLISH_DOC" "$IMAGE_TESTING_DOC"; do
+    refs="$(jq -r '[.jobs[] | (.uses // empty), (.steps[]? | .uses // empty)] | .[]' "$doc")"
+    [ -n "$refs" ]
+    while IFS= read -r ref; do
+      [[ "$ref" =~ @[0-9a-f]{40}$ ]] || { echo "not SHA-pinned: $ref"; return 1; }
+    done <<<"$refs"
+  done
 }
 
-@test "publish.yml runs on main only and ignores the release file" {
-  run grep -A1 'branches:' "$PUBLISH"
-  [[ "$output" == *"- main"* ]]
-  run grep -E '^\s+- deploy/chart/release\.yaml$' "$PUBLISH"
-  [ "$status" -eq 0 ]
+@test "publish.yml runs on pushes to main only and ignores exactly the release file" {
+  [ "$(jq -c '.triggers | keys' "$PUBLISH_DOC")" = '["push"]' ]
+  [ "$(jq -c '.triggers.push.branches' "$PUBLISH_DOC")" = '["main"]' ]
+  [ "$(jq -c '.triggers.push["paths-ignore"]' "$PUBLISH_DOC")" = '["deploy/chart/release.yaml"]' ]
+  [ "$(jq -r '.triggers.push | has("paths")' "$PUBLISH_DOC")" = "false" ]
 }
 
-@test "publish.yml grants nothing at workflow level and only what the call needs per job" {
-  run grep -E '^permissions: \{\}$' "$PUBLISH"
-  [ "$status" -eq 0 ]
-  run grep -cE 'contents: write|actions: write|pull-requests: write' "$PUBLISH"
-  [ "$output" = "0" ]
+@test "publish.yml grants nothing at workflow level and exactly what each job needs" {
+  [ "$(jq -c '.permissions' "$PUBLISH_DOC")" = '{}' ]
+  [ "$(jq -cS '.jobs.publish.permissions' "$PUBLISH_DOC")" = '{"contents":"read","id-token":"write","packages":"write"}' ]
+  [ "$(jq -cS '.jobs.smoke.permissions' "$PUBLISH_DOC")" = '{"contents":"read","packages":"read"}' ]
+  [ "$(jq -r '.jobs | keys | join(",")' "$PUBLISH_DOC")" = "publish,smoke" ]
 }
 
 @test "publish.yml uses no static or AWS credential" {
-  run grep -Ei 'aws-access-key|AWS_SECRET|role-to-assume|configure-aws-credentials' "$PUBLISH"
+  run grep -Ei 'aws[-_]?access[-_]?key|aws[-_]?secret|aws[-_]?session[-_]?token|role-to-assume|configure-aws-credentials' "$PUBLISH"
   [ "$status" -eq 1 ]
+  run jq -r '.jobs.publish.secrets | keys | join(",")' "$PUBLISH_DOC"
+  [ "$output" = "COSIGN_PASSWORD,COSIGN_PRIVATE_KEY" ]
 }
 
 @test "the website carries no promote or release-PR workflow (org-owned)" {
@@ -51,18 +73,30 @@ setup() {
   [ ! -e "$PROJECT_ROOT/.github/workflows/release-pr.yml" ]
 }
 
-@test "the smoke job verifies the keyless signature and runs the container test on the digest" {
-  run grep -c 'cosign verify' "$PUBLISH"
-  [ "$output" = "1" ]
+@test "the smoke job verifies the keyless signature of the reusable workflow after logging in to GHCR" {
+  verify="$(jq -r '.jobs.smoke.steps[] | select(.name == "Verify the keyless signature of the digest") | .run' "$PUBLISH_DOC")"
+  [ "$(grep -c 'cosign verify' <<<"$verify")" = "1" ]
+  grep -qF -- '--certificate-oidc-issuer https://token.actions.githubusercontent.com' <<<"$verify"
+  grep -qF -- '--certificate-identity "https://github.com/VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml@${SIGNER_REF}"' <<<"$verify"
+  grep -qF -- '--certificate-github-workflow-repository "$GITHUB_REPOSITORY"' <<<"$verify"
+  grep -qF -- '--certificate-github-workflow-ref refs/heads/main' <<<"$verify"
+  grep -qF -- '--certificate-github-workflow-trigger push' <<<"$verify"
+  grep -qF -- '"${IMAGE}@${DIGEST}"' <<<"$verify"
+  # The signer ref is the pinned reusable workflow's SHA, and login precedes verification.
+  [ "$(jq -r '.jobs.smoke.env.SIGNER_REF' "$PUBLISH_DOC")" = "$(jq -r '.jobs.publish.uses | split("@")[1]' "$PUBLISH_DOC")" ]
+  [ "$(jq -r '[.jobs.smoke.steps[].name] | index("Log in to GHCR") < index("Verify the keyless signature of the digest")' "$PUBLISH_DOC")" = "true" ]
   run grep -F 'scripts/ci/test-image.sh "${IMAGE}@${DIGEST}"' "$PUBLISH"
   [ "$status" -eq 0 ]
 }
 
-@test "the image-testing workflow builds and tests the image on pull requests with read-only contents" {
-  run grep -E '^permissions:$' -A1 "$IMAGE_TESTING"
-  [[ "$output" == *"contents: read"* ]]
-  run grep -E 'run: make (build-image|test-image)$' "$IMAGE_TESTING"
-  [ "${#lines[@]}" -eq 2 ]
+@test "the image-testing workflow runs on every pull request to main, with read-only contents and no path filter" {
+  [ "$(jq -c '.triggers | keys' "$IMAGE_TESTING_DOC")" = '["pull_request"]' ]
+  [ "$(jq -c '.triggers.pull_request.branches' "$IMAGE_TESTING_DOC")" = '["main"]' ]
+  [ "$(jq -r '.triggers.pull_request | has("paths") or has("paths-ignore")' "$IMAGE_TESTING_DOC")" = "false" ]
+  [ "$(jq -cS '.permissions' "$IMAGE_TESTING_DOC")" = '{"contents":"read"}' ]
+  [ "$(jq -r '[.jobs[] | has("permissions")] | any' "$IMAGE_TESTING_DOC")" = "false" ]
+  run jq -r '[.jobs.image.steps[].run // empty | select(test("^make (build-image|test-image)$"))] | length' "$IMAGE_TESTING_DOC"
+  [ "$output" = "2" ]
 }
 
 @test "the Dockerfile's last stage is the non-root GHCR server with the baked root and manifest" {
@@ -108,4 +142,75 @@ setup() {
   [ "$status" -eq 0 ]
   run grep -E -- '--network bridge' "$PROJECT_ROOT/scripts/ci/test-image.sh"
   [ "$status" -eq 0 ]
+}
+
+@test "test-image.sh pulls the Traefik edge from the digest-identical mirror when ECR_MIRROR=always" {
+  setup_stub_dir
+  create_docker_stub
+  ECR_MIRROR=always run bash "$PROJECT_ROOT/scripts/ci/test-image.sh" website-sws:local
+  digest="$(awk '/image:.*traefik/ {sub(/.*@/, "", $2); print $2; exit}' "$PROJECT_ROOT/docker-compose.serving.yml")"
+  grep -qxF "docker pull mirror.gcr.io/library/traefik@$digest" "$COMMAND_LOG"
+  run grep -F 'public.ecr.aws' "$COMMAND_LOG"
+  [ "$status" -eq 1 ]
+}
+
+@test "test-image.sh with ECR_MIRROR=probe falls back to the mirror only when ECR refuses the edge" {
+  setup_stub_dir
+  cat > "$STUB_BIN_DIR/docker" <<'EOF'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "${COMMAND_LOG:?}"
+[[ "$*" == "pull public.ecr.aws/"* ]] && exit 1
+exit 0
+EOF
+  chmod +x "$STUB_BIN_DIR/docker"
+  ECR_MIRROR=probe run bash "$PROJECT_ROOT/scripts/ci/test-image.sh" website-sws:local
+  grep -q '^docker pull public\.ecr\.aws/docker/library/traefik' "$COMMAND_LOG"
+  grep -q '^docker pull mirror\.gcr\.io/library/traefik@sha256:' "$COMMAND_LOG"
+}
+
+@test "test-image.sh pulls nothing for the edge when ECR_MIRROR is off" {
+  setup_stub_dir
+  create_docker_stub
+  ECR_MIRROR=off run bash "$PROJECT_ROOT/scripts/ci/test-image.sh" website-sws:local
+  run grep -E '^docker pull ' "$COMMAND_LOG"
+  [ "$status" -eq 1 ]
+}
+
+# The served-root stage's version.json writer: the commit is `unknown` or a 40-hex SHA, and the
+# document is JSON-encoded, never interpolated. The script runs on a copy whose /srv/website
+# points into the test directory; the builder it ends in is an empty module here.
+run_version_writer() {
+  local work="$BATS_TEST_TMPDIR/app"
+  rm -rf "$work"
+  mkdir -p "$work/out" "$work/scripts/ci"
+  echo '<html></html>' > "$work/out/index.html"
+  echo '{"version":"1.2.3"}' > "$work/package.json"
+  : > "$work/scripts/ci/build-served-root.mjs"
+  sed "s#/srv/website#$work/srv/website#g" "$PROJECT_ROOT/scripts/ci/build-served-root-image.sh" > "$work/writer.sh"
+  cd "$work"
+  COMMIT_SHA="$1" SOURCE_DATE='2026-12-21T00:00:00Z' bash writer.sh
+}
+
+@test "build-served-root-image.sh writes version.json with a 40-hex commit as valid JSON" {
+  sha="$(printf 'ab%.0s' $(seq 20))"
+  run run_version_writer "$sha"
+  [ "$status" -eq 0 ]
+  jq -e --arg sha "$sha" '.commit == $sha and .version == "1.2.3" and .builtAt == "2026-12-21T00:00:00Z"' \
+    "$BATS_TEST_TMPDIR/app/out/version.json"
+}
+
+@test "build-served-root-image.sh records unknown for a build with no commit" {
+  run run_version_writer unknown
+  [ "$status" -eq 0 ]
+  jq -e '.commit == "unknown"' "$BATS_TEST_TMPDIR/app/out/version.json"
+}
+
+@test "build-served-root-image.sh refuses a COMMIT_SHA that is neither unknown nor a 40-hex SHA" {
+  local bad
+  for bad in 'abc' 'ABCDEF0123456789ABCDEF0123456789ABCDEF01' '", "x": "y' "$(printf 'a%.0s' $(seq 41))"; do
+    run run_version_writer "$bad"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"COMMIT_SHA must be"* ]]
+    [ ! -e "$BATS_TEST_TMPDIR/app/out/version.json" ]
+  done
 }

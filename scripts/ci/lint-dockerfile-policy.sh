@@ -216,7 +216,8 @@ lint_from_line() {
   # Amazon ECR, public or private: the same quota problem as Docker Hub (rule 3).
   is_ecr=0
   case "$reghost" in
-    public.ecr.aws | *.dkr.ecr.*.amazonaws.com | *.dkr.ecr-fips.*.amazonaws.com)
+    public.ecr.aws | *.dkr.ecr.*.amazonaws.com | *.dkr.ecr-fips.*.amazonaws.com \
+      | *.dkr.ecr.*.amazonaws.com.cn | *.dkr.ecr-fips.*.amazonaws.com.cn)
       if [ "$image" != "${image#*/}" ]; then is_ecr=1; fi
       ;;
   esac

@@ -2,25 +2,14 @@
 # the Dockerfile's last stage for linux/amd64 and runs it the way the cluster does (read-only
 # root, uid 65532, capabilities dropped), then runs the serving spec against it
 # (scripts/ci/test-image.sh, docs/serving.md "The image"). Publishing is publish.yml.
+# No path filter: the Dockerfile copies the whole repository as its build context (site sources,
+# lockfile, dependencies), so any change can change the image.
 name: image testing
 
 on:
   pull_request:
     branches:
       - main
-    paths:
-      - Dockerfile
-      - .dockerignore
-      - config/**
-      - docker/serving-edge/**
-      - docker-compose.serving.yml
-      - scripts/ci/served-root.mjs
-      - scripts/ci/serving-config.mjs
-      - scripts/ci/build-served-root.mjs
-      - scripts/ci/build-served-root-image.sh
-      - scripts/ci/test-image.sh
-      - src/test/serving/**
-      - .github/workflows/image-testing.yml
 
 permissions:
   contents: read

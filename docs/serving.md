@@ -240,8 +240,10 @@ The shipped image contract (the chart of S19.5 and the init container of the S19
 rely on it):
 
 - **User and port.** uid/gid `65532`, port `8080`, no shell, no package manager, no `serve`,
-  no `curl`. It runs with a read-only root filesystem and every capability dropped: the server
-  writes nothing (`scripts/ci/test-image.sh` proves it).
+  no `curl`. The server writes nothing, so it must be run with a read-only root filesystem and
+  every capability dropped. Those are runtime flags, not properties of the image: `docker run
+<image>` alone does not enforce them. `scripts/ci/test-image.sh` and the chart's security
+  context (S19.5) supply them, and the test proves the server works under them.
 - **Paths.** The served root is `/srv/website/site`; the server config is
   `/etc/static-web-server/static-web-server.toml` with the 404 document beside it (both from
   `config/serving/`, drift-gated by `make lint-serving-config`); the retention manifest is
@@ -285,7 +287,10 @@ the image on the default bridge with `--read-only --user 65532:65532 --cap-drop 
 `/health` and the routes, starts the same pinned Traefik edge in the server's network
 namespace, and runs `src/test/serving/serving.spec.ts` against both layers
 (`SERVING_DIRECT_URL`, `SERVING_EDGE_URL`) with the served root extracted from the image.
-`.github/workflows/image-testing.yml` runs both on pull requests that touch the image.
+`.github/workflows/image-testing.yml` runs both on every pull request to `main` (no path
+filter: the Dockerfile's build context is the whole repository). With `ECR_MIRROR=probe|always`
+the Traefik edge is pulled from its digest-identical `mirror.gcr.io` copy as the build stage's
+base is (ADR 0014).
 
 ### Registry policy
 
@@ -324,6 +329,13 @@ Recorded rather than papered over; each needs an org change, not a website one.
   caller then passes `predecessor=docker-image://ghcr.io/vilnacrm-org/website@<digest from
 deploy/chart/release.yaml>`. Until then retention runs only for local and manually staged
   builds.
+- **No commit provenance in published images.** The same missing `build-args` input means the
+  CI publish builds with `COMMIT_SHA=unknown`, so the published `/version.json` reports
+  `"commit":"unknown"` and the release id falls back to a digest of the home page. The commit is
+  still recorded outside the image (the `org.opencontainers.image.revision` label and the SLSA
+  provenance of the org workflow). Needed: the `build-args` input, then the caller passes
+  `COMMIT_SHA=${{ github.sha }}`. `build-served-root-image.sh` accepts only `unknown` or a
+  40-character lowercase SHA, and writes `version.json` JSON-encoded.
 - **No release trigger or promote.** `release-pr.yml` and `promote.yml` do not exist in
   bootstrap-infrastructure, so the release-trigger job of T19.7.10 is not written (it would
   dispatch a workflow that is not there) and nothing writes `deploy/chart/release.yaml`.
