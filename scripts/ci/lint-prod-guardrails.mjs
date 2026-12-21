@@ -916,7 +916,7 @@ function reverseKeyOrder(value) {
 }
 
 // One regeneration per run, shared by B2 and D2 only when B2 found the generator consistent:
-// a generator that is not deterministic would make D2 report drift that is not there.
+// a generator that is not deterministic would have D2 report drift that is not there.
 let servingRegeneration = null;
 
 function assertServingConfigGenerated() {
