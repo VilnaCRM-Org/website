@@ -190,8 +190,11 @@ The Kubernetes serving image is static-web-server (no Node, read-only root, non-
 S19.7), so rendering runs in an init container that reads the runtime config from a mounted
 ConfigMap file (`--config-file`, e.g. `/etc/website/runtime-config.json`) and writes the
 rendered site into a shared `emptyDir` (`--source` the image's pristine export, `--dest` the
-volume). The file is the complete source of the runtime fields when given (it wins over
-`RUNTIME_*` wholesale) and is validated by the same schema, failing closed. The seam itself
+volume). The file is the complete source of the rendered runtime fields when given (it
+wins over `RUNTIME_*` for them; no env value is merged in) and is validated by the same
+schema, failing closed. The one exception is `RUNTIME_ENVIRONMENT`, which is not rendered:
+it remains a guard-only fallback for the production-loopback check when the file has no
+`environment`. The seam itself
 is unchanged: same data block, same reader, one image for test and production. Contract:
 `docs/runtime-config.md`, "Init-container contract (#580)". Chart wiring: bootstrap S7.8 /
 website S19.5.

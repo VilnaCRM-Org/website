@@ -25,14 +25,14 @@ export function assertSafeTargetDir(sourceDir: string, targetDir: string): void;
 
 /**
  * Renders `sourceDir` into `targetDir` via a staging directory inside it, never modifying
- * `sourceDir`; the destination only changes once every document rendered. Returns the
+ * `sourceDir` (it calls `assertSafeTargetDir` first and throws on an unsafe target); the destination only changes once every document rendered. Returns the
  * number of documents rendered; exits non-zero if `sourceDir` is missing.
  */
 export function renderToTarget(sourceDir: string, targetDir: string, config: RuntimeConfig): number;
 
 /** The result of reading a runtime-config JSON file: the unvalidated candidate and the guard-only `environment`. */
 export interface ConfigFileContents {
-  candidate: RuntimeConfigCandidate;
+  candidate: Partial<Record<keyof RuntimeConfigCandidate, unknown>>;
   environment: string | undefined;
 }
 

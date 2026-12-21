@@ -369,6 +369,7 @@ export function renderToTarget(sourceDir, targetDir, config) {
     process.exit(1);
     throw new Error(`Source directory not found: ${sourceDir}`);
   }
+  assertSafeTargetDir(sourceDir, targetDir);
   const realSource = resolveRealPath(sourceDir);
   const realTarget = resolveRealPath(targetDir);
   fs.mkdirSync(realTarget, { recursive: true });
@@ -424,10 +425,10 @@ function resolveConfig(configFile, env) {
 }
 
 export function run({
-  sourceDir = process.env.RUNTIME_CONFIG_SOURCE_DIR ?? 'out',
-  targetDir = process.env.RUNTIME_CONFIG_TARGET_DIR,
-  configFile,
   env = process.env,
+  sourceDir = env.RUNTIME_CONFIG_SOURCE_DIR ?? 'out',
+  targetDir = env.RUNTIME_CONFIG_TARGET_DIR,
+  configFile,
 } = {}) {
   if (!targetDir) {
     reportError(

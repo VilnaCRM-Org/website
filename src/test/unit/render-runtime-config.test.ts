@@ -221,6 +221,18 @@ describe('render-runtime-config script', () => {
       expect(() => renderToTarget(sourceDir, targetDir, NEUTRAL_CONFIG)).toThrow(/broken\.html/);
 
       expect(fs.readdirSync(targetDir)).toEqual(['live.html']);
+      expect(fs.readFileSync(path.join(targetDir, 'live.html'), 'utf8')).toBe('live');
+    });
+
+    it('rejects an unsafe target without touching the source (negative)', () => {
+      const unsafeTarget = path.join(sourceDir, 'nested');
+      const before = fs.readdirSync(path.join(sourceDir, 'nested')).sort();
+
+      expect(() => renderToTarget(sourceDir, unsafeTarget, NEUTRAL_CONFIG)).toThrow(
+        /must not be inside the source directory/
+      );
+
+      expect(fs.readdirSync(path.join(sourceDir, 'nested')).sort()).toEqual(before);
     });
 
     it('exits non-zero naming a missing source directory (negative)', () => {
@@ -743,6 +755,20 @@ describe('render-runtime-config script', () => {
       expect(testConfig.graphqlApiUrl).toBe('https://graphql.test.example.com/graphql');
       expect(prodConfig.graphqlApiUrl).toBe('https://graphql.prod.example.com/graphql');
       expect(testConfig.graphqlApiUrl).not.toBe(prodConfig.graphqlApiUrl);
+    });
+
+    it('reads default source and target dirs from the env argument (positive)', () => {
+      const targetDir = makeTargetDir();
+
+      run({
+        env: {
+          RUNTIME_CONFIG_SOURCE_DIR: sourceDir,
+          RUNTIME_CONFIG_TARGET_DIR: targetDir,
+          RUNTIME_GRAPHQL_API_URL: 'https://api.example.com/graphql',
+        },
+      });
+
+      expect(fs.existsSync(path.join(targetDir, 'index.html'))).toBe(true);
     });
 
     it('exits non-zero naming the missing required value by its OPERATOR env var name, not the schema key (negative, #571 item 3)', () => {

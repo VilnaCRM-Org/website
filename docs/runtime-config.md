@@ -269,8 +269,10 @@ from):
    fails the run, naming the file.
 7. Only after every document rendered: empties the target's stale entries (the mountpoint
    itself is kept) and renames the staged entries in (same filesystem, so each rename is
-   atomic), then removes the staging directory. A failure in steps 5-6 leaves the target
-   exactly as it was.
+   atomic), then removes the staging directory. A failure in steps 5-6 leaves the target's
+   existing published entries as they were (it may have created the target directory and
+   removes any stale staging directory); only a failure in this final swap can leave it
+   incomplete.
 
 **What S19.3/S7.8 (the Kubernetes init-container + `emptyDir` wiring) still needs, on top
 of what issue #571 item 1 already wires into the `production` Dockerfile stage** (#571
@@ -304,7 +306,8 @@ estimated):
   took ~35 s end to end), not this init step.
 - **Startup-probe note.** Config validation, the production-loopback guard, the
   target-dir safety check, a missing source directory and any failure while staging or
-  rendering (an I/O error, a malformed HTML document) all leave the target untouched (#580:
+  rendering (an I/O error, a malformed HTML document) all leave the target's existing
+  published entries untouched (#580:
   rendering is staged, see steps 5-7). Only an I/O error in the final swap itself (emptying
   stale entries, renaming staged ones in) can leave the target incomplete, and it still
   exits non-zero; that is safe only
@@ -441,7 +444,9 @@ sees a half-rendered site and the image's `/app/out` is never modified. Because 
 orchestrator starts the web container only after the init container exits `0`, a failed
 render blocks the pod instead of serving stale or partial content.
 
-**Failure modes** (all exit non-zero with `❌ <message>` on stderr, target untouched):
+**Failure modes** (all exit non-zero with `❌ <message>` on stderr; the target's existing
+published entries are preserved, except an I/O error in the final swap, which can leave the
+target incomplete):
 
 - config file missing, unreadable or not valid JSON (`Cannot read runtime config file`);
 - JSON that is not an object (`must contain a JSON object`);
@@ -451,7 +456,7 @@ render blocks the pod instead of serving stale or partial content.
   `analyticsId`, or a cleartext non-loopback endpoint (schema errors, named by the file's
   own keys);
 - `environment: "production"` with a loopback endpoint;
-- an unsafe `--dest`, a missing `--source`, or an HTML document without exactly one data
+- an unsafe `--dest`, a `--source` directory that does not exist, or an HTML document without exactly one data
   block.
 
 The chart wiring itself (init container, ConfigMap, volumes, SWS `root-dir`) is out of this
