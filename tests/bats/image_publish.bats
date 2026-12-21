@@ -95,7 +95,7 @@ setup() {
   [ "$(jq -r '.triggers.pull_request | has("paths") or has("paths-ignore")' "$IMAGE_TESTING_DOC")" = "false" ]
   [ "$(jq -cS '.permissions' "$IMAGE_TESTING_DOC")" = '{"contents":"read"}' ]
   [ "$(jq -r '[.jobs[] | has("permissions")] | any' "$IMAGE_TESTING_DOC")" = "false" ]
-  run jq -r '[.jobs.image.steps[].run // empty | select(test("^make (build-image|test-image)$"))] | length' "$IMAGE_TESTING_DOC"
+  run jq -r '[.jobs.image.steps[].run // empty | select(test("^make (build-image( SERVING_PREDECESSOR=)?|test-image)$"))] | length' "$IMAGE_TESTING_DOC"
   [ "$output" = "2" ]
 }
 
@@ -104,7 +104,7 @@ setup() {
   [[ "$last_stage" == *"FROM ghcr.io/static-web-server/static-web-server:"* ]]
   [[ "$last_stage" == *"USER 65532:65532"* ]]
   [[ "$last_stage" == *"EXPOSE 8080"* ]]
-  [[ "$last_stage" == *"COPY --from=served-root --chown=65532:65532 /srv/website /srv/website"* ]]
+  [[ "$last_stage" == *"COPY --from=served-root /srv/website /srv/website"* ]]
 }
 
 @test "the production stage is no longer the default target but stays buildable by name" {
@@ -178,15 +178,24 @@ EOF
 
 # The served-root stage's version.json writer: the commit is `unknown` or a 40-hex SHA, and the
 # document is JSON-encoded, never interpolated. The script runs on a copy whose /srv/website
-# points into the test directory; the builder it ends in is an empty module here.
+# points into the test directory (and so does /predecessor); the builder it ends in records its
+# arguments instead of running.
 run_version_writer() {
   local work="$BATS_TEST_TMPDIR/app"
   rm -rf "$work"
   mkdir -p "$work/out" "$work/scripts/ci"
   echo '<html></html>' > "$work/out/index.html"
   echo '{"version":"1.2.3"}' > "$work/package.json"
-  : > "$work/scripts/ci/build-served-root.mjs"
-  sed "s#/srv/website#$work/srv/website#g" "$PROJECT_ROOT/scripts/ci/build-served-root-image.sh" > "$work/writer.sh"
+  printf '%s\n' "import {writeFileSync} from 'node:fs'; writeFileSync('$work/builder-args.json', JSON.stringify(process.argv.slice(2)));" \
+    > "$work/scripts/ci/build-served-root.mjs"
+  mkdir -p "$work/predecessor"
+  if [ -n "${PREDECESSOR_FIXTURE:-}" ]; then
+    mkdir -p "$work/predecessor/srv/website/site"
+    [ "$PREDECESSOR_FIXTURE" = manifest ] && echo '{}' > "$work/predecessor/srv/website/retention-manifest.json"
+    [ "$PREDECESSOR_FIXTURE" = site-only ] && echo x > "$work/predecessor/srv/website/site/index.html"
+  fi
+  sed -e "s#/predecessor#$work/predecessor#g" -e "s#\([^r]\)/srv/website#\1$work/srv/website#g" \
+    "$PROJECT_ROOT/scripts/ci/build-served-root-image.sh" > "$work/writer.sh"
   cd "$work"
   COMMIT_SHA="$1" SOURCE_DATE='2026-12-21T00:00:00Z' bash writer.sh
 }
@@ -213,4 +222,82 @@ run_version_writer() {
     [[ "$output" == *"COMMIT_SHA must be"* ]]
     [ ! -e "$BATS_TEST_TMPDIR/app/out/version.json" ]
   done
+}
+
+# The predecessor branch of the same script: an image that was asked for must be consumed or the
+# build fails, never silently built without its retained chunks.
+@test "build-served-root-image.sh passes a present predecessor manifest, digest and end of service to the builder" {
+  PREDECESSOR_FIXTURE=manifest PREDECESSOR_DIGEST="sha256:$(printf 'cd%.0s' $(seq 32))" \
+    PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z PREDECESSOR_ABORTED=1 \
+    run run_version_writer unknown
+  [ "$status" -eq 0 ]
+  jq -e 'index("--predecessor-digest") as $i | .[$i + 1] | startswith("sha256:cdcd")' "$BATS_TEST_TMPDIR/app/builder-args.json"
+  jq -e 'index("--predecessor-end-of-service") as $i | .[$i + 1] == "2026-12-20T10:00:00Z"' "$BATS_TEST_TMPDIR/app/builder-args.json"
+  jq -e 'index("--predecessor-aborted") != null and index("--predecessor-manifest") != null' "$BATS_TEST_TMPDIR/app/builder-args.json"
+}
+
+@test "build-served-root-image.sh refuses a supplied predecessor manifest without a digest" {
+  PREDECESSOR_FIXTURE=manifest run run_version_writer unknown
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"PREDECESSOR_DIGEST is required"* ]]
+}
+
+@test "build-served-root-image.sh fails closed when a predecessor digest is given but its manifest is missing" {
+  PREDECESSOR_FIXTURE=site-only PREDECESSOR_DIGEST="sha256:$(printf 'cd%.0s' $(seq 32))" run run_version_writer unknown
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"has no"*"retention-manifest.json"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/app/builder-args.json" ]
+}
+
+@test "build-served-root-image.sh fails closed when /predecessor is non-empty but holds no manifest" {
+  PREDECESSOR_FIXTURE=site-only run run_version_writer unknown
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"refusing to build without its retained chunks"* ]]
+}
+
+@test "build-served-root-image.sh builds with no predecessor when /predecessor is empty and no digest is given" {
+  run run_version_writer unknown
+  [ "$status" -eq 0 ]
+  jq -e 'index("--predecessor") == null and index("--predecessor-aborted") == null' "$BATS_TEST_TMPDIR/app/builder-args.json"
+}
+
+@test "publish.yml is off until WEBSITE_PUBLISH_ENABLED is true, for both jobs" {
+  [ "$(jq -r '.jobs.publish.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
+  [ "$(jq -r '.jobs.smoke.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
+}
+
+@test "ci-health-alerts does not watch publish while it is switched off" {
+  run jq -e '.triggers.workflow_run.workflows | index("publish")' \
+    <(workflow_json "$PROJECT_ROOT/.github/workflows/ci-health-alerts.yml")
+  [ "$status" -ne 0 ]
+}
+
+@test "image-testing builds without a predecessor, on a pinned runner image" {
+  run jq -r '.jobs.image.steps[].run // empty | select(test("^make build-image"))' "$IMAGE_TESTING_DOC"
+  [ "$output" = "make build-image SERVING_PREDECESSOR=" ]
+  [ "$(jq -r '.jobs.image."runs-on"' "$IMAGE_TESTING_DOC")" = "ubuntu-24.04" ]
+}
+
+@test "make build-image refuses a predecessor with no end of service before invoking docker" {
+  run make -s -C "$PROJECT_ROOT" build-image \
+    SERVING_PREDECESSOR="ghcr.io/vilnacrm-org/website@sha256:$(printf 'ab%.0s' $(seq 32))"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"needs SERVING_PREDECESSOR_END_OF_SERVICE"* ]]
+  [[ "$output" == *"SERVING_PREDECESSOR_ABORTED=1"* ]]
+}
+
+@test "make build-image passes the end of service and the aborted flag to the build" {
+  run make -s -n -C "$PROJECT_ROOT" build-image \
+    SERVING_PREDECESSOR="ghcr.io/vilnacrm-org/website@sha256:$(printf 'ab%.0s' $(seq 32))" \
+    SERVING_PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z SERVING_PREDECESSOR_ABORTED=1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'--build-arg "PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z"'* ]]
+  [[ "$output" == *'--build-arg "PREDECESSOR_ABORTED=1"'* ]]
+}
+
+@test "make build-image with an empty SERVING_PREDECESSOR builds with no predecessor even when a release file exists" {
+  printf 'image:\n  digest: sha256:%s\n' "$(printf 'ab%.0s' $(seq 32))" > "$BATS_TEST_TMPDIR/release.yaml"
+  run make -s -n -C "$PROJECT_ROOT" build-image SERVING_RELEASE_FILE="$BATS_TEST_TMPDIR/release.yaml" SERVING_PREDECESSOR=
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"--build-context"* ]]
 }

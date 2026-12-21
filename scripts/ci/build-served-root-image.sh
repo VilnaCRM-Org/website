@@ -5,7 +5,7 @@
 # release's image root as predecessor when the `predecessor` build context supplied one
 # (/predecessor holds that image's filesystem, empty otherwise). Inputs are the Dockerfile ARGs
 # as environment variables: COMMIT_SHA, SOURCE_DATE, PREDECESSOR_DIGEST,
-# PREDECESSOR_END_OF_SERVICE. Runs inside the build only (cwd /app).
+# PREDECESSOR_END_OF_SERVICE, PREDECESSOR_ABORTED (1 marks it aborted before user weight). Runs inside the build only (cwd /app).
 set -euo pipefail
 
 release="${COMMIT_SHA:-unknown}"
@@ -33,6 +33,9 @@ args=(out /srv/website/site --manifest /srv/website/retention-manifest.json
   --release "$release" --release-date "$date")
 
 predecessor_manifest=/predecessor/srv/website/retention-manifest.json
+# Fails closed: a predecessor that was asked for (a digest) or supplied (a non-empty
+# /predecessor) but carries no retention manifest would otherwise build an image with no
+# retained chunks, silently dropping the previous releases' assets from the lineage.
 if [ -f "$predecessor_manifest" ]; then
   if [ -z "${PREDECESSOR_DIGEST:-}" ]; then
     echo "PREDECESSOR_DIGEST is required when a predecessor image is supplied" >&2
@@ -44,6 +47,12 @@ if [ -f "$predecessor_manifest" ]; then
   if [ -n "${PREDECESSOR_END_OF_SERVICE:-}" ]; then
     args+=(--predecessor-end-of-service "$PREDECESSOR_END_OF_SERVICE")
   fi
+  if [ "${PREDECESSOR_ABORTED:-}" = 1 ]; then
+    args+=(--predecessor-aborted)
+  fi
+elif [ -n "${PREDECESSOR_DIGEST:-}" ] || [ -n "$(ls -A /predecessor 2>/dev/null)" ]; then
+  echo "the predecessor image has no $predecessor_manifest: refusing to build without its retained chunks" >&2
+  exit 1
 fi
 
 node scripts/ci/build-served-root.mjs "${args[@]}"

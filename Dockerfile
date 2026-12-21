@@ -103,9 +103,10 @@ CMD ["sh", "-c", "if [ -z \"$RUNTIME_GRAPHQL_API_URL\" ]; then echo 'RUNTIME_GRA
 # ---------------------------------------------------------------------------------------
 # The static-web-server image (S19.7, ADR W-2/W-23, docs/serving.md "The image"). It MUST stay
 # the LAST stage: the org `service-publish.yml` builds the Dockerfile's default (last) target
-# and has no `target` input, so everything above (`production`, the serve-based stack the
-# e2e/visual/memory/load/Lighthouse suites boot until the S19.1 init-container follow-up
-# moves them) is reached only through an explicit `--target production`.
+# and has no Docker build-stage input (its `target` input selects the registry), so everything
+# above (`production`, the serve-based stack the e2e/visual/memory/load/Lighthouse suites boot
+# until the S19.1 init-container follow-up moves them) is reached only through an explicit
+# `--target production`.
 # ---------------------------------------------------------------------------------------
 
 # The previous release's image root, supplied by `--build-context
@@ -134,6 +135,9 @@ ARG PREDECESSOR_DIGEST=
 # When the predecessor stopped serving pages (ISO-8601), the rollout-completion record of
 # T19.7.3; the builder refuses a predecessor whose own entry is still open without it.
 ARG PREDECESSOR_END_OF_SERVICE=
+# `1` marks the predecessor as aborted before any user weight (`--predecessor-aborted`), which
+# takes it out of the two-release minimum.
+ARG PREDECESSOR_ABORTED=
 
 COPY --from=build /app/out ./out
 COPY package.json ./package.json
@@ -150,8 +154,8 @@ RUN bash scripts/ci/build-served-root-image.sh
 # emptyDir over that path, populated by an init container (docs/serving.md "The image").
 FROM ghcr.io/static-web-server/static-web-server:2.44.4@sha256:9816c7236b4ff2b591f0866870943efd56887803bf6fd4e7d7195790933b58d9 AS serving
 
-COPY --from=served-root --chown=65532:65532 /srv/website /srv/website
-COPY --chown=65532:65532 config/serving/static-web-server.toml config/serving/404.html /etc/static-web-server/
+COPY --from=served-root /srv/website /srv/website
+COPY config/serving/static-web-server.toml config/serving/404.html /etc/static-web-server/
 
 USER 65532:65532
 EXPOSE 8080

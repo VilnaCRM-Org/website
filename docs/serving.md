@@ -209,8 +209,9 @@ a real page (`/robots.txt`) of the edge, whose `/health` is the 404 shape.
 
 The image holds the allow-listed files of the current build plus the hashed
 `_next/static` files of earlier releases, so a visitor whose page predates a rollout still
-finds their chunks (ADR W-2). A release is kept for 14 days counted from the moment it
-stopped serving pages, and never fewer than two previous releases are kept. A retention
+finds their chunks (ADR W-2). A release is kept while it is inside the 14-day window counted
+from the moment it stopped serving pages, and never fewer than the previous two releases are
+kept (a release aborted before any user weight does not count toward those two). A retention
 manifest records, for each release, its date, its end of service and the sorted list of
 the hashed paths it references (its chunk index). Pruning takes the union of the indexes
 of the current build and every retained release and deletes only expired paths outside
@@ -223,8 +224,8 @@ from the lineage head (next section).
 ## The image (S19.7)
 
 `Dockerfile` ends in three stages that make the published image; **the last stage is the
-published one** (the org `service-publish.yml` builds the default target and has no `target`
-input), so the serve-based `production` stage, which the e2e, visual, a11y, memory-leak, load
+published one** (the org `service-publish.yml` builds the default target and has no Docker
+build-stage input: its `target` input selects the registry), so the serve-based `production` stage, which the e2e, visual, a11y, memory-leak, load
 and Lighthouse stacks still boot (`--target production`), stays above them until the S19.1
 init-container follow-up moves those stacks.
 
@@ -281,7 +282,17 @@ make test-image                                   # read-only, uid 65532, probes
 
 With no `SERVING_PREDECESSOR`, `make build-image` reads the digest from
 `deploy/chart/release.yaml` (`digest: sha256:...`, the lineage head the org release PR
-writes) when that file exists; otherwise the image holds only its own chunks.
+writes) when that file exists; otherwise the image holds only its own chunks. A predecessor is
+the default for a local build but **opt-in for pull-request builds**: a PR has no
+rollout-completion record, so `image-testing.yml` builds with `SERVING_PREDECESSOR=` (empty)
+and the image holds only its own chunks. Whenever a predecessor is used,
+`SERVING_PREDECESSOR_END_OF_SERVICE` (the ISO-8601 instant it stopped serving pages, never
+guessed) is required, and `make build-image` fails before invoking Docker with a message when
+it is missing; add `SERVING_PREDECESSOR_ABORTED=1` when the predecessor never took user traffic
+(the builder's `--predecessor-aborted`, which takes it out of the two-release minimum). The
+in-image wrapper fails closed too: a predecessor that was asked for (a digest) or supplied (a
+non-empty `/predecessor`) but has no `retention-manifest.json` is a build error, never a silent
+build without its chunks.
 `make test-image` uses no compose network (the host's address pools can be exhausted): it runs
 the image on the default bridge with `--read-only --user 65532:65532 --cap-drop ALL`, probes
 `/health` and the routes, starts the same pinned Traefik edge in the server's network
@@ -314,6 +325,25 @@ pinned workflow identity, pulls the digest and runs `scripts/ci/test-image.sh` o
 bytes (read-only, uid 65532, route probes). There is **no website promote workflow**: the
 release PR (`release-pr.yml`) and `promote.yml` are org workflows (S6.3, S37.2).
 
+### Switching publishing on
+
+`publish.yml` is **off by default**: both jobs carry `if: vars.WEBSITE_PUBLISH_ENABLED ==
+'true'`, so on a push to `main` they are skipped, not failed, and `publish` is not in the
+`ci-health-alerts.yml` watch list (a skipped run is not a failure, and an always-red run would
+only teach people to ignore the alert). The pinned org workflow cannot publish yet: it
+hard-codes an empty cosign public key and fails closed on GHCR until the org owner provisions
+it (O1/S6.3). To switch it on:
+
+1. Land the org change that carries the cosign public key (and the `publish` environment
+   secrets `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD`, or the repository secrets of the same
+   name until S6.3 moves them) and bump the `service-publish.yml@<sha>` pin in `publish.yml`
+   together with `SIGNER_REF` in the smoke job to that commit.
+2. Set the repository variable `WEBSITE_PUBLISH_ENABLED=true`.
+3. Add `publish` to the `workflow_run.workflows` list of `ci-health-alerts.yml`, so a failed
+   sign, push or smoke test reaches someone.
+4. Re-run the workflow on `main` and check the smoke job (`cosign verify`, then
+   `scripts/ci/test-image.sh` on the digest).
+
 ### Gaps against the org workflows
 
 Recorded rather than papered over; each needs an org change, not a website one.
@@ -341,7 +371,31 @@ deploy/chart/release.yaml>`. Until then retention runs only for local and manual
   dispatch a workflow that is not there) and nothing writes `deploy/chart/release.yaml`.
 - **Signing key.** The key pin is empty and the secrets are not provisioned (org O1/S6.3): the
   GHCR path fails closed until the owner creates them.
-- **Test-only bases on ECR.** See the registry policy above.
+- **Test-only bases on ECR.** See the registry policy above. The Traefik edge that
+  `scripts/ci/test-image.sh` and `docker-compose.serving.yml` start is a further test-only image
+  pulled from `public.ecr.aws` (digest-pinned; `ECR_MIRROR` swaps in its `mirror.gcr.io` copy),
+  so it is part of the same gap.
+
+## Not in this PR
+
+S19.7 (issue #586) is delivered in part. Each task below is **not done** here, with the owner
+or dependency that blocks it.
+
+| Task     | What is missing                                                                                                                                                                          | Owner / dependency                                                                                                  |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| T19.7.1  | The compose `prod` healthcheck; all six Dockerfiles off ECR with no exception (`make lint-docker-policy` passes today only through recorded `test-only` exceptions); ADR 0014 amendment. | Healthcheck moves with T19.7.2; the registry needs an accepted base that carries Node and Go (maintainer decision). |
+| T19.7.2  | Moving the e2e, visual, a11y, memory-leak, load and Lighthouse stacks onto this image, with before and after numbers.                                                                    | The S19.1 init-container follow-up (#576) that renders runtime config; the `production` stage stays until then.     |
+| T19.7.3  | The promotion compare-and-swap, the rollout watcher that records the end of service, and the fake-registry fixture test (current, stale-predecessor, concurrent release PRs).            | Org `release-pr.yml` and `promote.yml` (bootstrap-infrastructure), the S19.5 chart and its rollout watcher.         |
+| T19.7.4  | Superseding `release-provenance.yml` and amending ADR 0010.                                                                                                                              | After the org workflow attests the digest and publishing is switched on.                                            |
+| T19.7.5  | JSON access logs verified in k3d (WEB-NFR-8), the `deploy/` layout lint (WEB-NFR-9), the server licence record (WEB-NFR-11) and the memory and CPU measurement under k6 (WEB-NFR-5).     | The S19.5 chart and a k3d environment.                                                                              |
+| T19.7.6  | The `deploy/Tiltfile` fragment (WEB-FR-28).                                                                                                                                              | The S19.5 chart.                                                                                                    |
+| T19.7.7  | Workflow runner images (Playwright, memlab, k6, Lighthouse) built in `ci.yml` and pinned by digest in the `deployed-verify.yml` calls (WEB-FR-39).                                       | Org `deployed-verify.yml` (S19.10).                                                                                 |
+| T19.7.8  | The Rollout canary Service exposure and its name in this document.                                                                                                                       | The S19.5 chart and S19.14.                                                                                         |
+| T19.7.9  | Rollback on the org path (WEB-FR-55): the maintainer dispatch of the org `service-rollback.yml`, and the check that it leaves `release.yaml` untouched.                                  | Org `service-rollback.yml` (S8.8, S37.2).                                                                           |
+| T19.7.10 | The release-trigger job of `publish.yml` (no checkout, `vilna-release-trigger` key, dispatches `release-pr.yml` only).                                                                   | Org `release-pr.yml` and the `vilna-release-trigger` App (S37.2, S6.3).                                             |
+| T19.7.11 | Void in the greenfield build; not planned.                                                                                                                                               | None.                                                                                                               |
+
+Also open: switching publishing on (above), and the three gaps against the org workflows.
 
 ## Running it locally
 

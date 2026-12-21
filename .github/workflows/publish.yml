@@ -7,6 +7,12 @@
 # the org `release-pr.yml` and `deploy/prod` is moved by the org `promote.yml` (ADR W-2, T19.7.3).
 # Neither exists in bootstrap-infrastructure yet, so nothing here dispatches them (docs/serving.md,
 # "Gaps against the org workflows").
+#
+# OFF until the repository variable WEBSITE_PUBLISH_ENABLED is `true`: the pinned org workflow
+# hard-codes an empty cosign public key and fails on GHCR until the org pin carries the key and
+# the secrets are provisioned (O1/S6.3). Both jobs are skipped, not failed, until then, and
+# `publish` is not in ci-health-alerts.yml for the same reason (docs/serving.md, "Switching
+# publishing on").
 name: publish
 
 on:
@@ -28,6 +34,7 @@ concurrency:
 jobs:
   publish:
     name: Build, sign and push
+    if: ${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}
     # A called workflow cannot exceed the permissions of its caller.
     permissions:
       contents: read
@@ -46,6 +53,7 @@ jobs:
   smoke:
     name: Verify and smoke-test the digest
     needs: publish
+    if: ${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
