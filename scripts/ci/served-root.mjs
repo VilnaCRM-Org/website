@@ -532,7 +532,9 @@ class Fs {
         continue;
       }
       const owner = /^([1-9]\d*)-/.exec(name.slice(prefix.length))?.[1];
-      if (owner !== undefined && Fs.isAlive(Number(owner))) {
+      // No owner in the name: Number(undefined) is NaN, which process.kill rejects, so isAlive
+      // is false and the directory is swept.
+      if (Fs.isAlive(Number(owner))) {
         continue;
       }
       fs.rmSync(path.join(parent, name), { recursive: true, force: true });
@@ -669,7 +671,7 @@ export class ServedRootBuilder {
         try {
           fs.renameSync(manifestStaged, manifestFile);
         } catch (error) {
-          fs.rmSync(dest, { recursive: true, force: true });
+          fs.rmSync(dest, { recursive: true });
           if (destStat !== undefined) {
             // The destination was an empty directory the caller made: put it back.
             fs.mkdirSync(dest);

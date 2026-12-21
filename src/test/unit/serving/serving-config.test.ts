@@ -803,6 +803,11 @@ describe('policy validation refuses hostile or malformed input', () => {
       /notFound\.contentType must be "text\/html; charset=utf-8"/,
     ],
     [
+      'a content type with a leading prefix',
+      ['notFound.contentType', 'x text/html; charset=utf-8'],
+      /notFound\.contentType must be "text\/html; charset=utf-8"/,
+    ],
+    [
       'a content type with a trailing parameter',
       ['notFound.contentType', 'text/html; charset=utf-8; x=y'],
       /notFound\.contentType must be "text\/html; charset=utf-8"/,
@@ -1333,6 +1338,14 @@ describe('ComposeContract', () => {
       'services.sws.volumes must mount /etc/static-web-server read-only (policy server.configDir)',
     ]);
     expect(ComposeContract.problems(compose({ ...good, volumes: 'x' }), server)).toHaveLength(2);
+    const lookalikes = [
+      'junk\n./a:/srv/website/site:ro',
+      './a:/srv/website/site:ro,z',
+      './b:/etc/static-web-server:roz',
+    ];
+    expect(
+      ComposeContract.problems(compose({ ...good, volumes: lookalikes }), server)
+    ).toHaveLength(2);
   });
 
   test('names the container port when it is not published', () => {
@@ -1344,6 +1357,7 @@ describe('ComposeContract', () => {
       expected
     );
     expect(ComposeContract.problems(compose({ ...good, ports: 'x' }), server)).toEqual(expected);
+    expect(ComposeContract.problems(compose({ ...good, ports: ['x'] }), server)).toEqual(expected);
     expect(ComposeContract.problems(compose({ ...good, ports: [18081, 8080] }), server)).toEqual(
       []
     );
@@ -1356,6 +1370,7 @@ describe('ComposeContract', () => {
     const missing = ['docker-compose.serving.yml has no services.sws'];
     expect(ComposeContract.problems(compose(null), server)).toEqual(missing);
     expect(ComposeContract.problems('42', server)).toEqual(missing);
+    expect(ComposeContract.problems('', server)).toEqual(missing);
     expect(ComposeContract.problems('services:\n  sws: [a]\n', server)).toEqual(missing);
   });
 
