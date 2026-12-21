@@ -456,8 +456,8 @@ target incomplete):
   `analyticsId`, or a cleartext non-loopback endpoint (schema errors, named by the file's
   own keys);
 - `environment: "production"` with a loopback endpoint;
-- an unsafe `--dest`, a `--source` directory that does not exist, or an HTML document without exactly one data
-  block.
+- an unsafe `--dest`, a `--source` directory that does not exist, or an HTML document
+  without exactly one data block.
 
 The chart wiring itself (init container, ConfigMap, volumes, SWS `root-dir`) is out of this
 repo's scope: it lands in bootstrap S7.8 and website S19.5. The rendered block is identical
