@@ -1,6 +1,9 @@
 # ADR 0014: CI fetches a refused base image from a digest-pinned mirror
 
 - **Status:** Accepted
+- **Amended:** 2026-12-21 (S19.7): `make lint-docker-policy` now forbids ECR bases except
+  as `test-only` exceptions recorded in `config/docker-policy-exceptions.txt`, so this mirror
+  serves only those; the shipped image is pulled from GHCR (`docs/serving.md`, "The image")
 - **Date:** 2026-09-29
 - **Deciders:** website maintainers
 - **Related:** issues #509, #506, #505, #370, and the ECR-quota share of #485; ADR 0002;

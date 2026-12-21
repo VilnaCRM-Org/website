@@ -43,14 +43,14 @@ lint_fixture() {
 # --- compliant references pass ---------------------------------------------
 
 @test "an explicit-registry, digest-pinned image passes" {
-  write_fixture "FROM public.ecr.aws/docker/library/node:24.18.0-alpine3.23@sha256:$HEX64"
+  write_fixture "FROM ghcr.io/example/node:24.18.0-alpine3.23@sha256:$HEX64"
   lint_fixture
   [ "$status" -eq 0 ]
 }
 
 @test "scratch, --platform flags, and lowercase from/as are accepted" {
   write_fixture \
-    "FROM --platform=linux/amd64 public.ecr.aws/docker/library/golang:1.24@sha256:$HEX64 AS build" \
+    "FROM --platform=linux/amd64 ghcr.io/example/golang:1.24@sha256:$HEX64 AS build" \
     "from build as final" \
     "FROM scratch"
   lint_fixture
@@ -71,7 +71,7 @@ lint_fixture() {
 @test "a compliant multi-line FROM is folded and accepted" {
   write_fixture \
     "FROM \\" \
-    "  public.ecr.aws/docker/library/node:24@sha256:$HEX64 \\" \
+    "  ghcr.io/example/node:24@sha256:$HEX64 \\" \
     "  AS base" \
     "FROM base"
   lint_fixture
@@ -129,42 +129,42 @@ lint_fixture() {
 # --- digest pinning must be a concrete 64-char hex value -------------------
 
 @test "an unpinned explicit-registry image is rejected" {
-  write_fixture "FROM public.ecr.aws/docker/library/node:24"
+  write_fixture "FROM ghcr.io/example/node:24"
   lint_fixture
   [ "$status" -eq 1 ]
   [[ "$output" == *"must be digest-pinned"* ]]
 }
 
 @test "an empty @sha256 suffix is rejected" {
-  write_fixture "FROM public.ecr.aws/docker/library/node:24@sha256:"
+  write_fixture "FROM ghcr.io/example/node:24@sha256:"
   lint_fixture
   [ "$status" -eq 1 ]
   [[ "$output" == *"64 lowercase hex"* ]]
 }
 
 @test "a variable-valued @sha256 suffix is rejected" {
-  write_fixture 'FROM public.ecr.aws/docker/library/node:24@sha256:${DIGEST}'
+  write_fixture 'FROM ghcr.io/example/node:24@sha256:${DIGEST}'
   lint_fixture
   [ "$status" -eq 1 ]
   [[ "$output" == *"64 lowercase hex"* ]]
 }
 
 @test "a short/malformed @sha256 digest is rejected" {
-  write_fixture "FROM public.ecr.aws/docker/library/node:24@sha256:abc123"
+  write_fixture "FROM ghcr.io/example/node:24@sha256:abc123"
   lint_fixture
   [ "$status" -eq 1 ]
   [[ "$output" == *"64 lowercase hex"* ]]
 }
 
 @test "a wrong-length all-hex @sha256 digest is rejected" {
-  write_fixture "FROM public.ecr.aws/docker/library/node:24@sha256:${HEX64}ab"
+  write_fixture "FROM ghcr.io/example/node:24@sha256:${HEX64}ab"
   lint_fixture
   [ "$status" -eq 1 ]
   [[ "$output" == *"64 lowercase hex"* ]]
 }
 
 @test "an uppercase-hex @sha256 digest is rejected" {
-  write_fixture "FROM public.ecr.aws/docker/library/node:24@sha256:DEADBEEFdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+  write_fixture "FROM ghcr.io/example/node:24@sha256:DEADBEEFdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
   lint_fixture
   [ "$status" -eq 1 ]
   [[ "$output" == *"64 lowercase hex"* ]]
@@ -182,4 +182,88 @@ lint_fixture() {
   run bash "$LINTER" "$BATS_TEST_TMPDIR/does-not-exist.Dockerfile"
   [ "$status" -eq 1 ]
   [[ "$output" == *"file not found"* ]]
+}
+
+# --- Amazon ECR is forbidden unless a maintainer excepts a test-only image (S19.7) --------
+
+# Write the exceptions file $1.. (one line per arg) and point the linter at it.
+write_exceptions() {
+  EXCEPTIONS="$BATS_TEST_TMPDIR/exceptions.txt"
+  printf '%s\n' "$@" > "$EXCEPTIONS"
+  export DOCKER_POLICY_EXCEPTIONS="$EXCEPTIONS"
+}
+
+@test "a public ECR base is rejected without an exception" {
+  write_fixture "FROM public.ecr.aws/docker/library/node:24@sha256:$HEX64"
+  write_exceptions "# none"
+  lint_fixture
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Amazon ECR is forbidden"* ]]
+}
+
+@test "a private ECR base is rejected without an exception" {
+  write_fixture "FROM 123456789012.dkr.ecr.eu-central-1.amazonaws.com/node:24@sha256:$HEX64"
+  write_exceptions "# none"
+  lint_fixture
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Amazon ECR is forbidden"* ]]
+}
+
+@test "a recorded test-only exception admits the ECR base for that Dockerfile only" {
+  write_fixture "FROM public.ecr.aws/docker/library/node:24@sha256:$HEX64"
+  write_exceptions "$FIXTURE public.ecr.aws/docker/library/node:24 test-only mock server for the test stacks"
+  lint_fixture
+  [ "$status" -eq 0 ]
+  # The same image under another Dockerfile name is still rejected.
+  other="$BATS_TEST_TMPDIR/Other.Dockerfile"
+  cp "$FIXTURE" "$other"
+  run bash "$LINTER" "$other"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Amazon ECR is forbidden"* ]]
+}
+
+@test "a recorded exception admits Docker Hub too, but only the exact image" {
+  write_fixture "FROM node:23-alpine@sha256:$HEX64"
+  write_exceptions "$FIXTURE node:23-alpine test-only runner"
+  lint_fixture
+  [ "$status" -eq 0 ]
+  write_exceptions "$FIXTURE node:22-alpine test-only runner"
+  lint_fixture
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Docker Hub is forbidden"* ]]
+}
+
+@test "an exception never relaxes the digest pin" {
+  write_fixture "FROM public.ecr.aws/docker/library/node:24"
+  write_exceptions "$FIXTURE public.ecr.aws/docker/library/node:24 test-only runner"
+  lint_fixture
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"must be digest-pinned"* ]]
+}
+
+@test "an exception of another kind or without a reason is itself a violation" {
+  write_fixture "FROM ghcr.io/example/node:24@sha256:$HEX64"
+  write_exceptions "$FIXTURE public.ecr.aws/docker/library/node:24 production runner"
+  lint_fixture
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"only test-only images may be excepted"* ]]
+  write_exceptions "$FIXTURE public.ecr.aws/docker/library/node:24 test-only"
+  lint_fixture
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the reason is mandatory"* ]]
+}
+
+@test "the repository run fails on an exception no FROM uses" {
+  cp "$PROJECT_ROOT/config/docker-policy-exceptions.txt" "$BATS_TEST_TMPDIR/exceptions.txt"
+  echo "Gone.Dockerfile public.ecr.aws/docker/library/node:24 test-only removed image" >> "$BATS_TEST_TMPDIR/exceptions.txt"
+  DOCKER_POLICY_EXCEPTIONS="$BATS_TEST_TMPDIR/exceptions.txt" run bash "$LINTER"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"matches no FROM; remove it"* ]]
+}
+
+@test "the shipped Dockerfile ends on the GHCR static-web-server stage with the compose pin" {
+  last_from="$(grep -E '^FROM ' "$PROJECT_ROOT/Dockerfile" | tail -1)"
+  [[ "$last_from" == "FROM ghcr.io/static-web-server/static-web-server:"* ]]
+  ref="$(awk '{print $2}' <<<"$last_from")"
+  grep -q "image: $ref\$" "$PROJECT_ROOT/docker-compose.serving.yml"
 }

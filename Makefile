@@ -683,6 +683,35 @@ build-analyze: ## Build production bundle and launch bundle-analyzer report (ANA
 
 # `--build-arg COMMIT_SHA` threads the commit into the image build (see the Dockerfile
 # comment); `out/version.json` is written separately, on the host, from the same
+# ===== The static-web-server image (S19.7, docs/serving.md "The image") =====
+# `build-image` builds the Dockerfile's LAST stage (the GHCR static-web-server image) for
+# linux/amd64 and loads it into the local daemon. The predecessor is the lineage head recorded
+# in the release file (the digest `release-pr.yml` last merged), pulled as the `predecessor`
+# build context so the image also carries the hashed chunks of the previous two builds; with no
+# release file, or SERVING_PREDECESSOR= (empty), the image holds only its own chunks. Set
+# SERVING_PREDECESSOR to a `<ref>@sha256:<digest>` to build against another predecessor, and
+# SERVING_PREDECESSOR_END_OF_SERVICE to the instant it stopped serving pages (ISO-8601).
+# Host-only: it needs the host Docker and buildx.
+SERVING_IMAGE                ?= website-sws:local
+SERVING_IMAGE_REPOSITORY     ?= ghcr.io/vilnacrm-org/website
+SERVING_RELEASE_FILE         ?= deploy/chart/release.yaml
+SERVING_PREDECESSOR_DIGEST    = $(shell sed -n 's/^[[:space:]]*digest:[[:space:]]*\(sha256:[0-9a-f]\{64\}\)[[:space:]]*$$/\1/p' "$(SERVING_RELEASE_FILE)" 2>/dev/null | head -n 1)
+SERVING_PREDECESSOR          ?= $(if $(SERVING_PREDECESSOR_DIGEST),$(SERVING_IMAGE_REPOSITORY)@$(SERVING_PREDECESSOR_DIGEST))
+SERVING_PREDECESSOR_END_OF_SERVICE ?=
+unexport SERVING_IMAGE SERVING_PREDECESSOR SERVING_PREDECESSOR_END_OF_SERVICE
+
+build-image: $(ECR_MIRROR_PREREQ) ## Build the linux/amd64 static-web-server image $(SERVING_IMAGE) with the retained chunks of the previous builds (S19.7) — host-only
+	docker buildx build --platform linux/amd64 --load -t "$(SERVING_IMAGE)" -f Dockerfile$(ECR_MIRROR_BUILD_FLAGS) \
+		--build-arg COMMIT_SHA=$$(git rev-parse HEAD 2>/dev/null || echo unknown) \
+		--build-arg SOURCE_DATE=$$(TZ=UTC git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd HEAD 2>/dev/null) \
+		$(if $(SERVING_PREDECESSOR),--build-context "predecessor=docker-image://$(SERVING_PREDECESSOR)" --build-arg "PREDECESSOR_DIGEST=$(lastword $(subst @, ,$(SERVING_PREDECESSOR)))" $(if $(SERVING_PREDECESSOR_END_OF_SERVICE),--build-arg "PREDECESSOR_END_OF_SERVICE=$(SERVING_PREDECESSOR_END_OF_SERVICE)")) \
+		.
+
+# Runs the image read-only as 65532 and probes it (scripts/ci/test-image.sh): declared user and
+# port, /health, the routes, then the serving spec against the container and a Traefik edge.
+test-image: ## Run the container test against $(SERVING_IMAGE): read-only root, uid 65532, route probes, the serving spec (S19.7) — host-only
+	bash scripts/ci/test-image.sh "$(SERVING_IMAGE)"
+
 # git-derived value, because the Docker build stage has no `.git` to compute it from
 # (issue #325, docs/adr/0010-build-and-release-provenance.md). `mkdir -p ./out` runs
 # before the redirect rather than relying on `docker cp` to have created the directory,
@@ -858,7 +887,7 @@ stop-serving: ## Stop the local static server and its edge (S19.3) — host-only
 test-serving: ## Run the live-server regression spec against the local static server and edge (S19.3) — host-only (needs host node_modules and Playwright)
 	env SERVING_DIRECT_URL="$(SERVING_DIRECT_URL)" SERVING_EDGE_URL="$(SERVING_EDGE_URL)" SERVING_SITE_ROOT="$(SERVING_SITE)" $(PLAYWRIGHT_BIN) test $(TEST_DIR_SERVING) --project=serving
 
-.PHONY: lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
+.PHONY: build-image test-image lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
 
 # The user-service inventory invariant (issue #381, F4): every consumer of the
 # upstream contracts — the GraphQL schema behind the Apollo mock and the OpenAPI

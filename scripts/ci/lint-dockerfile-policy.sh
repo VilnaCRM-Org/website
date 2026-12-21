@@ -15,6 +15,18 @@
 #      malformed, or variable-valued suffix (`@sha256:`, `@sha256:${DIGEST}`)
 #      does not satisfy the pin.
 #
+#   3. No Amazon ECR images (`public.ecr.aws/...`, `<id>.dkr.ecr.<region>.amazonaws.com/...`),
+#      for the same reason as rule 1: ECR Public rations anonymous pulls per runner IP
+#      (ADR 0014). The shipped image is pulled from GHCR.
+#
+# Rules 1 and 3 have ONE escape: a maintainer exception recorded in
+# config/docker-policy-exceptions.txt (CODEOWNERS-protected, like the rest of config/) for a
+# TEST-ONLY image. A line is `<Dockerfile> <image ref without digest> test-only <reason>`;
+# the kind must be exactly `test-only` and the reason is mandatory. An exception never
+# relaxes rule 2 (the digest pin), and in the default whole-repository run an exception that
+# no FROM uses any more is itself a violation, so the file cannot accumulate dead grants.
+# DOCKER_POLICY_EXCEPTIONS points the lint at another file (the bats fixtures).
+#
 # Internal build-stage references (`FROM <stage>`) and `FROM scratch` pull
 # nothing, so they are exempt. Docker treats stage names case-insensitively, so
 # the exemption does too. Dependabot's `docker` ecosystem (#364) keeps the
@@ -76,6 +88,45 @@ status=0
 violation() {
   printf 'POLICY VIOLATION: %s\n' "$1" >&2
   status=1
+}
+
+# Maintainer exceptions (rules 1 and 3). Parsed once into a newline-separated list of
+# `<dockerfile>|<image>` keys; `exception_used` records which keys a FROM consumed.
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exceptions_file="${DOCKER_POLICY_EXCEPTIONS:-$script_dir/../../config/docker-policy-exceptions.txt}"
+nl=$'\n'
+exception_keys="$nl"
+exception_used="$nl"
+if [ -f "$exceptions_file" ]; then
+  exception_lineno=0
+  while IFS= read -r exception_line || [ -n "$exception_line" ]; do
+    exception_lineno=$((exception_lineno + 1))
+    case "$exception_line" in
+      "" | "#"* | [[:space:]]*"#"*) continue ;;
+    esac
+    ex_file="" ex_image="" ex_kind="" ex_reason=""
+    read -r ex_file ex_image ex_kind ex_reason <<<"$exception_line"
+    if [ -z "$ex_reason" ] || [ "$ex_kind" != "test-only" ]; then
+      violation "$exceptions_file:$exception_lineno: an exception is '<Dockerfile> <image> test-only <reason>'; only test-only images may be excepted and the reason is mandatory"
+      continue
+    fi
+    exception_keys="$exception_keys$ex_file|$ex_image$nl"
+  done <"$exceptions_file"
+fi
+
+# Whether $1 (Dockerfile) may pull $2 (image without digest) under a recorded exception.
+has_exception() {
+  key="${1#./}|$2"
+  case "$exception_keys" in
+    *"$nl$key$nl"*)
+      case "$exception_used" in
+        *"$nl$key$nl"*) : ;;
+        *) exception_used="$exception_used$key$nl" ;;
+      esac
+      return 0
+      ;;
+  esac
+  return 1
 }
 
 # Enforce the registry + digest policy on a single, already line-folded logical
@@ -162,8 +213,22 @@ lint_from_line() {
     esac
   fi
 
-  if [ "$is_dockerhub" -eq 1 ]; then
-    violation "$df: Docker Hub is forbidden; pin an explicit registry (e.g. public.ecr.aws/docker/library/...): 'FROM $image'"
+  # Amazon ECR, public or private: the same quota problem as Docker Hub (rule 3).
+  is_ecr=0
+  case "$reghost" in
+    public.ecr.aws | *.dkr.ecr.*.amazonaws.com | *.dkr.ecr-fips.*.amazonaws.com)
+      if [ "$image" != "${image#*/}" ]; then is_ecr=1; fi
+      ;;
+  esac
+
+  if [ "$is_dockerhub" -eq 1 ] || [ "$is_ecr" -eq 1 ]; then
+    if ! has_exception "$df" "${image%%@*}"; then
+      if [ "$is_ecr" -eq 1 ]; then
+        violation "$df: Amazon ECR is forbidden; pull from an accepted registry (GHCR) or record a test-only maintainer exception in config/docker-policy-exceptions.txt: 'FROM $image'"
+      else
+        violation "$df: Docker Hub is forbidden; pull from an accepted registry (GHCR) or record a test-only maintainer exception in config/docker-policy-exceptions.txt: 'FROM $image'"
+      fi
+    fi
   fi
 
   case "$image" in
@@ -248,6 +313,20 @@ for df in "${files[@]}"; do
     lint_from_line "$pending"
   fi
 done
+
+# A grant nothing uses any more is dead weight that would let the image creep back in unseen
+# (whole-repository run only; a fixture run names its own files and cannot judge it).
+if [ "$#" -eq 0 ]; then
+  while IFS= read -r key; do
+    [ -n "$key" ] || continue
+    case "$exception_used" in
+      *"$nl$key$nl"*) : ;;
+      *) violation "$exceptions_file: exception '${key%%|*} ${key#*|}' matches no FROM; remove it" ;;
+    esac
+  done <<EOF
+$exception_keys
+EOF
+fi
 
 if [ "$status" -ne 0 ]; then
   printf '\nDockerfile registry/digest policy failed. See scripts/ci/lint-dockerfile-policy.sh for the rules.\n' >&2

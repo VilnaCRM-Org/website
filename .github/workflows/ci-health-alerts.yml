@@ -37,6 +37,9 @@ on:
       # that case, so without an entry here the break would reach nobody. The
       # offline pull_request leg is excluded by the branches filter below.
       - link check
+      # The image publish (S19.7): it runs only on push to main, so a failed sign, push or
+      # smoke test of the digest would otherwise reach nobody.
+      - publish
     types:
       - completed
     # `security testing` also runs on every pull request; without this filter

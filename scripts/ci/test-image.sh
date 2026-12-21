@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+#
+# Container test of the static-web-server image (S19.7, docs/serving.md "The image").
+#
+# Runs an already-built image the way the cluster does -- read-only root filesystem, uid/gid
+# 65532, every capability dropped, no-new-privileges, default bridge network -- and proves it
+# serves the site: the image's declared user and port, /health, the page routes, the 404
+# shape, then the live-server regression spec (src/test/serving/serving.spec.ts) against the
+# container (direct layer) and a Traefik edge that shares its network namespace, exactly as
+# docker-compose.serving.yml wires them. The served root the spec compares against is the one
+# extracted from the image itself, so the image's own bytes are what is tested.
+#
+# Usage: scripts/ci/test-image.sh [IMAGE]       (default: website-sws:local; build it with `make build-image`)
+# Environment: SERVING_DIRECT_PORT (18082), SERVING_EDGE_PORT (18083), SERVING_IMAGE_SPEC=0 skips the spec.
+#
+# Host Docker only (it needs no compose network: developer hosts whose address pools are
+# exhausted cannot create one). Exits non-zero on the first failed check.
+set -euo pipefail
+
+image="${1:-${SERVING_IMAGE:-website-sws:local}}"
+direct_port="${SERVING_DIRECT_PORT:-18082}"
+edge_port="${SERVING_EDGE_PORT:-18083}"
+root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+suffix="$$"
+server="website-image-test-${suffix}"
+edge="website-image-test-edge-${suffix}"
+workdir="$(mktemp -d)"
+
+cleanup() {
+  docker rm -f "$edge" "$server" >/dev/null 2>&1 || true
+  rm -rf "$workdir"
+}
+trap cleanup EXIT
+
+fail() {
+  echo "test-image: $*" >&2
+  docker logs "$server" >&2 2>&1 || true
+  exit 1
+}
+
+check() { # check <description> <expected> <actual>
+  [ "$2" = "$3" ] || fail "$1: expected '$2', got '$3'"
+  echo "ok  $1"
+}
+
+# The edge image is the one the compose file pins, read from it so the two cannot drift.
+edge_image="$(awk '/^[[:space:]]+image:[[:space:]]+.*traefik/ {print $2; exit}' "$root_dir/docker-compose.serving.yml")"
+[ -n "$edge_image" ] || fail "no traefik image pin found in docker-compose.serving.yml"
+
+# Declared user and port: the pod's securityContext and the Service target rely on them.
+check "image runs as 65532:65532" "65532:65532" "$(docker image inspect --format '{{.Config.User}}' "$image")"
+# The server base also declares 80/tcp; what matters is that 8080/tcp is declared and the
+# config (and so the listener) uses 8080, which the /health probe below proves.
+case " $(docker image inspect --format '{{range $p, $_ := .Config.ExposedPorts}}{{$p}} {{end}}' "$image")" in
+  *" 8080/tcp "*) echo "ok  image declares port 8080/tcp" ;;
+  *) fail "image does not declare 8080/tcp" ;;
+esac
+check "image targets linux/amd64" "linux/amd64" "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")"
+
+docker run -d --name "$server" \
+  --read-only --user 65532:65532 --cap-drop ALL --security-opt no-new-privileges:true \
+  --network bridge \
+  -p "127.0.0.1:${direct_port}:8080" -p "127.0.0.1:${edge_port}:8081" \
+  "$image" >/dev/null
+
+check "root filesystem is read-only" "true" "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$server")"
+check "container user is 65532:65532" "65532:65532" "$(docker inspect --format '{{.Config.User}}' "$server")"
+
+direct="http://127.0.0.1:${direct_port}"
+tries=0
+until curl -fsS --connect-timeout 2 --max-time 5 "$direct/health" >/dev/null 2>&1; do
+  tries=$((tries + 1))
+  [ "$tries" -lt 60 ] || fail "$direct/health did not answer after 60 tries"
+  sleep 1
+done
+echo "ok  /health answers"
+
+status() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$direct$1"; }
+for route in / /en /robots.txt /sitemap.xml /version.json /sw.js /favicon.svg /.well-known/security.txt; do
+  check "GET $route is 200" "200" "$(status "$route")"
+done
+check "GET /nope is 404" "404" "$(status /nope)"
+check "a missing hashed chunk is 404" "404" "$(status /_next/static/chunks/nope.js)"
+
+# The retention manifest rides beside the root, never inside it.
+docker cp "$server:/srv/website" "$workdir/website" >/dev/null
+[ -f "$workdir/website/retention-manifest.json" ] || fail "retention-manifest.json is missing from /srv/website"
+check "the manifest is not served" "404" "$(status /retention-manifest.json)"
+echo "ok  retention-manifest.json is baked beside the root"
+
+if [ "${SERVING_IMAGE_SPEC:-1}" = 1 ]; then
+  docker run -d --name "$edge" --network "container:$server" --read-only --cap-drop ALL \
+    --security-opt no-new-privileges:true \
+    -v "$root_dir/docker/serving-edge/traefik.yml:/etc/traefik/traefik.yml:ro" \
+    -v "$root_dir/config/serving/edge-dynamic.yml:/etc/traefik/dynamic.yml:ro" \
+    "$edge_image" >/dev/null
+  make -C "$root_dir" test-serving \
+    SERVING_DIRECT_PORT="$direct_port" SERVING_EDGE_PORT="$edge_port" SERVING_SITE="$workdir/website/site"
+fi
+
+echo "test-image: $image passed"
