@@ -280,7 +280,8 @@ function readServer(value) {
   const root = requirePublicPath(server.root, 'policy.server.root');
   const configDir = requirePublicPath(server.configDir, 'policy.server.configDir');
   const fromRoot = path.posix.relative(root, configDir);
-  if (fromRoot === '' || (fromRoot !== '..' && !fromRoot.startsWith('../'))) {
+  // '' (the same directory) is inside the root as well, so it needs no clause of its own.
+  if (fromRoot !== '..' && !fromRoot.startsWith('../')) {
     throw new Error(
       `policy.server.configDir must be outside policy.server.root (the 404 page is served at no URL): ${configDir}`
     );
@@ -406,9 +407,14 @@ export class RewriteTable {
     requireObject(routes, 'routes');
     // Sorted by source: the sources are exact and unique, so the order carries no meaning and
     // the output must not depend on the key order of config/routes.json.
-    const mapped = routeEntries(routes, policy).sort((left, right) =>
-      left.source < right.source ? -1 : 1
-    );
+    // The default sort of `<source>\0<destination>` lines is the code-unit order of the source.
+    const mapped = routeEntries(routes, policy)
+      .map(entry => `${entry.source}\0${entry.destination}`)
+      .sort()
+      .map(line => {
+        const [source, destination] = line.split('\0');
+        return { source, destination };
+      });
     if (mapped.length === 0) {
       throw new Error('routes yield no rewrite; the manifest would serve nothing');
     }
@@ -731,9 +737,11 @@ export class ComposeContract {
           `(policy server.configDir), got ${JSON.stringify(command)}`
       );
     }
-    const targets = (Array.isArray(service.volumes) ? service.volumes : [])
-      .map(volume => ComposeContract.#VOLUME.exec(String(volume))?.[2])
-      .filter(target => target !== undefined);
+    // `[x].flat()` reads a list, a lone string or an absent key alike; an entry that is no
+    // `<source>:<target>:ro` volume yields undefined, which no expected target equals.
+    const targets = [service.volumes]
+      .flat()
+      .map(volume => ComposeContract.#VOLUME.exec(String(volume))?.[2]);
     for (const [label, expected] of [
       ['server.root', server.root],
       ['server.configDir', server.configDir],
@@ -742,9 +750,9 @@ export class ComposeContract {
         problems.push(`services.sws.volumes must mount ${expected} read-only (policy ${label})`);
       }
     }
-    const containerPorts = (Array.isArray(service.ports) ? service.ports : []).map(
-      port => ComposeContract.#PORT.exec(String(port))?.[1]
-    );
+    const containerPorts = [service.ports]
+      .flat()
+      .map(port => ComposeContract.#PORT.exec(String(port))?.[1]);
     if (!containerPorts.includes(String(server.port))) {
       problems.push(
         `services.sws.ports must publish container port ${server.port} (policy server.port)`

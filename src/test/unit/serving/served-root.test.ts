@@ -1656,6 +1656,26 @@ describe('ServedRootBuilder', () => {
         expect(fs.existsSync(gone)).toBe(false);
       });
 
+      test('ignores a stale directory that vanished before it was removed', () => {
+        const base = tmp();
+        const dest = path.join(base, 'site');
+        const real = fs.readdirSync;
+        const spy = jest.spyOn(fs, 'readdirSync').mockImplementation(((
+          target: string,
+          options?: unknown
+        ) => {
+          const names = real(target, options as never) as unknown[];
+          return options === undefined && target === base
+            ? [...names, 'site.staging-abc-vanished']
+            : names;
+        }) as unknown as typeof fs.readdirSync);
+        try {
+          expect(build({ out: makeOut('r1'), dest }).errors).toEqual([]);
+        } finally {
+          spy.mockRestore();
+        }
+      });
+
       test('removes a directory whose name carries no usable pid', () => {
         const base = tmp();
         const dest = path.join(base, 'site');
@@ -1665,6 +1685,7 @@ describe('ServedRootBuilder', () => {
           'site.staging-abc-text',
           `site.staging-${process.pid}`,
           'site.staging-',
+          `site.staging-x${process.pid}-late`,
         ];
         const stale = names.map(name => stagingNamed(base, name));
         expect(build({ out: makeOut('r1'), dest }).errors).toEqual([]);
