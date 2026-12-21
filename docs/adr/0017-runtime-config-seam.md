@@ -160,11 +160,11 @@ locale and the contact/policy links.
     S19.3/S7.8 picks, the orchestrator's startup/readiness probe must not mark the pod Ready
     until this step exits `0`: config validation, the production-loopback guard and the
     target-dir safety check all run before any copy or write and leave the target untouched
-    on failure (so does a missing source directory, which `copyBuildOutput` checks before it
-    writes anything), but a failure after the copy has started (an I/O error, or a malformed
-    later HTML document) exits non-zero and can leave the target incomplete — that is safe
-    only because the init container's non-zero exit keeps the pod from becoming Ready, so
-    the incomplete mount is never served.
+    on failure (so does a missing source directory, and — since #580 — any failure while
+    staging or rendering, because the render happens in a staging directory inside the target
+    and is swapped in only once complete), but an I/O error in the final swap exits non-zero
+    and can leave the target incomplete — that is safe only because the init container's
+    non-zero exit keeps the pod from becoming Ready, so the incomplete mount is never served.
 - `src/config/env.ts`'s https-or-loopback transport check (#378) now has two copies in
   spirit — one on the remaining build-time locale/contact fields (none of which need it)
   and one in `src/config/runtime/schema.ts` for `graphqlApiUrl`/`tracePropagationTargets`.
@@ -183,3 +183,15 @@ A requirement to pin a value to the image again (e.g. subresource-integrity pinn
 GraphQL origin at build time) would need a new ADR; widening the runtime schema itself
 (the flags endpoint, the legacy GraphQL endpoint — S19.8b/T19.8.6) is additive and does not
 need one.
+
+## Addendum (#580): config read from a mounted file
+
+The Kubernetes serving image is static-web-server (no Node, read-only root, non-root;
+S19.7), so rendering runs in an init container that reads the runtime config from a mounted
+ConfigMap file (`--config-file`, e.g. `/etc/website/runtime-config.json`) and writes the
+rendered site into a shared `emptyDir` (`--source` the image's pristine export, `--dest` the
+volume). The file is the complete source of the runtime fields when given (it wins over
+`RUNTIME_*` wholesale) and is validated by the same schema, failing closed. The seam itself
+is unchanged: same data block, same reader, one image for test and production. Contract:
+`docs/runtime-config.md`, "Init-container contract (#580)". Chart wiring: bootstrap S7.8 /
+website S19.5.
