@@ -1171,7 +1171,7 @@ describe('render-runtime-config script', () => {
             '--config-file',
             writeConfigFile(PROD_FILE),
           ],
-          { encoding: 'utf8', env: { PATH: process.env.PATH } }
+          { encoding: 'utf8' }
         );
 
         expect(result.status).toBe(0);
@@ -1188,7 +1188,7 @@ describe('render-runtime-config script', () => {
             `--dest=${targetDir}`,
             `--config-file=${writeConfigFile({ graphqlApiUrl: 'http://a.example.com/g' })}`,
           ],
-          { encoding: 'utf8', env: { PATH: process.env.PATH } }
+          { encoding: 'utf8' }
         );
 
         expect(result.status).toBe(1);
