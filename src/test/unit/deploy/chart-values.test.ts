@@ -16,6 +16,8 @@ import { serializeRuntimeConfig } from '@/config/runtime/serialize';
 import { readRuntimeConfig } from '@/config/runtime/source';
 import type { RuntimeConfig } from '@/config/runtime/types';
 
+import launchConfig from '../../e2e/fixtures/launch-runtime-config.json';
+
 /**
  * The sign-up switch is no chart value: a page whose config has no such key keeps sign-up
  * closed (docs/runtime-config.md, "Sign-up switch").
@@ -174,6 +176,12 @@ describe('sign-up in the chart', () => {
     const { textContent } = document.getElementById(RUNTIME_CONFIG_ELEMENT_ID) as HTMLElement;
     expect(JSON.parse(textContent ?? '')).not.toHaveProperty('signUpEnabled', true);
     expect(readRuntimeConfig()).not.toHaveProperty('signUpEnabled', true);
+  });
+});
+
+describe('the settings of the closed sign-up e2e cases', () => {
+  it('are the ones that the chart gives to prod', () => {
+    expect(launchConfig).toEqual(readChart('values-prod.yaml').runtimeConfig);
   });
 });
 

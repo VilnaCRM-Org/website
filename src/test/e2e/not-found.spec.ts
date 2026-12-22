@@ -80,7 +80,9 @@ test.describe('Not-found answer of the published image', () => {
     test(`is the generated document for ${path}, and its link leads home`, async ({ page }) => {
       const response: Response | null = await openPath(page, path, 404);
 
-      expect(await response?.text()).toBe(readFileSync('config/serving/404.html', 'utf8'));
+      // The server drops the final newline of the file.
+      const document: string = readFileSync('config/serving/404.html', 'utf8').trimEnd();
+      expect((await response?.text())?.trimEnd()).toBe(document);
       await followHomeLink(page, 'Back to the home page');
     });
   });

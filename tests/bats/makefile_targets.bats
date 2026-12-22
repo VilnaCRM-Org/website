@@ -1818,12 +1818,39 @@ JSON
   # The mounts are read from the stack that is already up, and they exist before the image starts.
   local read_line up_line
   read_line="$(grep -n 'http://localhost:3001/swagger-schema.json' "$COMMAND_LOG" | cut -d: -f1)"
-  up_line="$(grep -n 'force-recreate web' "$COMMAND_LOG" | cut -d: -f1)"
+  up_line="$(grep -n 'force-recreate web$' "$COMMAND_LOG" | cut -d: -f1)"
   [ "$read_line" -lt "$up_line" ]
   [ "$(cat "$MAKEFILE_SANDBOX/.suite-image/runtime-config.js")" = \
     'document.getElementById("runtime-config").textContent = "{\"signUpEnabled\":true}";' ]
   [ "$(jq -r '.servers[0].url' "$MAKEFILE_SANDBOX/.suite-image/swagger-schema.json")" = \
     'http://mockoon:8080' ]
+}
+
+@test "start-suite-image starts a second container with the script that the chart gives to prod" {
+  run_make_target start-suite-image
+  assert_success
+
+  assert_log_contains 'curl -fsS --connect-timeout 5 --max-time 10 http://127.0.0.1:3003/layout/runtime-config.js'
+  # It runs the image that the first command built.
+  local build_line launch_line
+  build_line="$(grep -n 'up -d --build --force-recreate web$' "$COMMAND_LOG" | cut -d: -f1)"
+  launch_line="$(grep -n 'up -d --no-build --force-recreate web-launch$' "$COMMAND_LOG" | cut -d: -f1)"
+  [ "$build_line" -lt "$launch_line" ]
+  # The text that the chart's own tests expect from the template, byte for byte.
+  grep -qF "RUNTIME_CONFIG_JS: '$(cat "$MAKEFILE_SANDBOX/.suite-image/launch-runtime-config.js")'" \
+    "$PROJECT_ROOT/deploy/chart/tests/runtime_config_test.yaml"
+  grep -qF 'https://api.vilnacrm.com/graphql' "$MAKEFILE_SANDBOX/.suite-image/launch-runtime-config.js"
+}
+
+@test "wait-for-suite-image asks both containers for their mounted settings and starts nothing" {
+  run_make_target wait-for-suite-image
+  assert_success
+
+  assert_output_contains 'The published image is ready'
+  assert_log_contains 'http://127.0.0.1:3002/layout/runtime-config.js'
+  assert_log_contains 'http://127.0.0.1:3003/layout/runtime-config.js'
+  run grep -F 'docker compose' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
 }
 
 @test "start-suite-image fails with the logs when the published image never serves the config" {
@@ -1839,7 +1866,7 @@ STUB
   run_make_target start-suite-image SUITE_IMAGE_WAIT_TRIES=2
   [ "$status" -ne 0 ]
   assert_output_contains 'did not serve its runtime config after 2 tries'
-  assert_log_contains 'docker compose -f docker-compose.test.yml logs --no-color --tail=50 web'
+  assert_log_contains 'docker compose -f docker-compose.test.yml logs --no-color --tail=50 web web-launch'
 }
 
 @test "start-suite-image starts nothing when the prod stack gives no settings to mount" {
@@ -1894,19 +1921,28 @@ STUB
   run env PATH="${PATH#"$STUB_BIN_DIR":}" node -e "
     const { load } = require('$PROJECT_ROOT/node_modules/js-yaml');
     const file = '$PROJECT_ROOT/docker-compose.test.yml';
-    const { web } = load(require('node:fs').readFileSync(file, 'utf8')).services;
+    const services = load(require('node:fs').readFileSync(file, 'utf8')).services;
+    const { web, 'web-launch': launch } = services;
+    const { build, ...closed } = web;
     // No target: the published image is the Dockerfile's last stage.
     require('node:assert/strict').deepEqual(
-      [web.build, web.user, web.read_only, web.cap_drop, web.security_opt, web.profiles],
+      [build, web.user, web.read_only, web.cap_drop, web.security_opt, web.profiles],
       [{ context: '.', dockerfile: 'Dockerfile' }, '65532:65532', true, ['ALL'],
         ['no-new-privileges:true'], ['suite-image']]
     );
-    for (const { source, target, read_only, bind } of web.volumes) {
+    // The launch container is the same image and as closed; it differs in the name, the port and
+    // the mount.
+    require('node:assert/strict').deepEqual(
+      { ...launch, container_name: web.container_name, ports: web.ports, volumes: web.volumes },
+      { ...closed, pull_policy: 'never' }
+    );
+    for (const { source, target, read_only, bind } of [...web.volumes, ...launch.volumes]) {
       console.log(source, target, read_only, bind.create_host_path);
     }
   "
   assert_success
   assert_output_contains './.suite-image/runtime-config.js /srv/website/site/layout/runtime-config.js true false'
+  assert_output_contains './.suite-image/launch-runtime-config.js /srv/website/site/layout/runtime-config.js true false'
   assert_output_contains './.suite-image/swagger-schema.json /srv/website/site/swagger-schema.json true false'
 }
 

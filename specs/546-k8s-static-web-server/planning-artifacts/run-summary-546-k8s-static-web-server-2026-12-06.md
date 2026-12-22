@@ -805,8 +805,14 @@ under a held-open pipe (pre-existing; CI is unaffected).
 - The settings are read from the page that `prod` serves, not built a second time, so both servers
   give the suites the same settings and no baseline changes.
 - `/swagger-schema.json` is mounted too: the image names the public API, the suites need the mock.
-- Difference found: the image answers an unknown path with the generated English 404 (WEB-FR-12),
-  where `serve` sends the localized page of the export. The not-found spec now states both.
+- Difference found: the image answers an unknown path with the generated 404 document, where `serve`
+  sends the localized page of the export. The not-found spec now states both. WEB-FR-12 asks for a
+  branded page with the marker `Page not found - VilnaCRM`; English only is a choice of the
+  implementation.
+- After the review: `sign-up-closed.spec.ts` also opens a second container of the image, with the
+  settings that the chart gives to prod. `make test-image` refuses a compressed copy of
+  `swagger-schema.json`, which would hide the mount. The epic and the PRD no longer ask for the
+  release-trigger job (T19.7.10).
 
 ## Release flow (2026-12-22, website#583 and its follow-up)
 

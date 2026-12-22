@@ -122,6 +122,10 @@ runtime_config=/layout/runtime-config.js
 check "without a mount the runtime config is 404" "404" "$(status "$runtime_config")"
 baked="$(find "$workdir/website/site/layout" -name 'runtime-config.js*')"
 check "no copy of the runtime config is baked" "" "$baked"
+# The e2e and visual suites mount their own copy of this file (docker-compose.test.yml). The server
+# would prefer a compressed copy, so those suites would silently read the published one.
+baked="$(find "$workdir/website/site" -maxdepth 1 -name 'swagger-schema.json.*')"
+check "no compressed copy of swagger-schema.json hides the mount of the suites" "" "$baked"
 printf '/* mounted runtime config */\n' > "$workdir/runtime-config.js"
 chmod 0644 "$workdir/runtime-config.js"
 docker run -d --name "$mounted" \
