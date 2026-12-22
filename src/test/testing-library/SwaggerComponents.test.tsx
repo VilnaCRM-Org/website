@@ -136,6 +136,82 @@ describe('ApiDocumentation', () => {
     expect(screen.getByRole('button', { name: retryText })).toHaveFocus();
   });
 
+  describe('Try it out', () => {
+    const content: HookState['swaggerContent'] = {
+      openapi: '3.0.0',
+      info: { title: 'Test API', version: '1.0.0' },
+    };
+
+    function setSignUpSwitch(value: unknown): void {
+      const block: HTMLScriptElement = document.createElement('script');
+      block.type = 'application/json';
+      block.id = 'runtime-config';
+      block.textContent = JSON.stringify({
+        graphqlApiUrl: 'https://api.example.com/graphql',
+        sentryDsn: '',
+        sentryTracesSampleRate: '',
+        analyticsId: '',
+        tracePropagationTargets: [],
+        signUpEnabled: value,
+      });
+      document.head.append(block);
+    }
+
+    type HidingPlugin = {
+      wrapComponents: { authorizeBtn: () => () => null; authorizeOperationBtn: () => () => null };
+    };
+
+    function hidingPlugin(): HidingPlugin | undefined {
+      const lastProps = mockSwaggerUi.props[mockSwaggerUi.props.length - 1];
+      const plugins = (lastProps?.plugins ?? []) as HidingPlugin[];
+      return plugins.find(plugin => plugin.wrapComponents?.authorizeBtn);
+    }
+
+    it('hides the Authorize buttons while sign-up is closed', () => {
+      mockUseSwagger.mockReturnValue(hookState({ swaggerContent: content, loading: false }));
+
+      render(<ApiDocumentation />);
+
+      const plugin = hidingPlugin();
+      expect(plugin?.wrapComponents.authorizeBtn()()).toBeNull();
+      expect(plugin?.wrapComponents.authorizeOperationBtn()()).toBeNull();
+    });
+
+    it('keeps the Authorize buttons when sign-up is open', () => {
+      setSignUpSwitch(true);
+      mockUseSwagger.mockReturnValue(hookState({ swaggerContent: content, loading: false }));
+
+      render(<ApiDocumentation />);
+
+      expect(hidingPlugin()).toBeUndefined();
+    });
+
+    function lastSubmitMethods(): unknown {
+      return mockSwaggerUi.props[mockSwaggerUi.props.length - 1]?.supportedSubmitMethods;
+    }
+
+    afterEach(() => {
+      document.getElementById('runtime-config')?.remove();
+    });
+
+    it('offers no request to send while sign-up is closed', () => {
+      mockUseSwagger.mockReturnValue(hookState({ swaggerContent: content, loading: false }));
+
+      render(<ApiDocumentation />);
+
+      expect(lastSubmitMethods()).toEqual([]);
+    });
+
+    it('offers requests again when sign-up is open', () => {
+      setSignUpSwitch(true);
+      mockUseSwagger.mockReturnValue(hookState({ swaggerContent: content, loading: false }));
+
+      render(<ApiDocumentation />);
+
+      expect(lastSubmitMethods()).toEqual(expect.arrayContaining(['get', 'post']));
+    });
+  });
+
   it('renders SwaggerUI and announces completion when swaggerContent is available', async () => {
     mockUseSwagger.mockReturnValue(
       hookState({

@@ -27,6 +27,7 @@ const VALID_CONFIG: RuntimeConfig = {
   sentryTracesSampleRate: 0.2,
   analyticsId: 'G-ABC123',
   tracePropagationTargets: ['https://api.example.com'],
+  signUpEnabled: true,
 };
 
 describe('runtime config schema validation (integration)', () => {
@@ -61,6 +62,7 @@ describe('runtime config schema validation (integration)', () => {
       validateRuntimeConfig({
         ...VALID_CONFIG,
         tracePropagationTargets: ['http://api.example.com'],
+        signUpEnabled: false,
       })
     ).toThrow(/tracePropagationTargets/);
   });
@@ -126,6 +128,7 @@ describe('RUNTIME_ENV_VAR_NAMES (integration, #571 item 3)', () => {
       sentryTracesSampleRate: 'RUNTIME_SENTRY_TRACES_SAMPLE_RATE',
       analyticsId: 'RUNTIME_ANALYTICS_ID',
       tracePropagationTargets: 'RUNTIME_TRACE_PROPAGATION_TARGETS',
+      signUpEnabled: 'RUNTIME_SIGN_UP_ENABLED',
     });
   });
 });
@@ -139,6 +142,7 @@ describe('buildRuntimeConfigFromEnv (integration, #550 pass 4 items A/H)', () =>
         RUNTIME_SENTRY_TRACES_SAMPLE_RATE: '0.25',
         RUNTIME_ANALYTICS_ID: 'G-ABC123',
         RUNTIME_TRACE_PROPAGATION_TARGETS: 'https://a.example.com, https://b.example.com',
+        RUNTIME_SIGN_UP_ENABLED: 'true',
       })
     ).toEqual({
       graphqlApiUrl: 'https://api.example.com/graphql',
@@ -146,6 +150,7 @@ describe('buildRuntimeConfigFromEnv (integration, #550 pass 4 items A/H)', () =>
       sentryTracesSampleRate: 0.25,
       analyticsId: 'G-ABC123',
       tracePropagationTargets: ['https://a.example.com', 'https://b.example.com'],
+      signUpEnabled: true,
     });
   });
 
@@ -156,6 +161,7 @@ describe('buildRuntimeConfigFromEnv (integration, #550 pass 4 items A/H)', () =>
       sentryTracesSampleRate: '',
       analyticsId: '',
       tracePropagationTargets: [],
+      signUpEnabled: false,
     });
   });
 
@@ -211,6 +217,7 @@ describe('resolveDocumentRuntimeConfig (integration, pages/_document.tsx dev pat
       sentryTracesSampleRate: '',
       analyticsId: '',
       tracePropagationTargets: [],
+      signUpEnabled: false,
     });
   });
 
