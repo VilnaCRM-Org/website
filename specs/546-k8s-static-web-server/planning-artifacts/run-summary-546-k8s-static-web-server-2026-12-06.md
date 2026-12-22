@@ -797,3 +797,13 @@ Iteration-2 nits (not blocking): the switch-on steps must also flip the bats tes
 publish is off; the `build-image` error should say the aborted flag is needed in addition to the
 end-of-service time; the shared docker stub in `tests/bats/test_helper.bash` drains stdin and hangs
 under a held-open pipe (pre-existing; CI is unaffected).
+
+## S19.7 e2e and visual suites on the published image (2026-12-22, #586)
+
+- The suites run on the Dockerfile's last stage, started beside the serve-based `prod` container
+  of the same checkout. `prod` stays for the a11y, memory-leak, load and Lighthouse suites.
+- The settings are read from the page that `prod` serves, not built a second time, so both servers
+  give the suites the same settings and no baseline changes.
+- `/swagger-schema.json` is mounted too: the image names the public API, the suites need the mock.
+- Difference found: the image answers an unknown path with the generated English 404 (WEB-FR-12),
+  where `serve` sends the localized page of the export. The not-found spec now states both.

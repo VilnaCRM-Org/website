@@ -712,8 +712,9 @@ Three checked-in paths now keep a working endpoint with no manual step:
   must export `RUNTIME_GRAPHQL_API_URL` (and supply the target directory argument) itself,
   or the render step fails fast — see the T19.1.5 section above.
 - **`docker-compose.test.yml`'s `prod` service** — the one every e2e, visual, memory-leak
-  and load-testing CI job boots — now sets `RUNTIME_GRAPHQL_API_URL` explicitly to the
-  Apollo mock's address, spelled out from the same `WEBSITE_DOMAIN`/`GRAPHQL_PORT`/
+  and load-testing CI job boots, and the source of the settings that the e2e and visual jobs
+  mount into the published image ([`serving.md`](serving.md)) — now sets
+  `RUNTIME_GRAPHQL_API_URL` explicitly to the Apollo mock's address, spelled out from the same `WEBSITE_DOMAIN`/`GRAPHQL_PORT`/
   `GRAPHQL_API_PATH` variables the sibling `apollo` service's healthcheck already uses,
   rather than referencing the bare `${RUNTIME_GRAPHQL_API_URL}` Make variable — which, per
   the point above, now resolves to the production endpoint by default and would otherwise

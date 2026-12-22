@@ -317,6 +317,16 @@ PLAYWRIGHT_DOCKER_CMD       = $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) exec
 # one variable instead of every call site.
 PLAYWRIGHT_EXEC             = $(PLAYWRIGHT_DOCKER_CMD)
 PLAYWRIGHT_TEST             = $(PLAYWRIGHT_EXEC) sh -c
+# The e2e and visual suites open the image that is published (`web`, start-suite-image); the
+# accessibility scans stay on the `serve` stack of PLAYWRIGHT_EXEC. SITE_SERVER tells the specs
+# which server answers, because only the image answers an unknown path with the generated 404.
+SUITE_IMAGE_URL             = http://web:8080
+SUITE_IMAGE_HOST_URL        = http://127.0.0.1:3002
+SUITE_IMAGE_DIR             = .suite-image
+SUITE_IMAGE_WAIT_TRIES      ?= 60
+PLAYWRIGHT_SUITE_EXEC       = $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) exec \
+                              -e NEXT_PUBLIC_API_BASE_URL=$(SUITE_IMAGE_URL) -e SITE_SERVER=image playwright
+PLAYWRIGHT_SUITE_TEST       = $(PLAYWRIGHT_SUITE_EXEC) sh -c
 
 MEMLEAK_SERVICE             = memory-leak
 DOCKER_COMPOSE_MEMLEAK_FILE = -f docker-compose.memory-leak.yml$(call ecr_mirror_file,$(ECR_MIRROR_MEMLEAK_OVERRIDE))
@@ -484,7 +494,14 @@ define START_PROD_CMD
 node scripts/generateLocalization.mjs
 $(DOCKER_COMPOSE) $(COMMON_HEALTHCHECKS_FILE) $(DOCKER_COMPOSE_TEST_FILE) up -d && make wait-for-prod-health
 endef
-STOP_PROD_CMD               = $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) down
+# `--build` keeps the image at the checkout under test: `up` alone would reuse an older one. The
+# build shares its stages with `prod`, so it adds only the last two.
+define START_SUITE_IMAGE_CMD
+bash scripts/ci/write-suite-image-mounts.sh "$(HOST_SITE_URL)" "$(SUITE_IMAGE_DIR)"
+$(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) up -d --build --force-recreate web
+@$(MAKE) --no-print-directory wait-for-suite-image
+endef
+STOP_PROD_CMD               = $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) --profile suite-image down
 # The leading `+` is load-bearing: make only auto-detects a recursive invocation
 # from a literal `$(MAKE)` in the recipe text, and this one arrives through a
 # variable. Without it the sub-make loses the jobserver under -j and is skipped
@@ -492,7 +509,7 @@ STOP_PROD_CMD               = $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) down
 # verdict hand-off is appended only when ECR_MIRROR is on, so the off-mode line
 # is exactly what it was before ADR 0014.
 MEMLEAK_RUN                 = +$(MAKE) ci-test-memory-leak$(if $(ECR_MIRROR_PREREQ), ECR_MIRROR_KEEP_VERDICTS=1)
-VISUAL_UPDATE_DEPS          = start-prod
+VISUAL_UPDATE_DEPS          = start-suite-image
 VISUAL_UPDATE_CMD           = $(playwright-test) $(TEST_DIR_VISUAL) --update-snapshots
 PLAYWRIGHT_INSTALL_CMD      = @echo "ℹ️  Browsers ship inside the Playwright image (Playwright.Dockerfile) — nothing to install. Re-run with HOST_STACK=1 to install them on the host."
 
@@ -503,6 +520,9 @@ ifeq ($(HOST_STACK), 1)
     # NODE_ENV is deliberately left alone: a production value would un-skip
     # src/test/e2e/swagger/mocked-production, which is skipped in Docker today.
     PLAYWRIGHT_EXEC         = env NEXT_PUBLIC_API_BASE_URL=$(HOST_SITE_URL)
+    # The image needs Docker, so a host run stays on the host-served export.
+    PLAYWRIGHT_SUITE_EXEC   = $(PLAYWRIGHT_EXEC)
+    START_SUITE_IMAGE_CMD   = @:
     START_PROD_DEPS         =
     START_PROD_CMD          = $(HOST_STACK_CMD) start
     STOP_PROD_CMD           = $(HOST_STACK_CMD) stop
@@ -520,14 +540,14 @@ endif
 .RECIPEPREFIX               +=
 .PHONY: $(filter-out node_modules,$(MAKECMDGOALS))
 
-run-visual                  = $(PLAYWRIGHT_TEST) "$(PLAYWRIGHT_BIN) test $(TEST_DIR_VISUAL)"
-run-e2e                     = $(PLAYWRIGHT_TEST) "$(PLAYWRIGHT_BIN) test $(TEST_DIR_E2E)"
+run-visual                  = $(PLAYWRIGHT_SUITE_TEST) "$(PLAYWRIGHT_BIN) test $(TEST_DIR_VISUAL)"
+run-e2e                     = $(PLAYWRIGHT_SUITE_TEST) "$(PLAYWRIGHT_BIN) test $(TEST_DIR_E2E)"
 # E2E sharding: the e2e workflow matrix runs one shard per runner via Playwright
 # --shard=<index>/<total>. Defaults to 1/1 (the whole suite), so a bare
 # `make test-e2e-shard` behaves exactly like `make test-e2e`.
 E2E_SHARD_INDEX             ?= 1
 E2E_SHARD_TOTAL             ?= 1
-run-e2e-shard               = $(PLAYWRIGHT_TEST) "$(PLAYWRIGHT_BIN) test $(TEST_DIR_E2E) --shard=$(E2E_SHARD_INDEX)/$(E2E_SHARD_TOTAL)"
+run-e2e-shard               = $(PLAYWRIGHT_SUITE_TEST) "$(PLAYWRIGHT_BIN) test $(TEST_DIR_E2E) --shard=$(E2E_SHARD_INDEX)/$(E2E_SHARD_TOTAL)"
 # Visual sharding (issue #505): the same shape for the visual workflow matrix.
 # Playwright splits the 156 screenshot tests across the shards; each shard keeps
 # the config's CI `workers: 1`, the same waits and the same pinned image, so the
@@ -535,14 +555,14 @@ run-e2e-shard               = $(PLAYWRIGHT_TEST) "$(PLAYWRIGHT_BIN) test $(TEST_
 # `make test-visual-shard` behaves exactly like `make test-visual`.
 VISUAL_SHARD_INDEX          ?= 1
 VISUAL_SHARD_TOTAL          ?= 1
-run-visual-shard            = $(PLAYWRIGHT_TEST) "$(PLAYWRIGHT_BIN) test $(TEST_DIR_VISUAL) --shard=$(VISUAL_SHARD_INDEX)/$(VISUAL_SHARD_TOTAL)"
+run-visual-shard            = $(PLAYWRIGHT_SUITE_TEST) "$(PLAYWRIGHT_BIN) test $(TEST_DIR_VISUAL) --shard=$(VISUAL_SHARD_INDEX)/$(VISUAL_SHARD_TOTAL)"
 run-a11y                    = $(PLAYWRIGHT_TEST) "$(PLAYWRIGHT_BIN) test $(TEST_DIR_A11Y)"
 # Burn-in: repeat each spec with retries off so a flake surfaces as a partial failure. The
 # JSON report goes to its own top-level directory so it neither overwrites the shard run's
 # report nor gets swept up by a recursive walk of test-results.
-run-e2e-burnin              = $(PLAYWRIGHT_TEST) "PLAYWRIGHT_JSON_REPORT=$(E2E_BURNIN_REPORT_DIR)/results.json \
+run-e2e-burnin              = $(PLAYWRIGHT_SUITE_TEST) "PLAYWRIGHT_JSON_REPORT=$(E2E_BURNIN_REPORT_DIR)/results.json \
                               $(PLAYWRIGHT_BIN) test $(E2E_BURNIN_SPECS) --repeat-each=$(E2E_BURNIN_REPEATS) --retries=0"
-playwright-test             = $(PLAYWRIGHT_EXEC) $(PLAYWRIGHT_BIN) test
+playwright-test             = $(PLAYWRIGHT_SUITE_EXEC) $(PLAYWRIGHT_BIN) test
 
 help:
 	@printf "\033[33mUsage:\033[0m make [target] [arg=\"val\"...]\n"
@@ -1295,13 +1315,13 @@ storybook-build: generate-localization ## Build Storybook UI.
 check-storybook-pages: ## Verify the Storybook build resolves every asset under the GitHub Pages sub-path (host-only)
 	node scripts/ci/check-storybook-pages.mjs $(STORYBOOK_OUT_DIR)
 
-test-e2e: start-prod  ## Start production and run E2E tests (Playwright)
+test-e2e: start-suite-image  ## Start production and run E2E tests (Playwright)
 	$(run-e2e)
 
-test-e2e-shard: start-prod ## Start production and run one E2E shard (E2E_SHARD_INDEX of E2E_SHARD_TOTAL; used by the e2e workflow matrix)
+test-e2e-shard: start-suite-image ## Start production and run one E2E shard (E2E_SHARD_INDEX of E2E_SHARD_TOTAL; used by the e2e workflow matrix)
 	$(run-e2e-shard)
 
-test-e2e-burnin: start-prod ## Re-run E2E_BURNIN_SPECS E2E_BURNIN_REPEATS times with retries off to expose flaky specs (#359)
+test-e2e-burnin: start-suite-image ## Re-run E2E_BURNIN_SPECS E2E_BURNIN_REPEATS times with retries off to expose flaky specs (#359)
 	$(run-e2e-burnin)
 
 # Same shape as ci-test-e2e-shard (`start-prod` is a phony prerequisite, so Make would
@@ -1319,18 +1339,18 @@ check-e2e-flakes: ## Grade a Playwright JSON report for flakes, host-only (FLAKE
 	FLAKE_CENSUS_VERDICT_FILE="$(FLAKE_CENSUS_VERDICT_FILE)" \
 	$(CHECK_FLAKY_REPORT_CMD)
 
-test-e2e-ui: start-prod ## Start the production environment and run E2E tests with the UI available at $(UI_MODE_URL)
+test-e2e-ui: start-suite-image ## Start the production environment and run E2E tests with the UI available at $(UI_MODE_URL)
 	@echo "🚀 Starting Playwright UI tests..."
 	@echo "Test will be run on: $(UI_MODE_URL)"
 	$(playwright-test) $(TEST_DIR_E2E) $(UI_FLAGS)
 
-test-visual: start-prod  ## Start production and run visual tests (Playwright)
+test-visual: start-suite-image  ## Start production and run visual tests (Playwright)
 	$(run-visual)
 
-test-visual-shard: start-prod ## Start production and run one visual shard (VISUAL_SHARD_INDEX of VISUAL_SHARD_TOTAL; used by the visual workflow matrix)
+test-visual-shard: start-suite-image ## Start production and run one visual shard (VISUAL_SHARD_INDEX of VISUAL_SHARD_TOTAL; used by the visual workflow matrix)
 	$(run-visual-shard)
 
-test-visual-ui: start-prod ## Start the production environment and run visual tests with the UI available at $(UI_MODE_URL)
+test-visual-ui: start-suite-image ## Start the production environment and run visual tests with the UI available at $(UI_MODE_URL)
 	@echo "🚀 Starting Playwright UI tests..."
 	@echo "Test will be run on: $(UI_MODE_URL)"
 	$(playwright-test) $(TEST_DIR_VISUAL) $(UI_FLAGS)
@@ -1377,6 +1397,24 @@ create-network: ## Create the external Docker network if it doesn't exist
 
 start-prod: $(START_PROD_DEPS) ## Build image and start container in production mode
 	$(START_PROD_CMD)
+
+start-suite-image: start-prod ## Start production, then the published image that the e2e and visual suites open (http://127.0.0.1:3002)
+	$(START_SUITE_IMAGE_CMD)
+
+# The runtime config is a 404 without its mount, so this answer proves the server and the mount.
+wait-for-suite-image: ## Wait until the published image serves its mounted runtime config
+	@tries=0; \
+	until curl -fsS --connect-timeout $(WAIT_FOR_PROD_CONNECT_TIMEOUT) --max-time $(WAIT_FOR_PROD_MAX_TIME) \
+		$(SUITE_IMAGE_HOST_URL)/layout/runtime-config.js >/dev/null 2>&1; do \
+		tries=$$((tries + 1)); \
+		if [ "$$tries" -ge "$(SUITE_IMAGE_WAIT_TRIES)" ]; then \
+			echo "❌ The published image did not serve its runtime config after $(SUITE_IMAGE_WAIT_TRIES) tries" >&2; \
+			$(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) logs --no-color --tail=50 web >&2 || true; \
+			exit 1; \
+		fi; \
+		sleep 1; \
+	done
+	@echo "✅ The published image is ready"
 
 stop-prod: ## Stop the production stack (the Docker test stack, or the host server under HOST_STACK=1)
 	$(STOP_PROD_CMD)
@@ -1525,7 +1563,7 @@ ci-mutation: $(DEV_PREREQ) ## Run mutation testing in isolation after the parall
 	$(MAKE) ci-test-mutation
 
 ci-prod-setup: ## Prepare the prod + Chromium environment for prod-side CI tests
-	$(MAKE) start-prod
+	$(MAKE) start-suite-image
 	$(MAKE) install-chromium-lhci
 
 ci-test-e2e: ## Run E2E tests assuming ci-prod-setup already started the prod environment
@@ -1698,10 +1736,10 @@ wait-for-prod-health: ## Wait for the prod container to reach a healthy state.
 	done
 
 .PHONY: visual-direct e2e-direct all clean
-visual-direct: start-prod ## Start production and run visual tests directly (no shell wrapper)
+visual-direct: start-suite-image ## Start production and run visual tests directly (no shell wrapper)
 	$(playwright-test) $(TEST_DIR_VISUAL)
 
-e2e-direct: start-prod ## Start production and run E2E tests directly (no shell wrapper)
+e2e-direct: start-suite-image ## Start production and run E2E tests directly (no shell wrapper)
 	$(playwright-test) $(TEST_DIR_E2E)
 
 all: build ## Default aggregate target to build the project

@@ -1613,7 +1613,8 @@ JSON
 @test "stop-prod and playwright-install keep Docker as the default and swap under HOST_STACK=1" {
   run_make_target stop-prod
   [ "$status" -eq 0 ]
-  assert_log_contains 'docker compose -f docker-compose.test.yml down'
+  # The profile, or the published image of the e2e and visual suites would keep running.
+  assert_log_contains 'docker compose -f docker-compose.test.yml --profile suite-image down'
 
   reset_command_log
   run_make_target stop-prod HOST_STACK=1
@@ -1806,6 +1807,108 @@ JSON
   ! grep -q -- 'up -d' "$COMMAND_LOG"
 }
 
+# --- S19.7: the e2e and visual suites open the published image (docs/serving.md) --------------
+
+@test "start-suite-image mounts the settings of the prod stack into the published image" {
+  run_make_target start-suite-image
+  assert_success
+
+  assert_log_contains 'docker compose -f docker-compose.test.yml up -d --build --force-recreate web'
+  assert_log_contains 'curl -fsS --connect-timeout 5 --max-time 10 http://127.0.0.1:3002/layout/runtime-config.js'
+  # The mounts are read from the stack that is already up, and they exist before the image starts.
+  local read_line up_line
+  read_line="$(grep -n 'http://localhost:3001/swagger-schema.json' "$COMMAND_LOG" | cut -d: -f1)"
+  up_line="$(grep -n 'force-recreate web' "$COMMAND_LOG" | cut -d: -f1)"
+  [ "$read_line" -lt "$up_line" ]
+  [ "$(cat "$MAKEFILE_SANDBOX/.suite-image/runtime-config.js")" = \
+    'document.getElementById("runtime-config").textContent = "{\"signUpEnabled\":true}";' ]
+  [ "$(jq -r '.servers[0].url' "$MAKEFILE_SANDBOX/.suite-image/swagger-schema.json")" = \
+    'http://mockoon:8080' ]
+}
+
+@test "start-suite-image fails with the logs when the published image never serves the config" {
+  cat > "$STUB_BIN_DIR/curl" <<'STUB'
+#!/usr/bin/env bash
+case "${!#}" in
+  http://localhost:3001/) echo '<script id="runtime-config">{}</script>' ;;
+  http://localhost:3001/swagger-schema.json) echo '{"servers":[{"url":"http://mockoon:8080"}]}' ;;
+  *) exit 22 ;;
+esac
+STUB
+
+  run_make_target start-suite-image SUITE_IMAGE_WAIT_TRIES=2
+  [ "$status" -ne 0 ]
+  assert_output_contains 'did not serve its runtime config after 2 tries'
+  assert_log_contains 'docker compose -f docker-compose.test.yml logs --no-color --tail=50 web'
+}
+
+@test "start-suite-image starts nothing when the prod stack gives no settings to mount" {
+  local page schema
+  for page in '' '<script id="runtime-config"></script>' '<script id="runtime-config">[1]</script>'; do
+    printf '#!/usr/bin/env bash\necho %q\n' "$page" > "$STUB_BIN_DIR/curl"
+    reset_command_log
+    run_make_target start-suite-image
+    [ "$status" -ne 0 ]
+    assert_output_contains 'http://localhost:3001/ holds no runtime-config data block'
+    run grep -F 'force-recreate web' "$COMMAND_LOG"
+    [ "$status" -ne 0 ]
+  done
+
+  for schema in '{}' 'not json'; do
+    printf '#!/usr/bin/env bash\ncase "${!#}" in */swagger-schema.json) echo %q ;; *) echo %q ;; esac\n' \
+      "$schema" '<script id="runtime-config">{}</script>' > "$STUB_BIN_DIR/curl"
+    run_make_target start-suite-image
+    [ "$status" -ne 0 ]
+    assert_output_contains 'swagger-schema.json names no server'
+  done
+}
+
+@test "every e2e and visual target opens the published image, and the a11y scans the serve stack" {
+  local target
+  for target in test-e2e test-e2e-shard test-e2e-burnin test-e2e-ui e2e-direct \
+    test-visual test-visual-shard test-visual-ui test-visual-update visual-direct; do
+    reset_command_log
+    run_make_target "$target"
+    assert_success
+    assert_log_contains 'docker compose -f docker-compose.test.yml up -d --build --force-recreate web'
+    assert_log_contains 'docker compose -f docker-compose.test.yml exec -e NEXT_PUBLIC_API_BASE_URL=http://web:8080 -e SITE_SERVER=image playwright'
+  done
+
+  for target in ci-test-e2e ci-test-e2e-shard ci-test-e2e-burnin ci-test-visual ci-test-visual-shard; do
+    reset_command_log
+    run_make_target "$target"
+    assert_success
+    assert_log_contains 'docker compose -f docker-compose.test.yml exec -e NEXT_PUBLIC_API_BASE_URL=http://web:8080 -e SITE_SERVER=image playwright'
+  done
+
+  reset_command_log
+  run_make_target test-a11y-routes
+  assert_success
+  assert_log_contains 'docker compose -f docker-compose.test.yml exec playwright sh -c'
+  run grep -E 'force-recreate web|SITE_SERVER' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "the compose file runs the published image as the cluster does, on both mounted files" {
+  # The real node: the sandbox stubs it.
+  run env PATH="${PATH#"$STUB_BIN_DIR":}" node -e "
+    const { load } = require('$PROJECT_ROOT/node_modules/js-yaml');
+    const file = '$PROJECT_ROOT/docker-compose.test.yml';
+    const { web } = load(require('node:fs').readFileSync(file, 'utf8')).services;
+    // No target: the published image is the Dockerfile's last stage.
+    require('node:assert/strict').deepEqual(
+      [web.build, web.user, web.read_only, web.cap_drop, web.security_opt, web.profiles],
+      [{ context: '.', dockerfile: 'Dockerfile' }, '65532:65532', true, ['ALL'],
+        ['no-new-privileges:true'], ['suite-image']]
+    );
+    for (const { source, target, read_only, bind } of web.volumes) {
+      console.log(source, target, read_only, bind.create_host_path);
+    }
+  "
+  assert_success
+  assert_output_contains './.suite-image/runtime-config.js /srv/website/site/layout/runtime-config.js true false'
+  assert_output_contains './.suite-image/swagger-schema.json /srv/website/site/swagger-schema.json true false'
+}
 
 # --- S19.3 static-server configuration and local serving stack (docs/serving.md) -------------
 

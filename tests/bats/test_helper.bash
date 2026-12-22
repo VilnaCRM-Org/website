@@ -43,10 +43,17 @@ EOF
   chmod +x "$STUB_BIN_DIR/serve"
 }
 
+# The two answers are what start-suite-image reads from the running prod stack.
 create_curl_stub() {
   cat > "$STUB_BIN_DIR/curl" <<'EOF'
 #!/usr/bin/env bash
 printf 'curl %s\n' "$*" >> "${COMMAND_LOG:?}"
+case "${!#}" in
+  http://localhost:3001/)
+    echo '<script type="application/json" id="runtime-config">{"signUpEnabled":true}</script>' ;;
+  http://localhost:3001/swagger-schema.json)
+    echo '{"servers":[{"url":"http://mockoon:8080"}]}' ;;
+esac
 exit 0
 EOF
 

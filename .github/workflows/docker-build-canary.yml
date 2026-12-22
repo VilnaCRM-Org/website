@@ -34,14 +34,14 @@ jobs:
           persist-credentials: false
 
       - name: Build every image in the compose stack
-        # All three compose files + the load profile so every Dockerfile is
-        # exercised, not just the default docker-compose.yml `dev` service.
+        # All three compose files + both profiles so every Dockerfile is exercised,
+        # not just the default docker-compose.yml `dev` service.
         run: |
           docker compose \
             -f docker-compose.yml \
             -f docker-compose.test.yml \
             -f docker-compose.memory-leak.yml \
-            --profile load build
+            --profile load --profile suite-image build
 
       - name: Build and extract the production artifact
         run: make build-out

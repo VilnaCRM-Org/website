@@ -55,6 +55,8 @@ jobs:
       # Since ADR 0014 a retry fetches every ECR base from its digest-identical
       # mirror, so the pause only still matters for what has no mirror (the
       # Playwright image on MCR, the npm downloads inside the builds).
+      # `start-suite-image` also starts the image that is published; Playwright opens that one
+      # (docs/serving.md, "The e2e and visual suites").
       - name: Start the production stack
         run: |
           set -uo pipefail
@@ -64,13 +66,13 @@ jobs:
             # blob part-way through a build whose manifest probe it answered.
             mode=probe
             [ "$attempt" -eq 1 ] || mode=always
-            if make start-prod ECR_MIRROR="$mode"; then
+            if make start-suite-image ECR_MIRROR="$mode"; then
               exit 0
             fi
-            echo "::warning::start-prod attempt $attempt failed; retrying after a pause"
+            echo "::warning::start-suite-image attempt $attempt failed; retrying after a pause"
             sleep $((attempt * 30))
           done
-          echo "::error::start-prod failed five times"
+          echo "::error::start-suite-image failed five times"
           exit 1
 
       - name: Run visual shard

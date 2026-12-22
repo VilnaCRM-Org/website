@@ -37,3 +37,4 @@ yarn-error.log
 /CHANGELOG.md
 # Generated static-server root (make build-served-root): a full copy of the site.
 .serving
+.suite-image

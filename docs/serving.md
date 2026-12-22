@@ -232,8 +232,10 @@ from the lineage head (next section).
 `Dockerfile` ends in three stages that make the published image; **the last stage is the
 published one** (the org `service-publish.yml` builds the default target and has no Docker
 build-stage input: its `target` input selects the registry), so the serve-based `production`
-stage, which the e2e, visual, a11y, memory-leak, load and Lighthouse stacks still boot
-(`--target production`), stays above them until those stacks move to this image (T19.7.2).
+stage, which the a11y, memory-leak, load and Lighthouse stacks still boot
+(`--target production`), stays above them until those stacks move to this image (T19.7.2). The
+e2e and visual suites open this image already
+([The e2e and visual suites](#the-e2e-and-visual-suites)).
 
 - `predecessor` (from `scratch`): the previous release's image, replaced by
   `--build-context predecessor=docker-image://<ref>@sha256:<digest>`; empty otherwise.
@@ -310,6 +312,30 @@ others, and `SERVING_IMAGE_SPEC=0` to skip the edge and the spec.
 filter: the Dockerfile's build context is the whole repository). With `ECR_MIRROR=probe|always`
 the Traefik edge is pulled from its digest-identical `mirror.gcr.io` copy as the build stage's
 base is (ADR 0014).
+
+### The e2e and visual suites
+
+`make test-e2e`, `make test-visual` and their shard, burn-in, UI and update variants open the
+published image, not `serve`. `make start-suite-image` starts it: first the stack of
+`make start-prod` (Playwright, the API mocks and the `prod` container), then the `web` service of
+`docker-compose.test.yml`, which is the Dockerfile's last stage run as the cluster runs it
+(read-only root, uid 65532, no capabilities). Playwright reaches it as `http://web:8080`, the
+host as `http://127.0.0.1:3002`.
+
+Two files of the image are replaced by read-only mounts, both read from the running `prod`
+container by `scripts/ci/write-suite-image-mounts.sh`, so a suite sees the same settings on
+either server and the visual baselines stay valid:
+
+- `/layout/runtime-config.js` holds the settings of the test stack in the form that the chart
+  mounts. The image has no such file, so the wait on that address proves the mount.
+- `/swagger-schema.json` names the API mock. The image's own copy names the public API;
+  `make test-image` checks that copy.
+
+Everything else that the browser loads is the image. The one visible difference is the answer to
+an unknown path: the image sends the generated 404 document (English, Q5), and `serve` sends the
+exported page in the main language. `src/test/e2e/not-found.spec.ts` checks both and learns the
+server from `SITE_SERVER`. The accessibility scans stay on `prod`; under `HOST_STACK=1` the
+suites stay on the host-served export, because the image needs Docker.
 
 ### Registry policy
 
@@ -403,13 +429,13 @@ deploy/chart/release.yaml>`. Until then retention runs only for local and manual
 S19.7 (issue #586) is delivered in part. Each task below is **not done** here, with the owner
 or dependency that blocks it.
 
-- **T19.7.1.** The compose `prod` healthcheck; all six Dockerfiles off ECR with no exception
-  (`make lint-docker-policy` passes today only through recorded `test-only` exceptions); ADR 0014
-  amendment. _Owner or dependency:_ Healthcheck moves with T19.7.2; the registry needs an accepted
+- **T19.7.1.** The compose `prod` healthcheck (it goes when no suite needs `prod`); all six
+  Dockerfiles off ECR with no exception (`make lint-docker-policy` passes today only through
+  recorded `test-only` exceptions); ADR 0014 amendment. _Owner or dependency:_ T19.7.2 for the healthcheck; the registry needs an accepted
   base that carries Node and Go (maintainer decision).
-- **T19.7.2.** Moving the e2e, visual, a11y, memory-leak, load and Lighthouse stacks onto this
-  image, with before and after numbers. _Owner or dependency:_ The test stacks need a
-  rendered config without the chart.
+- **T19.7.2.** Moving the a11y, memory-leak, load and Lighthouse stacks onto this image, with
+  before and after numbers; the e2e and visual suites are done. _Owner or dependency:_ A
+  follow-up of S19.7: Memlab, K6 and Lighthouse run inside or beside the `prod` container.
 - **T19.7.3.** The promotion compare-and-swap, the rollout watcher that records the end of
   service, and the fake-registry fixture test (current, stale-predecessor, concurrent release
   PRs). _Owner or dependency:_ Org `release-pr.yml` and `promote.yml` (bootstrap-infrastructure),

@@ -104,9 +104,9 @@ CMD ["sh", "-c", "if [ -z \"$RUNTIME_GRAPHQL_API_URL\" ]; then echo 'RUNTIME_GRA
 # The static-web-server image (S19.7, ADR W-2/W-23, docs/serving.md "The image"). It MUST stay
 # the LAST stage: the org `service-publish.yml` builds the Dockerfile's default (last) target
 # and has no Docker build-stage input (its `target` input selects the registry), so everything
-# above (`production`, the serve-based stack the e2e/visual/memory/load/Lighthouse suites boot
-# until the S19.1 init-container follow-up moves them) is reached only through an explicit
-# `--target production`.
+# above (`production`, the serve-based stack that the a11y, memory, load and Lighthouse suites
+# still boot) is reached only through an explicit `--target production`. The e2e and visual suites
+# open this image (docs/serving.md, "The e2e and visual suites").
 # ---------------------------------------------------------------------------------------
 
 # The previous release's image root, supplied by `--build-context
