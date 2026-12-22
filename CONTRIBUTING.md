@@ -137,7 +137,7 @@ removed.
   Staying on the host entirely: `bats-testing` and `commitlint`, which need
   `bash`/`git` that the alpine image does not ship; `rust-code-analysis`, a
   host-only Rust binary; and the prod-stack suites the issue scopes out —
-  `e2e-testing`, `visual-testing`, `memory-leak-testing`, `load-testing`,
+  `browser-suites`, `memory-leak-testing`, `load-testing`,
   `a11y-testing` and `performance-testing`. The last two also pass
   `EXEC_MODE=host`: Lighthouse so its budgets keep measuring the path they were
   calibrated against, and the accessibility gate because its two legs cannot
@@ -176,12 +176,15 @@ union equals the full list and the sharded score is identical to an unsharded
 run — the gate is preserved, never relaxed. The merge job runs even when a shard
 fails, so the gate fails closed rather than passing vacuously.
 
-`MUTATION_SCOPE` picks which list is sharded: `curated` (the fixed list, blocking
-at 100%) and `changed` (the mutable files your pull request touches, blocking at
-85% until the `maxFiles` cap is exceeded, past which the leg turns advisory) both
-run on a pull request, and `full` sweeps `src/` nightly as an advisory leg that
-files a tracking issue and closes it once a census finds no surviving or
-uncovered mutant (#513). `make mutation-file-list` prints the resolved
+**Mutation testing runs only locally.** No GitHub workflow runs it — not on pull
+requests and not nightly — because it cost about 35 runner minutes per pull
+request on a shared pool (docs/ci.md). Run it with `make ci` or `make test-mutation`
+before you push a change to mutable code. The sections above describe what a local
+run enforces: `MUTATION_SCOPE` picks which list is sharded: `curated` (the fixed
+list, blocking at 100%), `changed` (the mutable files your branch touches, blocking
+at 85% until the `maxFiles` cap is exceeded, past which it turns advisory) and
+`full` (every file in `src/`, advisory; its tracking-issue script
+`scripts/ci/mutation-census-issue.sh` is kept but no workflow calls it) (#513). `make mutation-file-list` prints the resolved
 list and `make test-mutation-changed` runs the PR's changed-file leg locally. The
 scope table and the definition of a "mutable" file live in CLAUDE.md; never lower
 a threshold or widen an exclusion in `config/mutation-policy.json` to get a leg
@@ -192,7 +195,7 @@ green.
 `playwright.config.ts` sets `retries: 2` in CI, so a spec that fails and then
 passes is reported green and the flake signal is thrown away. That is how the
 WebKit swagger flake in #290 reached the production CodePipeline. Two jobs in
-`e2e-testing.yml` recover the signal, both scoped to the specs your pull request
+`browser-suites.yml` recover the signal, both scoped to the specs your pull request
 actually changed:
 
 - **`e2e flake gate`** reads every shard's Playwright JSON report
@@ -424,7 +427,7 @@ not reported exactly once, or when a pull-request job is neither required nor
 excluded with a reason. When you add, rename or remove a job in a workflow that
 runs on `pull_request` without a `paths` filter, update the config in the same
 change. Aggregate gates stand in for matrices (`e2e flake gate` for the e2e
-shards, `merge and enforce gate` for the mutation shards), so a shard count can
+shards, `visual-test` for the visual shards), so a shard count can
 change without touching the ruleset.
 
 Merging the config changes nothing on GitHub. A repository admin applies it:

@@ -73,7 +73,7 @@ run_guardrails() {
   assert_output_contains 'workflows audited'
   # The dev-container composite is the one local action; it must be followed,
   # not skipped, for assertions D and E to have seen its steps.
-  assert_output_contains '1 local composite actions followed'
+  assert_output_contains '3 local composite actions followed'
 }
 
 # --- Assertion A: privileged workflows must be alerted on ----------------------
@@ -607,7 +607,7 @@ YAML
   run_guardrails
   [ "$status" -eq 0 ]
   assert_output_contains 'prod-guardrails: OK'
-  assert_output_contains '2 local composite actions followed'
+  assert_output_contains '4 local composite actions followed'
 }
 
 @test "fails closed on a local action it cannot read" {
@@ -1365,7 +1365,7 @@ YAML
 
   run_guardrails
   [ "$status" -eq 0 ]
-  assert_output_contains '2 local composite actions followed'
+  assert_output_contains '4 local composite actions followed'
 }
 
 @test "fails closed on a top-level symlinked directory under .github/actions" {

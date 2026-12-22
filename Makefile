@@ -448,8 +448,8 @@ CI_SETUP_UP_FLAGS           = -d --no-recreate
 # gates that exec into the dev image, while the prod-stack suites this flag
 # covers are scoped out of that migration (issue #399) and still drive compose.
 # It is equally deliberately NOT keyed on the ambient CI variable — GitHub
-# Actions exports CI=true into every step, and e2e-testing.yml /
-# visual-testing.yml / memory-leak-testing.yml run the Docker stack on purpose,
+# Actions exports CI=true into every step, and browser-suites.yml /
+# memory-leak-testing.yml run the Docker stack on purpose,
 # so deriving host mode from CI would move all three off Docker without anyone
 # asking. That is the same defect EXEC_MODE was introduced to fix.
 HOST_STACK                  ?= 0
@@ -1336,7 +1336,7 @@ test-e2e-burnin: start-suite-image ## Re-run E2E_BURNIN_SPECS E2E_BURNIN_REPEATS
 # Same shape as ci-test-e2e-shard (`start-prod` is a phony prerequisite, so Make would
 # otherwise re-run its full recipe — regenerating localization and re-invoking `docker
 # compose up`/`wait-for-prod-health` — on every burn-in invocation even though the
-# e2e-testing.yml burn-in job already brought the stack up itself, with its own retry
+# browser-suites.yml burn-in job already brought the stack up itself, with its own retry
 # loop, a step earlier). `ci-test-e2e-shard` already had this split; burn-in did not
 # (#550 pass 7 item 5).
 ci-test-e2e-burnin: ## Re-run E2E_BURNIN_SPECS E2E_BURNIN_REPEATS times with retries off, assuming the prod environment is already up

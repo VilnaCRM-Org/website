@@ -292,7 +292,7 @@ Playwright retries twice in CI and never locally (`retries: process.env.CI ? 2 :
 `playwright.config.ts`), so a spec that goes green on the second attempt is reported as
 `flaky` rather than `passed`, and `trace: 'on-first-retry'` records the attempt that
 failed. That trace travels inside the `playwright-report/` artifact which
-`e2e-testing.yml` and `visual-testing.yml` upload on every run, passing runs included —
+`browser-suites.yml` uploads on every run, passing runs included —
 so the evidence exists before anyone asks for it.
 
 Every other suite — Jest (client, server, edge, integration), Stryker, Bats, Memlab, and

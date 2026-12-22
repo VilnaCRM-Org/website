@@ -50,7 +50,7 @@ test-bats	ci	.github/workflows/bats-testing.yml	Executed directly by the dedicat
 test-memory-leak	ci	.github/workflows/memory-leak-testing.yml	Executed directly by the memory leak workflow.
 memory-leak-dind	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker Compose commands.
 test-mutation	bats	tests/bats/makefile_targets.bats	Validated by asserting the foreign-checkout guard refuses before the force-recreate is issued; the workflow itself runs test-mutation-shard.
-test-mutation-shard	bats	tests/bats/makefile_targets.bats	Local-only since mutation testing left GitHub CI; validated through the Makefile target tests.
+test-mutation-shard	bats	tests/bats/mutation_census.bats	Local-only since mutation testing left GitHub CI; validated through the Makefile target tests.
 merge-mutation-reports	bats	tests/bats/mutation_census.bats	Local-only since mutation testing left GitHub CI; the target must stay available (tests/bats/mutation_census.bats).
 mutation-file-list	bats	tests/bats/mutation_census.bats	Local-only since mutation testing left GitHub CI; the target must stay available (tests/bats/mutation_census.bats).
 test-mutation-changed	bats	tests/bats/mutation_census.bats	Local-only since mutation testing left GitHub CI; the target must stay available (tests/bats/mutation_census.bats).
