@@ -1842,6 +1842,17 @@ JSON
   grep -qF 'https://api.vilnacrm.com/graphql' "$MAKEFILE_SANDBOX/.suite-image/launch-runtime-config.js"
 }
 
+@test "wait-for-suite-image asks both containers for their mounted settings and starts nothing" {
+  run_make_target wait-for-suite-image
+  assert_success
+
+  assert_output_contains 'The published image is ready'
+  assert_log_contains 'http://127.0.0.1:3002/layout/runtime-config.js'
+  assert_log_contains 'http://127.0.0.1:3003/layout/runtime-config.js'
+  run grep -F 'docker compose' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
 @test "start-suite-image fails with the logs when the published image never serves the config" {
   cat > "$STUB_BIN_DIR/curl" <<'STUB'
 #!/usr/bin/env bash
