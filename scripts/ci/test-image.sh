@@ -106,23 +106,37 @@ docker cp "$server:/srv/website" "$workdir/website" >/dev/null
 check "the manifest is not served" "404" "$(status /retention-manifest.json)"
 echo "ok  retention-manifest.json is baked beside the root"
 
-# The chart mounts the environment's runtime config over one file of the root (docs/helm-chart.md).
-# Same shape here: a single read-only file over the baked one, under the read-only root.
+# /swagger names the public API and nothing that only a test stack can resolve.
+check "/swagger names the public API" "https://api.vilnacrm.com" \
+  "$(curl -fsS --max-time 10 "$direct/swagger-schema.json" | jq -r '[.servers[].url] | join(" ")')"
+
+# The chart mounts the environment's runtime config as one file of the root (docs/helm-chart.md).
+# The image holds none, so the readiness probe fails without the mount, and no compressed copy
+# that the server would prefer over the mounted file.
+runtime_config=/layout/runtime-config.js
+check "without a mount the runtime config is 404" "404" "$(status "$runtime_config")"
+baked="$(find "$workdir/website/site/layout" -name 'runtime-config.js*')"
+check "no copy of the runtime config is baked" "" "$baked"
 printf '/* mounted runtime config */\n' > "$workdir/runtime-config.js"
 chmod 0644 "$workdir/runtime-config.js"
 docker run -d --name "$mounted" \
   --read-only --user 65532:65532 --cap-drop ALL --security-opt no-new-privileges:true \
   --network bridge -p "127.0.0.1:${mounted_port}:8080" \
-  -v "$workdir/runtime-config.js:/srv/website/site/layout/runtime-config.js:ro" \
+  -v "$workdir/runtime-config.js:/srv/website/site${runtime_config}:ro" \
   "$image" >/dev/null
-runtime_config="http://127.0.0.1:${mounted_port}/layout/runtime-config.js"
-curl -fsS --retry 20 --retry-delay 1 --retry-all-errors --max-time 60 -D "$workdir/runtime-config.headers" \
-  -o "$workdir/runtime-config.served" "$runtime_config" || fail "$runtime_config did not answer 200"
-cmp -s "$workdir/runtime-config.js" "$workdir/runtime-config.served" ||
-  fail "the mounted runtime config is not what the server sends"
+mounted_url="http://127.0.0.1:${mounted_port}${runtime_config}"
+for encoding in identity 'gzip, br, zstd'; do
+  curl -fsS --retry 20 --retry-delay 1 --retry-all-errors --max-time 60 -H "Accept-Encoding: $encoding" \
+    -D "$workdir/runtime-config.headers" -o "$workdir/runtime-config.served" "$mounted_url" ||
+    fail "$mounted_url did not answer 200"
+  cmp -s "$workdir/runtime-config.js" "$workdir/runtime-config.served" ||
+    fail "the mounted runtime config is not what the server sends for Accept-Encoding: $encoding"
+  ! grep -qi '^content-encoding:' "$workdir/runtime-config.headers" ||
+    fail "the runtime config came from a compressed copy for Accept-Encoding: $encoding"
+done
 grep -qi '^cache-control: public, max-age=0, must-revalidate' "$workdir/runtime-config.headers" ||
   fail "the runtime config must be revalidated on every page load"
-echo "ok  a mounted runtime config replaces the baked file"
+echo "ok  the mounted runtime config is served, with and without Accept-Encoding"
 
 if [ "${SERVING_IMAGE_SPEC:-1}" = 1 ]; then
   docker run -d --name "$edge" --network "container:$server" --read-only --cap-drop ALL \

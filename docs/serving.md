@@ -262,8 +262,13 @@ The shipped image contract (the chart of S19.5 relies on it):
      (docs/runtime-config.md). Right for the local container test and any deploy that needs no
      per-environment values.
   2. _Mounted config._ The chart mounts one file, `/srv/website/site/layout/runtime-config.js`,
-     over the baked one. It fills the data block in the browser, so the root stays read-only and
-     no init container is needed ([`helm-chart.md`](helm-chart.md), ADR 0018).
+     which the image leaves out. It fills the data block in the browser, so the root stays
+     read-only and no init container is needed ([`helm-chart.md`](helm-chart.md), ADR 0018).
+- **Public addresses.** The build stage makes the export for the test stacks, where `/swagger` calls
+  the API mock. For this image `scripts/ci/prepare-public-export.mjs` points `/swagger` at the
+  public API of the contract, `https://api.vilnacrm.com`, for requests and for sign-in. Before the
+  API is live the page is documentation and "Try it out" fails. The build fails when a file of the
+  export still names a host that only an internal network can resolve.
 - **Retention.** `COMMIT_SHA` names the release (a bare build derives one from the home page),
   `SOURCE_DATE` is its date. The build copies the hashed chunks named in the **own manifests
   of the previous two builds** from the predecessor (the manifest of the predecessor image
@@ -353,9 +358,6 @@ Recorded rather than papered over; each needs an org change, not a website one. 
 2026-12-22 against bootstrap-infrastructure `main` (`91935fe`): `service-publish.yml` is
 byte-identical to the pinned `0b733310`, so the pin is current and every item below still holds.
 
-- **The library chart cannot mount the runtime config** (blocks the first serve). The website
-  needs one ConfigMap key mounted as a file, and `vilna-service` 0.4.0 has no value for it. The
-  exact change is in [`helm-chart.md`](helm-chart.md).
 - **The org workflow cannot package the website chart.** It runs `helm package` without fetching
   the library dependency first, so `publish.yml` passes no `chart` yet.
 - **arm64 is built although M-WEB does not need it** (not a blocker). `service-publish.yml`
@@ -403,8 +405,8 @@ or dependency that blocks it.
   amendment. _Owner or dependency:_ Healthcheck moves with T19.7.2; the registry needs an accepted
   base that carries Node and Go (maintainer decision).
 - **T19.7.2.** Moving the e2e, visual, a11y, memory-leak, load and Lighthouse stacks onto this
-  image, with before and after numbers. _Owner or dependency:_ An init image that can render: #576
-  adds the renderer, the library chart cannot run it yet (first gap above).
+  image, with before and after numbers. _Owner or dependency:_ The test stacks need a
+  rendered config without the chart.
 - **T19.7.3.** The promotion compare-and-swap, the rollout watcher that records the end of
   service, and the fake-registry fixture test (current, stale-predecessor, concurrent release
   PRs). _Owner or dependency:_ Org `release-pr.yml` and `promote.yml` (bootstrap-infrastructure),

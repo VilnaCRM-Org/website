@@ -28,6 +28,10 @@ version="$(node -p "require('./package.json').version")"
 VERSION="$version" COMMIT="${COMMIT_SHA:-unknown}" BUILT_AT="$date" node -e \
   'process.stdout.write(JSON.stringify({version: process.env.VERSION, commit: process.env.COMMIT, builtAt: process.env.BUILT_AT}) + "\n")' > out/version.json
 
+# The build stage makes the export for the test stacks; this makes it the public one, and fails on
+# any internal host left in it.
+node scripts/ci/prepare-public-export.mjs out contracts/user-service/openapi.json
+
 mkdir -p /srv/website
 args=(out /srv/website/site --manifest /srv/website/retention-manifest.json
   --release "$release" --release-date "$date")
