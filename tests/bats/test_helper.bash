@@ -190,6 +190,10 @@ setup_makefile_test_env() {
   mkdir -p "$MAKEFILE_SANDBOX/src" "$MAKEFILE_SANDBOX/pages" "$MAKEFILE_SANDBOX/public"
   cp "$PROJECT_ROOT/.env.example" "$PROJECT_ROOT/.env.production" "$PROJECT_ROOT/README.md" \
     "$MAKEFILE_SANDBOX/"
+  # start-suite-image writes the script of the launch settings from this file.
+  mkdir -p "$MAKEFILE_SANDBOX/src/test/e2e/fixtures"
+  cp "$PROJECT_ROOT/src/test/e2e/fixtures/launch-runtime-config.json" \
+    "$MAKEFILE_SANDBOX/src/test/e2e/fixtures/"
   # build-out (issue #325) reads the version straight out of package.json with a real
   # `jq`, which is not in the stub list above -- without this copy that read fails,
   # since nothing else here provisions package.json.

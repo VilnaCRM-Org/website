@@ -69,6 +69,10 @@ the table rows that they name:
   steps after each share of traffic, at most 80 % and under 40 minutes in total. Each version needs 0.5
   requests per second, which the synthetic load of the library supplies. The value is calculated and
   waits for the canary test on a cluster.
+- **WEB-FR-68 (d), no trigger job.** `release-pr.yml` of bootstrap-infrastructure runs on a schedule
+  and looks for newly published commits itself. The website therefore has no release-trigger job and
+  no key of an App `vilna-release-trigger`, which is one key less that could leak. The checks
+  that the row asks of `release-pr.yml` are still required, in bootstrap-infrastructure.
 
 ## Functional requirements
 

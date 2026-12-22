@@ -329,11 +329,22 @@ either server and the visual baselines stay valid:
 - `/layout/runtime-config.js` holds the settings of the test stack in the form that the chart
   mounts. The image has no such file, so the wait on that address proves the mount.
 - `/swagger-schema.json` names the API mock. The image's own copy names the public API;
-  `make test-image` checks that copy.
+  `make test-image` checks that copy. It also fails when the image holds a compressed copy of
+  this file, because the server would send that copy instead of the mounted file (Q8).
+
+A second container of the same image, `web-launch` (`http://web-launch:8080`, on the host
+`http://127.0.0.1:3003`), runs with the settings that prod starts with, so with sign-up closed.
+`src/test/e2e/sign-up-closed.spec.ts` opens it. The settings are in
+`src/test/e2e/fixtures/launch-runtime-config.json`; a unit test compares them with
+`deploy/chart/values-prod.yaml`, and a bats case compares the mounted script with the one that the
+chart tests expect from the template. `src/test/e2e/runtime-config.spec.ts` still renders its two
+environments from `out/` itself.
 
 Everything else that the browser loads is the image. The one visible difference is the answer to
-an unknown path: the image sends the generated 404 document (English, Q5), and `serve` sends the
-exported page in the main language. `src/test/e2e/not-found.spec.ts` checks both and learns the
+an unknown path: the image sends the generated 404 document (Q5), and `serve` sends the exported
+page in the main language. WEB-FR-12 asks for a branded page with `Page not found - VilnaCRM`;
+that the document is in English only is a choice of `config/serving-policy.json`, not of the
+requirement. `src/test/e2e/not-found.spec.ts` checks both and learns the
 server from `SITE_SERVER`. The accessibility scans stay on `prod`; under `HOST_STACK=1` the
 suites stay on the host-served export, because the image needs Docker.
 
@@ -453,7 +464,8 @@ or dependency that blocks it.
   `service-rollback.yml`, and the check that it leaves `release.yaml` untouched. _Owner or
   dependency:_ Org `service-rollback.yml` (S8.8, S37.2).
 - **T19.7.10.** The release-trigger job of `publish.yml`: not needed, because the org
-  `release-pr.yml` looks for published commits by itself. _Owner or dependency:_ None.
+  `release-pr.yml` looks for published commits by itself; the epic and the PRD say so since
+  2026-12-22. _Owner or dependency:_ None.
 - **T19.7.11.** Void in the greenfield build; not planned. _Owner or dependency:_ None.
 
 Also open: switching publishing on and the gaps against the org workflows (both above).

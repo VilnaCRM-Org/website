@@ -321,7 +321,7 @@ PLAYWRIGHT_TEST             = $(PLAYWRIGHT_EXEC) sh -c
 # accessibility scans stay on the `serve` stack of PLAYWRIGHT_EXEC. SITE_SERVER tells the specs
 # which server answers, because only the image answers an unknown path with the generated 404.
 SUITE_IMAGE_URL             = http://web:8080
-SUITE_IMAGE_HOST_URL        = http://127.0.0.1:3002
+SUITE_IMAGE_HOST_URLS       = http://127.0.0.1:3002 http://127.0.0.1:3003
 SUITE_IMAGE_DIR             = .suite-image
 SUITE_IMAGE_WAIT_TRIES      ?= 60
 PLAYWRIGHT_SUITE_EXEC       = $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) exec \
@@ -499,6 +499,7 @@ endef
 define START_SUITE_IMAGE_CMD
 bash scripts/ci/write-suite-image-mounts.sh "$(HOST_SITE_URL)" "$(SUITE_IMAGE_DIR)"
 $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) up -d --build --force-recreate web
+$(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) up -d --no-build --force-recreate web-launch
 @$(MAKE) --no-print-directory wait-for-suite-image
 endef
 STOP_PROD_CMD               = $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) --profile suite-image down
@@ -1403,16 +1404,18 @@ start-suite-image: start-prod ## Start production, then the published image that
 
 # The runtime config is a 404 without its mount, so this answer proves the server and the mount.
 wait-for-suite-image: ## Wait until the published image serves its mounted runtime config
-	@tries=0; \
-	until curl -fsS --connect-timeout $(WAIT_FOR_PROD_CONNECT_TIMEOUT) --max-time $(WAIT_FOR_PROD_MAX_TIME) \
-		$(SUITE_IMAGE_HOST_URL)/layout/runtime-config.js >/dev/null 2>&1; do \
-		tries=$$((tries + 1)); \
-		if [ "$$tries" -ge "$(SUITE_IMAGE_WAIT_TRIES)" ]; then \
-			echo "❌ The published image did not serve its runtime config after $(SUITE_IMAGE_WAIT_TRIES) tries" >&2; \
-			$(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) logs --no-color --tail=50 web >&2 || true; \
-			exit 1; \
-		fi; \
-		sleep 1; \
+	@for url in $(SUITE_IMAGE_HOST_URLS); do \
+		tries=0; \
+		until curl -fsS --connect-timeout $(WAIT_FOR_PROD_CONNECT_TIMEOUT) --max-time $(WAIT_FOR_PROD_MAX_TIME) \
+			"$$url/layout/runtime-config.js" >/dev/null 2>&1; do \
+			tries=$$((tries + 1)); \
+			if [ "$$tries" -ge "$(SUITE_IMAGE_WAIT_TRIES)" ]; then \
+				echo "❌ The published image did not serve its runtime config after $(SUITE_IMAGE_WAIT_TRIES) tries ($$url)" >&2; \
+				$(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) logs --no-color --tail=50 web web-launch >&2 || true; \
+				exit 1; \
+			fi; \
+			sleep 1; \
+		done; \
 	done
 	@echo "✅ The published image is ready"
 
