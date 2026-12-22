@@ -731,3 +731,35 @@ Follow-up nits from the iteration-4 code review (not blocking):
 - `ComposeContract` should also check the host side of each mount.
 - `docs/serving.md` uses WEB-FR-13 for two requirements; relabel one.
 - Pre-existing: exact files such as `/404.html` return 200 (soft 404), mirroring CloudFront.
+
+The commit ids in this section are from before 2026-12-22, when the title of `59150f69` was shortened
+for commitlint. The later commits got new ids; their content is unchanged.
+
+## S19.1 follow-up delivery: website#576 (org issue #580), 2026-12-21
+
+The S19.1 seam itself shipped in website#571 (closed website#550). This PR adds the init-container
+contract the owner asked for: the runtime config is read from a file that an init container mounts.
+
+Decisions, one line each:
+
+- Render in an init container into an emptyDir: the static-web-server image (S19.7) has no Node,
+  so the renderer cannot run in the serving container.
+- A config file replaces the rendered `RUNTIME_*` fields as a whole: one source of truth per pod;
+  `RUNTIME_ENVIRONMENT` stays only as the guard fallback.
+- Render into a staging directory inside the target, then swap: a failed render leaves the
+  published entries as they were, and the rename never crosses filesystems.
+- The chart wiring (init container, ConfigMap, volumes) is left to bootstrap S7.8 and website
+  S19.5.
+- CodeRabbit is not requested: owner rule, the review gate is local only.
+
+### Final gate (FR/NFR reviewer and code review at high effort, both on Opus)
+
+| Iteration | Head       | FR/NFR | Code review | Findings fixed |
+| --------- | ---------- | ------ | ----------- | -------------- |
+| 1         | `21f1bbdd` | PASS (0 new findings) | PASS (0 important; 3 nits, 4 pre-existing) | None needed |
+
+Follow-up nits (not blocking): a source entry named `.runtime-config-staging` empties the target
+before the swap fails; a positional argument is dropped silently when the matching flag is also
+given; a mounted file can lower the environment from `production` and so disable the loopback
+guard (intended and tested, recheck when S7.8 and S19.5 wire the production ConfigMap); a
+file-supplied `sentryDsn` is not trimmed while the env value is.

@@ -27,6 +27,7 @@ interface RuntimeConfig {
 interface RunOptions {
   sourceDir?: string;
   targetDir?: string;
+  configFile?: string;
   env?: Readonly<Record<string, string | undefined>>;
 }
 
@@ -37,7 +38,17 @@ type RenderModule = {
     config: RuntimeConfig,
     env: Readonly<Record<string, string | undefined>>
   ) => void;
-  copyBuildOutput: (sourceDir: string, targetDir: string) => void;
+  renderToTarget: (sourceDir: string, targetDir: string, config: RuntimeConfig) => number;
+  readConfigFile: (filePath: string) => {
+    candidate: Record<string, unknown>;
+    environment: string | undefined;
+  };
+  parseCliArgs: (argv: string[]) => {
+    sourceDir?: string;
+    targetDir?: string;
+    configFile?: string;
+  };
+  main: (argv: string[], env?: Readonly<Record<string, string | undefined>>) => void;
   listHtmlFiles: (dir: string) => string[];
   countRuntimeConfigBlocks: (html: string) => number;
   renderDocument: (html: string, config: RuntimeConfig, filePath: string) => string;
@@ -76,7 +87,10 @@ describe('render-runtime-config script', () => {
   let buildRuntimeConfigFromEnv: RenderModule['buildRuntimeConfigFromEnv'];
   let assertSafeTargetDir: RenderModule['assertSafeTargetDir'];
   let assertNoProductionLoopback: RenderModule['assertNoProductionLoopback'];
-  let copyBuildOutput: RenderModule['copyBuildOutput'];
+  let renderToTarget: RenderModule['renderToTarget'];
+  let readConfigFile: RenderModule['readConfigFile'];
+  let parseCliArgs: RenderModule['parseCliArgs'];
+  let main: RenderModule['main'];
   let listHtmlFiles: RenderModule['listHtmlFiles'];
   let countRuntimeConfigBlocks: RenderModule['countRuntimeConfigBlocks'];
   let renderDocument: RenderModule['renderDocument'];
@@ -93,7 +107,10 @@ describe('render-runtime-config script', () => {
     buildRuntimeConfigFromEnv = renderModule.buildRuntimeConfigFromEnv;
     assertSafeTargetDir = renderModule.assertSafeTargetDir;
     assertNoProductionLoopback = renderModule.assertNoProductionLoopback;
-    copyBuildOutput = renderModule.copyBuildOutput;
+    renderToTarget = renderModule.renderToTarget;
+    readConfigFile = renderModule.readConfigFile;
+    parseCliArgs = renderModule.parseCliArgs;
+    main = renderModule.main;
     listHtmlFiles = renderModule.listHtmlFiles;
     countRuntimeConfigBlocks = renderModule.countRuntimeConfigBlocks;
     renderDocument = renderModule.renderDocument;
@@ -153,26 +170,69 @@ describe('render-runtime-config script', () => {
     });
   });
 
-  describe('copyBuildOutput', () => {
-    it('copies the source tree into an emptied target directory (positive)', () => {
+  describe('renderToTarget', () => {
+    it('renders the source tree into an emptied target directory (positive)', () => {
       const targetDir = makeTargetDir();
       fs.writeFileSync(path.join(targetDir, 'stale.html'), 'stale');
 
-      copyBuildOutput(sourceDir, targetDir);
+      const count = renderToTarget(sourceDir, targetDir, NEUTRAL_CONFIG);
 
+      expect(count).toBe(2);
       expect(fs.existsSync(path.join(targetDir, 'stale.html'))).toBe(false);
-      expect(fs.existsSync(path.join(targetDir, 'index.html'))).toBe(true);
+      expect(fs.existsSync(path.join(targetDir, 'asset.js'))).toBe(true);
       expect(fs.existsSync(path.join(targetDir, 'nested', 'page.html'))).toBe(true);
+      expect(fs.readdirSync(targetDir).sort()).toEqual(['asset.js', 'index.html', 'nested']);
+    });
+
+    it('never modifies the source tree (positive)', () => {
+      const before = fs.readFileSync(path.join(sourceDir, 'index.html'), 'utf8');
+
+      renderToTarget(sourceDir, makeTargetDir(), NEUTRAL_CONFIG);
+
+      expect(fs.readFileSync(path.join(sourceDir, 'index.html'), 'utf8')).toBe(before);
+      expect(fs.readdirSync(sourceDir).sort()).toEqual(['asset.js', 'index.html', 'nested']);
     });
 
     it('creates the target directory and any missing parents when none of them exist yet (boundary, #550 pass 6 item 2)', () => {
       const targetParent = makeTargetDir();
       const targetDir = path.join(targetParent, 'nested', 'deep');
 
-      copyBuildOutput(sourceDir, targetDir);
+      renderToTarget(sourceDir, targetDir, NEUTRAL_CONFIG);
 
       expect(fs.existsSync(path.join(targetDir, 'index.html'))).toBe(true);
       expect(fs.existsSync(path.join(targetDir, 'nested', 'page.html'))).toBe(true);
+    });
+
+    it('replaces a stale staging directory left by a crashed earlier run (boundary)', () => {
+      const targetDir = makeTargetDir();
+      fs.mkdirSync(path.join(targetDir, '.runtime-config-staging'));
+      fs.writeFileSync(path.join(targetDir, '.runtime-config-staging', 'junk.txt'), 'junk');
+
+      renderToTarget(sourceDir, targetDir, NEUTRAL_CONFIG);
+
+      expect(fs.readdirSync(targetDir).sort()).toEqual(['asset.js', 'index.html', 'nested']);
+    });
+
+    it('leaves the target untouched when a document fails to render (negative, atomic)', () => {
+      const targetDir = makeTargetDir();
+      fs.writeFileSync(path.join(targetDir, 'live.html'), 'live');
+      fs.writeFileSync(path.join(sourceDir, 'broken.html'), '<html>no block</html>');
+
+      expect(() => renderToTarget(sourceDir, targetDir, NEUTRAL_CONFIG)).toThrow(/broken\.html/);
+
+      expect(fs.readdirSync(targetDir)).toEqual(['live.html']);
+      expect(fs.readFileSync(path.join(targetDir, 'live.html'), 'utf8')).toBe('live');
+    });
+
+    it('rejects an unsafe target without touching the source (negative)', () => {
+      const unsafeTarget = path.join(sourceDir, 'nested');
+      const before = fs.readdirSync(path.join(sourceDir, 'nested')).sort();
+
+      expect(() => renderToTarget(sourceDir, unsafeTarget, NEUTRAL_CONFIG)).toThrow(
+        /must not be inside the source directory/
+      );
+
+      expect(fs.readdirSync(path.join(sourceDir, 'nested')).sort()).toEqual(before);
     });
 
     it('exits non-zero naming a missing source directory (negative)', () => {
@@ -182,9 +242,9 @@ describe('render-runtime-config script', () => {
       const stderr = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
       const targetDir = makeTargetDir();
 
-      expect(() => copyBuildOutput(path.join(sourceDir, 'missing'), targetDir)).toThrow(
-        'process.exit was called'
-      );
+      expect(() =>
+        renderToTarget(path.join(sourceDir, 'missing'), targetDir, NEUTRAL_CONFIG)
+      ).toThrow('process.exit was called');
       expect(stderr.mock.calls.some(call => String(call[0]).includes('Source directory'))).toBe(
         true
       );
@@ -192,6 +252,133 @@ describe('render-runtime-config script', () => {
 
       mockExit.mockRestore();
       stderr.mockRestore();
+    });
+  });
+
+  describe('readConfigFile (#580)', () => {
+    function writeConfig(content: string): string {
+      const file = path.join(makeTargetDir(), 'runtime-config.json');
+      fs.writeFileSync(file, content);
+      return file;
+    }
+
+    it('reads the fields and defaults the optional ones (positive)', () => {
+      const file = writeConfig(
+        JSON.stringify({ graphqlApiUrl: 'https://api.example.com/graphql' })
+      );
+
+      expect(readConfigFile(file)).toEqual({
+        candidate: {
+          graphqlApiUrl: 'https://api.example.com/graphql',
+          sentryDsn: '',
+          sentryTracesSampleRate: '',
+          analyticsId: '',
+          tracePropagationTargets: [],
+        },
+        environment: undefined,
+      });
+    });
+
+    it('splits the guard-only `environment` key from the rendered fields (positive)', () => {
+      const file = writeConfig(
+        JSON.stringify({ graphqlApiUrl: 'https://a.example.com/g', environment: 'production' })
+      );
+
+      const { candidate, environment } = readConfigFile(file);
+
+      expect(environment).toBe('production');
+      expect(candidate).not.toHaveProperty('environment');
+    });
+
+    it('does not coerce values: a wrong type survives for the schema to reject (boundary)', () => {
+      const file = writeConfig(
+        JSON.stringify({ graphqlApiUrl: 'https://a.example.com/g', sentryTracesSampleRate: '0.5' })
+      );
+
+      expect(readConfigFile(file).candidate.sentryTracesSampleRate).toBe('0.5');
+    });
+
+    it('throws naming the file when it is missing (negative)', () => {
+      expect(() => readConfigFile(path.join(sourceDir, 'nope.json'))).toThrow(
+        /Cannot read runtime config file ".*nope\.json"/
+      );
+    });
+
+    it('throws when the file is not valid JSON (negative)', () => {
+      expect(() => readConfigFile(writeConfig('{not json'))).toThrow(/Cannot read runtime config/);
+    });
+
+    it.each(['null', '[]', '"text"', '3'])(
+      'throws when the JSON document is not an object: %s (negative)',
+      content => {
+        expect(() => readConfigFile(writeConfig(content))).toThrow(/must contain a JSON object/);
+      }
+    );
+
+    it('throws naming every unknown key (negative — fail closed)', () => {
+      const file = writeConfig(
+        JSON.stringify({ graphqlApiUrl: 'https://a.example.com/g', typo: 1, other: 2 })
+      );
+
+      expect(() => readConfigFile(file)).toThrow(/unknown key\(s\): typo, other/);
+    });
+
+    it('throws when `environment` is not a string (negative)', () => {
+      const file = writeConfig(JSON.stringify({ graphqlApiUrl: 'x', environment: 1 }));
+
+      expect(() => readConfigFile(file)).toThrow(/"environment" must be a string/);
+    });
+  });
+
+  describe('parseCliArgs (#580)', () => {
+    it('reads the legacy positional source and dest (positive)', () => {
+      expect(parseCliArgs(['out', '/site'])).toEqual({
+        sourceDir: 'out',
+        targetDir: '/site',
+        configFile: undefined,
+      });
+    });
+
+    it('reads every flag in both `--flag value` and `--flag=value` forms (positive)', () => {
+      expect(
+        parseCliArgs(['--source', 'out', '--dest=/site', '--config-file', '/etc/c.json'])
+      ).toEqual({ sourceDir: 'out', targetDir: '/site', configFile: '/etc/c.json' });
+    });
+
+    it('keeps `=` characters inside an inline value (boundary)', () => {
+      expect(parseCliArgs(['--config-file=/etc/a=b.json']).configFile).toBe('/etc/a=b.json');
+    });
+
+    it('lets a flag beat a positional (boundary)', () => {
+      expect(parseCliArgs(['a', 'b', '--source', 'c', '--dest', 'd'])).toMatchObject({
+        sourceDir: 'c',
+        targetDir: 'd',
+      });
+    });
+
+    it('returns all undefined for no arguments (boundary)', () => {
+      expect(parseCliArgs([])).toEqual({
+        sourceDir: undefined,
+        targetDir: undefined,
+        configFile: undefined,
+      });
+    });
+
+    it('throws on an unknown flag (negative)', () => {
+      expect(() => parseCliArgs(['--bogus', 'x'])).toThrow(/Unknown option "--bogus"/);
+    });
+
+    it.each([[['--dest']], [['--dest=']], [['--dest', '--source', 'x']]])(
+      'throws when a flag has no value: %j (negative)',
+      argv => {
+        expect(() => parseCliArgs(argv)).toThrow(/requires a value/);
+      }
+    );
+
+    it('throws on extra positional arguments (negative)', () => {
+      expect(() => parseCliArgs(['a', 'b', 'c', 'd'])).toThrow(
+        /Unexpected extra argument\(s\): c d/
+      );
     });
   });
 
@@ -239,7 +426,7 @@ describe('render-runtime-config script', () => {
   describe('renderAll', () => {
     it('renders every HTML document under the target directory (positive)', () => {
       const targetDir = makeTargetDir();
-      copyBuildOutput(sourceDir, targetDir);
+      fs.cpSync(sourceDir, targetDir, { recursive: true });
 
       const count = renderAll(targetDir, NEUTRAL_CONFIG);
 
@@ -336,7 +523,7 @@ describe('render-runtime-config script', () => {
     // Exercised out-of-process (#571 pass 9 item 1): `assertSafeTargetDir` resolves "."
     // against the REAL process cwd, so calling it in-process here would resolve against
     // this Jest worker's cwd (this checkout) — a regression that silently let the throw
-    // through would carry on into `copyBuildOutput` and empty it. Spawning
+    // through would carry on into the render step and empty it. Spawning
     // `scripts/render-runtime-config.mjs` with a disposable temporary directory as the
     // child's `cwd` confines a regression's blast radius to that temp directory instead.
     it('rejects a symlink aliasing the target dir to the cwd, source outside it, before deletion (negative, #550 pass 7 item 6)', () => {
@@ -570,6 +757,20 @@ describe('render-runtime-config script', () => {
       expect(testConfig.graphqlApiUrl).not.toBe(prodConfig.graphqlApiUrl);
     });
 
+    it('reads default source and target dirs from the env argument (positive)', () => {
+      const targetDir = makeTargetDir();
+
+      run({
+        env: {
+          RUNTIME_CONFIG_SOURCE_DIR: sourceDir,
+          RUNTIME_CONFIG_TARGET_DIR: targetDir,
+          RUNTIME_GRAPHQL_API_URL: 'https://api.example.com/graphql',
+        },
+      });
+
+      expect(fs.existsSync(path.join(targetDir, 'index.html'))).toBe(true);
+    });
+
     it('exits non-zero naming the missing required value by its OPERATOR env var name, not the schema key (negative, #571 item 3)', () => {
       const targetDir = makeTargetDir();
 
@@ -771,6 +972,273 @@ describe('render-runtime-config script', () => {
         fs.readFileSync(path.join(targetDir, 'index.html'), 'utf8')
       ) as RuntimeConfig;
       expect(rendered.graphqlApiUrl).toBe('http://localhost:4000/graphql');
+    });
+
+    describe('config file input (#580 — the Kubernetes init-container contract)', () => {
+      const TEST_FILE = {
+        graphqlApiUrl: 'https://graphql.test.example.com/graphql',
+        sentryDsn: 'https://key@sentry.example.com/1',
+        sentryTracesSampleRate: 0.5,
+        analyticsId: 'G-TEST',
+        tracePropagationTargets: ['https://graphql.test.example.com'],
+      };
+      const PROD_FILE = {
+        graphqlApiUrl: 'https://graphql.prod.example.com/graphql',
+        sentryDsn: '',
+        sentryTracesSampleRate: '',
+        analyticsId: 'G-PROD',
+        tracePropagationTargets: [],
+      };
+
+      function writeConfigFile(content: unknown): string {
+        const file = path.join(makeTargetDir(), 'runtime-config.json');
+        fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
+        return file;
+      }
+
+      function renderedBlock(targetDir: string): RuntimeConfig {
+        return readJsonBlock(
+          fs.readFileSync(path.join(targetDir, 'index.html'), 'utf8')
+        ) as RuntimeConfig;
+      }
+
+      it('renders one build from a test file and a prod file (positive, S19.1 AC)', () => {
+        const testTarget = makeTargetDir();
+        const prodTarget = makeTargetDir();
+        const sourceBefore = fs.readFileSync(path.join(sourceDir, 'index.html'), 'utf8');
+
+        run({ sourceDir, targetDir: testTarget, configFile: writeConfigFile(TEST_FILE), env: {} });
+        run({ sourceDir, targetDir: prodTarget, configFile: writeConfigFile(PROD_FILE), env: {} });
+
+        expect(renderedBlock(testTarget)).toEqual(TEST_FILE);
+        expect(renderedBlock(prodTarget)).toEqual(PROD_FILE);
+        expect(fs.readFileSync(path.join(sourceDir, 'index.html'), 'utf8')).toBe(sourceBefore);
+        for (const target of [testTarget, prodTarget]) {
+          expect(fs.readFileSync(path.join(target, 'nested', 'page.html'), 'utf8')).not.toContain(
+            'api.vilnacrm.com'
+          );
+          expect(fs.readFileSync(path.join(target, 'index.html'), 'utf8')).not.toContain(
+            'runtime-config-not-rendered'
+          );
+        }
+      });
+
+      it('lets the file win over RUNTIME_* env wholesale, not field by field (positive)', () => {
+        const targetDir = makeTargetDir();
+
+        run({
+          sourceDir,
+          targetDir,
+          configFile: writeConfigFile({ graphqlApiUrl: 'https://file.example.com/graphql' }),
+          env: {
+            RUNTIME_GRAPHQL_API_URL: 'https://env.example.com/graphql',
+            RUNTIME_ANALYTICS_ID: 'G-FROM-ENV',
+          },
+        });
+
+        expect(renderedBlock(targetDir)).toEqual({
+          graphqlApiUrl: 'https://file.example.com/graphql',
+          sentryDsn: '',
+          sentryTracesSampleRate: '',
+          analyticsId: '',
+          tracePropagationTargets: [],
+        });
+      });
+
+      it('takes the file path from RUNTIME_CONFIG_FILE when no option is given (positive)', () => {
+        const targetDir = makeTargetDir();
+
+        run({
+          sourceDir,
+          targetDir,
+          env: { RUNTIME_CONFIG_FILE: writeConfigFile(PROD_FILE) },
+        });
+
+        expect(renderedBlock(targetDir)).toEqual(PROD_FILE);
+      });
+
+      it('prefers the option over RUNTIME_CONFIG_FILE (boundary)', () => {
+        const targetDir = makeTargetDir();
+
+        run({
+          sourceDir,
+          targetDir,
+          configFile: writeConfigFile(TEST_FILE),
+          env: { RUNTIME_CONFIG_FILE: writeConfigFile(PROD_FILE) },
+        });
+
+        expect(renderedBlock(targetDir)).toEqual(TEST_FILE);
+      });
+
+      it('keeps the env path unchanged when no file is given (positive)', () => {
+        const targetDir = makeTargetDir();
+
+        run({
+          sourceDir,
+          targetDir,
+          env: { RUNTIME_GRAPHQL_API_URL: 'https://env.example.com/graphql' },
+        });
+
+        expect(renderedBlock(targetDir).graphqlApiUrl).toBe('https://env.example.com/graphql');
+      });
+
+      it.each([
+        ['an unknown key', { graphqlApiUrl: 'https://a.example.com/g', typo: 1 }, /unknown key/],
+        ['a missing graphqlApiUrl', { analyticsId: 'G-X' }, /graphqlApiUrl/],
+        [
+          'a wrong-typed sample rate',
+          { graphqlApiUrl: 'https://a.example.com/g', sentryTracesSampleRate: '0.5' },
+          /sentryTracesSampleRate/,
+        ],
+        [
+          'a wrong-typed target list',
+          { graphqlApiUrl: 'https://a.example.com/g', tracePropagationTargets: 'x' },
+          /tracePropagationTargets/,
+        ],
+        ['a cleartext non-loopback endpoint', { graphqlApiUrl: 'http://a.example.com/g' }, /https/],
+      ])(
+        'exits non-zero naming the problem for %s, target untouched (negative, fail closed)',
+        (_label, content, expected) => {
+          const targetDir = makeTargetDir();
+          fs.writeFileSync(path.join(targetDir, 'live.html'), 'live');
+
+          expect(() =>
+            run({ sourceDir, targetDir, configFile: writeConfigFile(content), env: {} })
+          ).toThrow('process.exit was called');
+
+          expect(
+            stderr.mock.calls.some(
+              call => expected.test(String(call[0])) && !/RUNTIME_/.test(String(call[0]))
+            )
+          ).toBe(true);
+          expect(exitSpy).toHaveBeenCalledWith(1);
+          expect(fs.readdirSync(targetDir)).toEqual(['live.html']);
+        }
+      );
+
+      it('exits non-zero naming an unreadable config file (negative)', () => {
+        expect(() =>
+          run({
+            sourceDir,
+            targetDir: makeTargetDir(),
+            configFile: path.join(sourceDir, 'missing.json'),
+            env: {},
+          })
+        ).toThrow('process.exit was called');
+        expect(
+          stderr.mock.calls.some(call => String(call[0]).includes('Cannot read runtime config'))
+        ).toBe(true);
+      });
+
+      it('refuses a loopback endpoint when the file says environment=production (negative)', () => {
+        expect(() =>
+          run({
+            sourceDir,
+            targetDir: makeTargetDir(),
+            configFile: writeConfigFile({
+              graphqlApiUrl: 'http://localhost:4000/graphql',
+              environment: 'production',
+            }),
+            env: {},
+          })
+        ).toThrow('process.exit was called');
+        expect(stderr.mock.calls.some(call => String(call[0]).includes('loopback'))).toBe(true);
+      });
+
+      it('refuses loopback when only env says RUNTIME_ENVIRONMENT=production (negative)', () => {
+        expect(() =>
+          run({
+            sourceDir,
+            targetDir: makeTargetDir(),
+            configFile: writeConfigFile({ graphqlApiUrl: 'http://localhost:4000/graphql' }),
+            env: { RUNTIME_ENVIRONMENT: 'production' },
+          })
+        ).toThrow('process.exit was called');
+      });
+
+      it('lets the file environment override a production RUNTIME_ENVIRONMENT (boundary)', () => {
+        const targetDir = makeTargetDir();
+
+        run({
+          sourceDir,
+          targetDir,
+          configFile: writeConfigFile({
+            graphqlApiUrl: 'http://localhost:4000/graphql',
+            environment: 'test',
+          }),
+          env: { RUNTIME_ENVIRONMENT: 'production' },
+        });
+
+        expect(renderedBlock(targetDir).graphqlApiUrl).toBe('http://localhost:4000/graphql');
+      });
+
+      it('exits non-zero naming the document when render fails, target kept (negative)', () => {
+        const targetDir = makeTargetDir();
+        fs.writeFileSync(path.join(sourceDir, 'broken.html'), '<html>no block</html>');
+
+        expect(() =>
+          run({ sourceDir, targetDir, configFile: writeConfigFile(PROD_FILE), env: {} })
+        ).toThrow('process.exit was called');
+
+        expect(stderr.mock.calls.some(call => String(call[0]).includes('broken.html'))).toBe(true);
+        expect(fs.readdirSync(targetDir)).toEqual([]);
+      });
+
+      it('runs as a CLI process with --config-file, the init-container call (positive)', () => {
+        const targetDir = makeTargetDir();
+        const result = spawnSync(
+          process.execPath,
+          [
+            path.resolve(__dirname, '../../../scripts/render-runtime-config.mjs'),
+            '--source',
+            sourceDir,
+            '--dest',
+            targetDir,
+            '--config-file',
+            writeConfigFile(PROD_FILE),
+          ],
+          { encoding: 'utf8' }
+        );
+
+        expect(result.status).toBe(0);
+        expect(renderedBlock(targetDir)).toEqual(PROD_FILE);
+      });
+
+      it('fails the CLI process closed on an invalid config file (negative)', () => {
+        const targetDir = makeTargetDir();
+        const result = spawnSync(
+          process.execPath,
+          [
+            path.resolve(__dirname, '../../../scripts/render-runtime-config.mjs'),
+            `--source=${sourceDir}`,
+            `--dest=${targetDir}`,
+            `--config-file=${writeConfigFile({ graphqlApiUrl: 'http://a.example.com/g' })}`,
+          ],
+          { encoding: 'utf8' }
+        );
+
+        expect(result.status).toBe(1);
+        expect(result.stderr).toMatch(/graphqlApiUrl/);
+        expect(fs.readdirSync(targetDir)).toEqual([]);
+      });
+
+      it('main wires the --source/--dest/--config-file flags through to run (positive)', () => {
+        const targetDir = makeTargetDir();
+
+        main(
+          ['--source', sourceDir, '--dest', targetDir, '--config-file', writeConfigFile(PROD_FILE)],
+          {}
+        );
+
+        expect(renderedBlock(targetDir)).toEqual(PROD_FILE);
+      });
+
+      it('main exits non-zero on a malformed command line (negative)', () => {
+        expect(() => main(['--bogus'], {})).toThrow('process.exit was called');
+        expect(stderr.mock.calls.some(call => String(call[0]).includes('Unknown option'))).toBe(
+          true
+        );
+      });
     });
   });
 });

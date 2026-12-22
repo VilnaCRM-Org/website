@@ -234,7 +234,8 @@ from):
    of the script's own canonical current directory (a symlink alias included): emptying
    either would delete the process's own working directory out from under it, regardless of
    how `sourceDir` relates to it (#571 item 5).
-2. Builds a candidate config from `RUNTIME_GRAPHQL_API_URL`, `RUNTIME_SENTRY_DSN`,
+2. Builds a candidate config from the mounted config file when one is given (see
+   "Init-container contract" below), otherwise from `RUNTIME_GRAPHQL_API_URL`, `RUNTIME_SENTRY_DSN`,
    `RUNTIME_SENTRY_TRACES_SAMPLE_RATE`, `RUNTIME_ANALYTICS_ID` and
    `RUNTIME_TRACE_PROPAGATION_TARGETS` (comma-separated) via the shared
    `buildRuntimeConfigFromEnv` (`src/config/runtime/from-env.ts`).
@@ -260,11 +261,18 @@ from):
    sign-up instead of failing the deploy loudly. Dev, the e2e harness (below) and the test
    environment never set `RUNTIME_ENVIRONMENT=production`, so a loopback
    `RUNTIME_GRAPHQL_API_URL` against the Apollo mock keeps working for them unchanged.
-5. Empties the target directory and copies the source directory into it.
-6. Rewrites the single `id="runtime-config"` data block in every `*.html` document under
-   the target directory with the validated config, asserting there is exactly one such
+5. Copies the source directory into a staging directory (`.runtime-config-staging`)
+   **inside** the target and never writes to the source.
+6. Rewrites the single `id="runtime-config"` data block in every `*.html` document in
+   the staging copy with the validated config, asserting there is exactly one such
    block before **and** after the rewrite. A document with zero or more than one block
    fails the run, naming the file.
+7. Only after every document rendered: empties the target's stale entries (the mountpoint
+   itself is kept) and renames the staged entries in (same filesystem, so each rename is
+   atomic), then removes the staging directory. A failure in steps 5-6 leaves the target's
+   existing published entries as they were (it may have created the target directory and
+   removes any stale staging directory); only a failure in this final swap can leave it
+   incomplete.
 
 **What S19.3/S7.8 (the Kubernetes init-container + `emptyDir` wiring) still needs, on top
 of what issue #571 item 1 already wires into the `production` Dockerfile stage** (#571
@@ -289,19 +297,20 @@ estimated):
   here is one container rendering into its own `/tmp/site` and serving that itself, which
   is sufficient for Docker/Compose but is a different shape from the k8s one.
 - **Copy time and size.** A real `bun x next build` export in this sandbox was
-  **6,715,083 bytes (≈6.4 MiB) across 160 files**. `copyBuildOutput`'s `fs.cpSync`
+  **6,715,083 bytes (≈6.4 MiB) across 160 files**. `renderToTarget`'s `fs.cpSync`
   (recursive, same-filesystem) copied that export in **~6 ms** in this sandbox; a real
   orchestrator's `emptyDir` volume (overlay or network-backed, under real I/O
   contention) should budget more, but the export is small enough that copy time is very
   unlikely to be the pacing factor for container startup — the dominant cost is almost
   certainly image pull and `next build`/export itself (the measured build+export above
   took ~35 s end to end), not this init step.
-- **Startup-probe note.** Config validation, the production-loopback guard and the
-  target-dir safety check all run before `copyBuildOutput` starts and leave the target
-  untouched on failure; so does a missing source directory, which `copyBuildOutput` checks
-  before it empties or writes anything. A failure after the copy has started — an I/O error
-  inside `copyBuildOutput`, or a malformed later HTML document in `renderAll` — still exits
-  non-zero, but can leave the target incomplete; that is safe only
+- **Startup-probe note.** Config validation, the production-loopback guard, the
+  target-dir safety check, a missing source directory and any failure while staging or
+  rendering (an I/O error, a malformed HTML document) all leave the target's existing
+  published entries untouched (#580:
+  rendering is staged, see steps 5-7). Only an I/O error in the final swap itself (emptying
+  stale entries, renaming staged ones in) can leave the target incomplete, and it still
+  exits non-zero; that is safe only
   because the orchestrator must treat this step the way it treats any init container: the
   pod must not become `Ready` (and the main container must not start serving) until the
   init step exits `0`, so a non-zero exit blocks startup rather than letting the web
@@ -364,10 +373,96 @@ differently:
   never in the script, and a direct invocation that skips that shell default gets none of
   it.
 
-Wiring an init/entry step against an orchestrator-provided `RUNTIME_CONFIG_TARGET_DIR` —
-the Kubernetes init-container + `emptyDir` shape, where the target is a volume rather than
-a path baked into one image's own `CMD` — is still S19.3/S7.8's job, out of this story's
-scope.
+### Init-container contract (#580): runtime config read from a mounted file
+
+On Kubernetes the serving image is static-web-server (no Node, read-only root filesystem,
+non-root; S19.7), so nothing can render at serve time. Rendering runs instead in an **init
+container** built from this image (Node and the script are there), which reads the runtime
+config from a **mounted file** and writes the rendered site into a **shared `emptyDir`**
+that the static-web-server container serves:
+
+```text
+pod
+ |- initContainer render    image: website (pristine /app/out, read-only root)
+ |     node scripts/render-runtime-config.mjs \
+ |          --source /app/out --dest /site \
+ |          --config-file /etc/website/runtime-config.json
+ |     mounts: ConfigMap -> /etc/website (ro), emptyDir -> /site
+ |- container  web          image: static-web-server, root-dir=/site
+       mounts: emptyDir -> /site (ro)
+```
+
+**Invocation.** `--source <dir>` (default `out`, or `RUNTIME_CONFIG_SOURCE_DIR`),
+`--dest <dir>` (required; or `RUNTIME_CONFIG_TARGET_DIR`) and `--config-file <path>` (or
+`RUNTIME_CONFIG_FILE`; the flag wins). `--flag=value` works too, and the legacy positional
+`<source> <dest>` still does. Unknown flags, a flag without a value and extra positionals
+exit non-zero.
+
+**File schema.** One JSON object. The keys are the schema fields the rendered block
+carries; only `graphqlApiUrl` is required, the rest default as the env path does:
+
+| Key                       | Type               | Env equivalent                      | Default |
+| ------------------------- | ------------------ | ----------------------------------- | ------- |
+| `graphqlApiUrl`           | string (URL)       | `RUNTIME_GRAPHQL_API_URL`           | none    |
+| `sentryDsn`               | string             | `RUNTIME_SENTRY_DSN`                | `""`    |
+| `sentryTracesSampleRate`  | number 0-1 or `""` | `RUNTIME_SENTRY_TRACES_SAMPLE_RATE` | `""`    |
+| `analyticsId`             | string             | `RUNTIME_ANALYTICS_ID`              | `""`    |
+| `tracePropagationTargets` | array of URLs      | `RUNTIME_TRACE_PROPAGATION_TARGETS` | `[]`    |
+| `environment`             | string             | `RUNTIME_ENVIRONMENT`               | unset   |
+
+`environment` only feeds the production-loopback guard (`production` refuses a loopback
+endpoint) and is never rendered. Values are validated by the same schema as the env path
+and are **not** coerced: `"0.5"` for the sample rate is a type error, not `0.5`.
+
+**Precedence.** When a file is given it is the complete source of the runtime fields:
+`RUNTIME_*` env values are not merged in, so what is mounted is exactly what is rendered.
+Only `RUNTIME_ENVIRONMENT` is still read from the env, as a fallback when the file has no
+`environment`. With no file, the env path behaves exactly as before.
+
+Example ConfigMap (the chart wiring lands in bootstrap S7.8 / website S19.5):
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: website-runtime-config
+data:
+  runtime-config.json: |
+    {
+      "graphqlApiUrl": "https://api.vilnacrm.com/graphql",
+      "sentryDsn": "",
+      "sentryTracesSampleRate": 0.1,
+      "analyticsId": "G-XXXXXXXXXX",
+      "tracePropagationTargets": ["https://api.vilnacrm.com"],
+      "environment": "production"
+    }
+```
+
+**`emptyDir` hand-off.** The init container renders into a staging directory inside
+`/site`, then swaps the finished tree in (see steps 5-7 above), so the web container never
+sees a half-rendered site and the image's `/app/out` is never modified. Because the
+orchestrator starts the web container only after the init container exits `0`, a failed
+render blocks the pod instead of serving stale or partial content.
+
+**Failure modes** (all exit non-zero with `❌ <message>` on stderr; the target's existing
+published entries are preserved, except an I/O error in the final swap, which can leave the
+target incomplete):
+
+- config file missing, unreadable or not valid JSON (`Cannot read runtime config file`);
+- JSON that is not an object (`must contain a JSON object`);
+- an unknown key (`unknown key(s): ...`, listing the allowed ones) or a non-string
+  `environment`;
+- a missing `graphqlApiUrl`, a wrong type, an out-of-range sample rate, an invalid
+  `analyticsId`, or a cleartext non-loopback endpoint (schema errors, named by the file's
+  own keys);
+- `environment: "production"` with a loopback endpoint;
+- an unsafe `--dest`, a `--source` directory that does not exist, or an HTML document
+  without exactly one data block.
+
+The chart wiring itself (init container, ConfigMap, volumes, SWS `root-dir`) is out of this
+repo's scope: it lands in bootstrap S7.8 and website S19.5. The rendered block is identical
+whichever input is used, so the one image still serves test and production from their own
+config.
 
 ## T19.1.6 — `make lint-runtime-config`
 

@@ -9,12 +9,13 @@ import { RUNTIME_CONFIG_ELEMENT_ID } from '../src/config/runtime/constants.ts';
 import { validateRuntimeConfig } from '../src/config/runtime/schema.ts';
 import { serializeRuntimeConfig } from '../src/config/runtime/serialize.ts';
 
-// The container-start init step for S19.1 (docs/runtime-config.md): copies the
-// built static export into an emptyDir the web server serves from, then
-// rewrites the single inline `<script id="runtime-config">` data block in
-// every HTML document with the real values read from RUNTIME_* at container
-// start. The same built image therefore serves test and production alike —
-// only the environment the container starts with differs.
+// The container-start init step for S19.1 (docs/runtime-config.md): renders the
+// built static export into an emptyDir the web server serves from, rewriting the
+// single inline `<script id="runtime-config">` data block in every HTML document
+// with the real values read at container start — from RUNTIME_* env vars, or from
+// a mounted JSON file (`--config-file`, the Kubernetes init-container contract,
+// #580). The same built image therefore serves test and production alike — only
+// the config the container starts with differs.
 
 export function report(message) {
   process.stdout.write(`${message}\n`);
@@ -120,6 +121,88 @@ export function assertNoProductionLoopback(config, env) {
   });
 }
 
+// The keys a runtime-config FILE may carry: the schema fields (same names the rendered
+// block uses) plus `environment`, which only feeds the production-loopback guard and is
+// never rendered. Anything else is a typo or a stale key, so the file fails closed.
+const CONFIG_FILE_KEYS = new Set([...Object.keys(RUNTIME_ENV_VAR_NAMES), 'environment']);
+
+const CONFIG_FILE_DEFAULTS = {
+  sentryDsn: '',
+  sentryTracesSampleRate: '',
+  analyticsId: '',
+  tracePropagationTargets: [],
+};
+
+// Reads a runtime-config JSON file (the init container's mounted ConfigMap, #580). Only
+// `graphqlApiUrl` is required; the optional fields default exactly as the env path does.
+// Values are NOT coerced: a wrong type is a schema error, not something to guess at.
+// Returns `{ candidate, environment }`; `candidate` still goes through
+// validateRuntimeConfig, so the file is held to the very same schema as env input.
+export function readConfigFile(filePath) {
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch (error) {
+    throw new Error(`Cannot read runtime config file "${filePath}": ${error.message}`);
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`Runtime config file "${filePath}" must contain a JSON object`);
+  }
+  const unknownKeys = Object.keys(parsed).filter(key => !CONFIG_FILE_KEYS.has(key));
+  if (unknownKeys.length > 0) {
+    throw new Error(
+      `Runtime config file "${filePath}" has unknown key(s): ${unknownKeys.join(', ')}; ` +
+        `allowed keys: ${[...CONFIG_FILE_KEYS].join(', ')}`
+    );
+  }
+  const { environment, ...fields } = parsed;
+  if (environment !== undefined && typeof environment !== 'string') {
+    throw new Error(`Runtime config file "${filePath}": "environment" must be a string`);
+  }
+  return { candidate: { ...CONFIG_FILE_DEFAULTS, ...fields }, environment };
+}
+
+const CLI_FLAGS = new Map([
+  ['--source', 'sourceDir'],
+  ['--dest', 'targetDir'],
+  ['--config-file', 'configFile'],
+]);
+
+// Parses `[--source <dir>] [--dest <dir>] [--config-file <path>]` (also `--flag=value`),
+// keeping the legacy positional `<source> <dest>` form working. A flag beats a
+// positional. Unknown flags and flags without a value throw rather than being ignored.
+export function parseCliArgs(argv) {
+  const options = {};
+  const positionals = [];
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (!arg.startsWith('--')) {
+      positionals.push(arg);
+      continue;
+    }
+    const [flag, ...inline] = arg.split('=');
+    const optionName = CLI_FLAGS.get(flag);
+    if (optionName === undefined) {
+      throw new Error(`Unknown option "${flag}"; expected ${[...CLI_FLAGS.keys()].join(', ')}`);
+    }
+    const value = inline.length > 0 ? inline.join('=') : argv[index + 1];
+    if (value === undefined || value === '' || (inline.length === 0 && value.startsWith('--'))) {
+      throw new Error(`Option "${flag}" requires a value`);
+    }
+    options[optionName] = value;
+    index += inline.length > 0 ? 0 : 1;
+  }
+  const [sourcePositional, targetPositional, ...extra] = positionals;
+  if (extra.length > 0) {
+    throw new Error(`Unexpected extra argument(s): ${extra.join(' ')}`);
+  }
+  return {
+    sourceDir: options.sourceDir ?? sourcePositional,
+    targetDir: options.targetDir ?? targetPositional,
+    configFile: options.configFile,
+  };
+}
+
 function resolveAbs(dir) {
   return path.resolve(dir);
 }
@@ -216,33 +299,6 @@ export function assertSafeTargetDir(sourceDir, targetDir) {
   }
 }
 
-// Empties `dir` WITHOUT removing the directory entry itself: `dir` may be a volume's
-// emptyDir mountpoint, and `rmSync` + `mkdirSync` would delete and recreate that
-// mountpoint rather than clearing its contents, which orphans the mount.
-function emptyDirSync(dir) {
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-    return;
-  }
-  for (const entry of fs.readdirSync(dir)) {
-    fs.rmSync(path.join(dir, entry), { recursive: true, force: true });
-  }
-}
-
-export function copyBuildOutput(sourceDir, targetDir) {
-  if (!fs.existsSync(sourceDir)) {
-    reportError(`❌ Source directory not found: ${sourceDir}`);
-    process.exit(1);
-    throw new Error(`Source directory not found: ${sourceDir}`);
-  }
-  // Resolved the same way assertSafeTargetDir validated them, so a symlink segment
-  // cannot point cleanup/copy anywhere the safety check did not actually examine.
-  const realSource = resolveRealPath(sourceDir);
-  const realTarget = resolveRealPath(targetDir);
-  emptyDirSync(realTarget);
-  fs.cpSync(realSource, realTarget, { recursive: true });
-}
-
 export function listHtmlFiles(dir) {
   const entries = fs.readdirSync(dir, { withFileTypes: true });
   return entries.flatMap(entry => {
@@ -298,13 +354,86 @@ export function renderAll(targetDir, config) {
   return htmlFiles.length;
 }
 
+// Staging lives INSIDE the destination: an emptyDir mountpoint cannot be renamed over,
+// but entries can be renamed within it, and a same-filesystem rename is atomic per entry.
+const STAGING_DIR_NAME = '.runtime-config-staging';
+
+// Renders `sourceDir` into `targetDir` without ever modifying `sourceDir` and without a
+// half-written destination: the copy is rendered completely inside a staging directory
+// first, and only after every document rendered are the stale destination entries
+// cleared and the staged entries renamed in. A failure while copying or rendering
+// therefore leaves the destination exactly as it was.
+export function renderToTarget(sourceDir, targetDir, config) {
+  if (!fs.existsSync(sourceDir)) {
+    reportError(`❌ Source directory not found: ${sourceDir}`);
+    process.exit(1);
+    throw new Error(`Source directory not found: ${sourceDir}`);
+  }
+  assertSafeTargetDir(sourceDir, targetDir);
+  const realSource = resolveRealPath(sourceDir);
+  const realTarget = resolveRealPath(targetDir);
+  fs.mkdirSync(realTarget, { recursive: true });
+  const stagingDir = path.join(realTarget, STAGING_DIR_NAME);
+  fs.rmSync(stagingDir, { recursive: true, force: true });
+  try {
+    fs.cpSync(realSource, stagingDir, { recursive: true });
+    const renderedCount = renderAll(stagingDir, config);
+    for (const entry of fs.readdirSync(realTarget)) {
+      if (entry !== STAGING_DIR_NAME) {
+        fs.rmSync(path.join(realTarget, entry), { recursive: true, force: true });
+      }
+    }
+    for (const entry of fs.readdirSync(stagingDir)) {
+      fs.renameSync(path.join(stagingDir, entry), path.join(realTarget, entry));
+    }
+    return renderedCount;
+  } finally {
+    fs.rmSync(stagingDir, { recursive: true, force: true });
+  }
+}
+
+function exitWith(error, translate = message => message) {
+  reportError(`❌ ${translate(error.message)}`);
+  process.exit(1);
+  throw error;
+}
+
+// File input wins over env: when a config file is given it is the COMPLETE source of the
+// runtime fields (env RUNTIME_* values are not merged in), so what is mounted is exactly
+// what is rendered. `RUNTIME_ENVIRONMENT` still feeds the production-loopback guard
+// unless the file sets `environment`.
+function resolveConfig(configFile, env) {
+  if (configFile) {
+    try {
+      const { candidate, environment } = readConfigFile(configFile);
+      return {
+        config: validateRuntimeConfig(candidate),
+        guardEnv: { RUNTIME_ENVIRONMENT: environment ?? env.RUNTIME_ENVIRONMENT },
+      };
+    } catch (error) {
+      return exitWith(error);
+    }
+  }
+  try {
+    return {
+      config: validateRuntimeConfig(buildRuntimeConfigFromEnv(env)),
+      guardEnv: env,
+    };
+  } catch (error) {
+    return exitWith(error, translateSchemaKeysToEnvVars);
+  }
+}
+
 export function run({
-  sourceDir = process.env.RUNTIME_CONFIG_SOURCE_DIR ?? 'out',
-  targetDir = process.env.RUNTIME_CONFIG_TARGET_DIR,
   env = process.env,
+  sourceDir = env.RUNTIME_CONFIG_SOURCE_DIR ?? 'out',
+  targetDir = env.RUNTIME_CONFIG_TARGET_DIR,
+  configFile,
 } = {}) {
   if (!targetDir) {
-    reportError('❌ RUNTIME_CONFIG_TARGET_DIR is required (the emptyDir mount to render into)');
+    reportError(
+      '❌ RUNTIME_CONFIG_TARGET_DIR is required (the emptyDir mount to render into; --dest)'
+    );
     process.exit(1);
     throw new Error('RUNTIME_CONFIG_TARGET_DIR is required');
   }
@@ -312,42 +441,37 @@ export function run({
   try {
     assertSafeTargetDir(sourceDir, targetDir);
   } catch (error) {
-    reportError(`❌ ${error.message}`);
-    process.exit(1);
-    throw error;
+    return exitWith(error);
   }
 
-  let config;
-  try {
-    config = validateRuntimeConfig(buildRuntimeConfigFromEnv(env));
-  } catch (error) {
-    reportError(`❌ ${translateSchemaKeysToEnvVars(error.message)}`);
-    process.exit(1);
-    throw error;
-  }
+  const { config, guardEnv } = resolveConfig(configFile ?? env.RUNTIME_CONFIG_FILE, env);
 
   try {
-    assertNoProductionLoopback(config, env);
+    assertNoProductionLoopback(config, guardEnv);
   } catch (error) {
-    reportError(`❌ ${error.message}`);
-    process.exit(1);
-    throw error;
+    return exitWith(error);
   }
-
-  copyBuildOutput(sourceDir, targetDir);
 
   let renderedCount;
   try {
-    renderedCount = renderAll(targetDir, config);
+    renderedCount = renderToTarget(sourceDir, targetDir, config);
   } catch (error) {
-    reportError(`❌ ${error.message}`);
-    process.exit(1);
-    throw error;
+    return exitWith(error);
   }
 
   report(`✅ Rendered runtime config into ${renderedCount} document(s) under ${targetDir}`);
 }
 
+export function main(argv, env = process.env) {
+  let options;
+  try {
+    options = parseCliArgs(argv);
+  } catch (error) {
+    return exitWith(error);
+  }
+  return run({ ...options, env });
+}
+
 if (process.argv[1]?.endsWith('render-runtime-config.mjs')) {
-  run({ sourceDir: process.argv[2], targetDir: process.argv[3] });
+  main(process.argv.slice(2));
 }
