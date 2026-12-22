@@ -501,3 +501,59 @@ setup() {
   [[ "$cond" == *'"dev image cache"'* ]]
   [[ "$cond" == *"event != 'pull_request'"* ]]
 }
+
+# --- no waiting alert is replaced by a run that says something else ------------
+
+# Evaluates the concurrency group $1 as GitHub would (its operators, on these strings, are those of
+# JavaScript) for pairs of runs, and prints every pair that shares a group although it must not, or
+# the reverse.
+concurrency_group_faults() {
+  GROUP="$1" node -e '
+    const group = (event_name, name, conclusion, event = "push", run_id = "1") => {
+      const run = { name, conclusion, event };
+      const github = { workflow: "ci health alerts", ref: "refs/heads/main", event_name, run_id,
+        event: event_name === "workflow_run" ? { workflow_run: run } : { workflow_run: {} } };
+      return process.env.GROUP.replace(/\$\{\{([^]*?)\}\}/g, (_, expression) =>
+        new Function("github", "return (" + expression + ")")(github) ?? "");
+    };
+    const failed = group("workflow_run", "publish", "failure");
+    const expect = (label, same, other) => {
+      if ((failed === other) !== same) console.log(label);
+    };
+    expect("two failures of one workflow", true, group("workflow_run", "publish", "failure", "push", "2"));
+    expect("a failure and a time-out", true, group("workflow_run", "publish", "timed_out", "schedule", "2"));
+    expect("another workflow", false, group("workflow_run", "security testing", "failure"));
+    expect("a success", false, group("workflow_run", "publish", "success"));
+    expect("a cancelled run", false, group("workflow_run", "publish", "cancelled"));
+    expect("a pull request run", false, group("workflow_run", "publish", "failure", "pull_request", "2"));
+    expect("the sweep", false, group("schedule"));
+    expect("a manual run", false, group("workflow_dispatch"));
+  '
+}
+
+@test "only a newer failure of the same workflow can replace a waiting failure alert" {
+  local group
+  group="$(cd "$PROJECT_ROOT" && node -e '
+    const doc = require("js-yaml").load(require("fs").readFileSync(".github/workflows/ci-health-alerts.yml", "utf8"));
+    if (doc.concurrency["cancel-in-progress"] !== false) process.exit(1);
+    process.stdout.write(doc.concurrency.group);
+  ')"
+  run concurrency_group_faults "$group"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "the group check refuses a shared, an outcome-blind and a per-run group" {
+  local base='${{ github.workflow }}-${{ github.ref }}'
+  run concurrency_group_faults "$base"
+  [ "$status" -eq 0 ]
+  assert_output_contains 'another workflow'
+  assert_output_contains 'a success'
+  run concurrency_group_faults "$base-\${{ github.event.workflow_run.name }}"
+  [ "$status" -eq 0 ]
+  assert_output_contains 'a success'
+  assert_output_contains 'a pull request run'
+  run concurrency_group_faults "$base-\${{ github.run_id }}"
+  [ "$status" -eq 0 ]
+  assert_output_contains 'two failures of one workflow'
+}
