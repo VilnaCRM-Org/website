@@ -1,0 +1,27 @@
+vilna-service:
+  replicas: 2
+  priorityClassName: vilna-prod
+  canary:
+    steps:
+      - setWeight: 25
+      - pause:
+          duration: 5m
+      - setWeight: 50
+      - pause:
+          duration: 5m
+  # Runs in the browser before the site's own scripts and fills the runtime-config data block
+  # (docs/helm-chart.md). Every value is public. All five fields must be present.
+  config:
+    RUNTIME_CONFIG_JS: |
+      document.getElementById('runtime-config').textContent = JSON.stringify({
+        graphqlApiUrl: 'https://api.vilnacrm.com/graphql',
+        sentryDsn: '',
+        sentryTracesSampleRate: '',
+        analyticsId: '',
+        tracePropagationTargets: [],
+      });
+  # Same content on both hosts, no redirect (WEB-FR-50).
+  httpRoute:
+    hostnames:
+      - vilnacrm.com
+      - www.vilnacrm.com

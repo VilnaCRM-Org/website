@@ -1,0 +1,10 @@
+apiVersion: v2
+name: website
+description: The VilnaCRM website, a static export served by static-web-server.
+type: application
+version: 0.1.0
+appVersion: '0.1.0'
+dependencies:
+  - name: vilna-service
+    version: 0.4.0
+    repository: oci://ghcr.io/vilnacrm-org/charts

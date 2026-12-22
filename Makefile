@@ -739,6 +739,12 @@ build-image: $(ECR_MIRROR_PREREQ) ## Build the linux/amd64 static-web-server ima
 test-image: ## Run the container test against $(SERVING_IMAGE): read-only root, uid 65532, route probes, the serving spec (S19.7) — host-only
 	bash scripts/ci/test-image.sh "$(SERVING_IMAGE)"
 
+# The website's Helm chart (S19.5, docs/helm-chart.md). It fails while the library chart has no
+# published digest; VILNA_SERVICE_CHART_DIR=<bootstrap-infrastructure>/charts/vilna-service tests
+# against a local copy instead (never in CI). Host-only: it needs helm and helm-unittest.
+test-chart: ## Lint, unit-test and render deploy/chart and check it against the platform admission rules (S19.5) — host-only
+	bash scripts/ci/test-chart.sh
+
 # Host-only, CI-only (ECR_MIRROR=probe|always; see the ECR_MIRROR block above and
 # ADR 0014). Rewrites all three artifacts on every call and, unless
 # ECR_MIRROR_KEEP_VERDICTS=1, forgets the previous verdicts so a retry re-probes.
@@ -895,7 +901,7 @@ stop-serving: ## Stop the local static server and its edge (S19.3) — host-only
 test-serving: ## Run the live-server regression spec against the local static server and edge (S19.3) — host-only (needs host node_modules and Playwright)
 	env SERVING_DIRECT_URL="$(SERVING_DIRECT_URL)" SERVING_EDGE_URL="$(SERVING_EDGE_URL)" SERVING_SITE_ROOT="$(SERVING_SITE)" $(PLAYWRIGHT_BIN) test $(TEST_DIR_SERVING) --project=serving
 
-.PHONY: build-image test-image lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
+.PHONY: build-image test-image test-chart lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
 
 # The user-service inventory invariant (issue #381, F4): every consumer of the
 # upstream contracts — the GraphQL schema behind the Apollo mock and the OpenAPI

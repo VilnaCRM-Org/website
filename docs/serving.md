@@ -243,8 +243,7 @@ stage, which the e2e, visual, a11y, memory-leak, load and Lighthouse stacks stil
 - `serving` (from `ghcr.io/static-web-server/static-web-server:2.44.4@sha256:9816c723...`):
   the shipped image.
 
-The shipped image contract (the chart of S19.5 and the init container of the S19.1 follow-up
-rely on it):
+The shipped image contract (the chart of S19.5 relies on it):
 
 - **User and port.** uid/gid `65532`, port `8080`, no shell, no package manager, no `serve`,
   no `curl`. The server writes nothing, so it must be run with a read-only root filesystem and
@@ -262,14 +261,9 @@ rely on it):
      built, with the neutral `.invalid` placeholder where the runtime-config data block goes
      (docs/runtime-config.md). Right for the local container test and any deploy that needs no
      per-environment values.
-  2. _Rendered root._ The Pod mounts an `emptyDir` at `/srv/website/site` in the server
-     container; an init container populates it from the same image's baked root
-     (`/srv/website/site` is its source) plus the rendered data block. The init container
-     image, and the render step it runs, are the S19.1 follow-up (separate PR), not this one:
-     this image has no Node, so the renderer cannot run inside it. The path, the mount point
-     and the uid above are the whole interface. The Pod keeps `readOnlyRootFilesystem: true`;
-     only the `emptyDir` is writable, and it must be owned by or writable to uid 65532
-     (`fsGroup: 65532`).
+  2. _Mounted config._ The chart mounts one file, `/srv/website/site/layout/runtime-config.js`,
+     over the baked one. It fills the data block in the browser, so the root stays read-only and
+     no init container is needed ([`helm-chart.md`](helm-chart.md), ADR 0018).
 - **Retention.** `COMMIT_SHA` names the release (a bare build derives one from the home page),
   `SOURCE_DATE` is its date. The build copies the hashed chunks named in the **own manifests
   of the previous two builds** from the predecessor (the manifest of the predecessor image
@@ -359,15 +353,11 @@ Recorded rather than papered over; each needs an org change, not a website one. 
 2026-12-22 against bootstrap-infrastructure `main` (`91935fe`): `service-publish.yml` is
 byte-identical to the pinned `0b733310`, so the pin is current and every item below still holds.
 
-- **The library chart cannot render this image's runtime config** (blocks S19.5). The
-  `runtime-config` init container of `vilna-service` 0.3.0 (S7.8) always runs the main image and
-  passes the values through `runtimeConfig.env`; its website example runs
-  `node scripts/render-runtime-config.mjs`. This image has no Node, and the chart has neither a
-  second image key nor a ConfigMap mount for `--config-file`. Serving the baked root instead
-  leaves the `.invalid` placeholder in the page. Needed, one of: an init image (repository and
-  digest) in the library chart plus a published, signed renderer image; or a renderer that runs
-  in this image without Node. The first changes the chart's "one digest runs everywhere" rule
-  (its decision D1), so it is an owner decision.
+- **The library chart cannot mount the runtime config** (blocks the first serve). The website
+  needs one ConfigMap key mounted as a file, and `vilna-service` 0.4.0 has no value for it. The
+  exact change is in [`helm-chart.md`](helm-chart.md).
+- **The org workflow cannot package the website chart.** It runs `helm package` without fetching
+  the library dependency first, so `publish.yml` passes no `chart` yet.
 - **arm64 is built although M-WEB does not need it** (not a blocker). `service-publish.yml`
   builds `linux/amd64,linux/arm64` in one solve and has no `platforms` input. Contabo is x86 and
   arm64 follows in S24.2, so nothing here waits for it: the arm64 half runs through BuildKit's
