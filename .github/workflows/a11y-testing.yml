@@ -65,6 +65,11 @@ jobs:
       # root-owned in the bind-mounted worktree, and the route leg's host
       # `make start-prod` then dies with EACCES regenerating it. `EXEC_MODE=host`
       # keeps both legs on one side of that line.
+      # The route leg's `make start-prod` would otherwise build the Playwright image cold,
+      # including an apt download that has stalled a job for 34 minutes.
+      - name: Build or restore the Playwright image
+        uses: ./.github/actions/playwright-image
+
       - name: Run accessibility gates
         run: make test-a11y EXEC_MODE=host
 

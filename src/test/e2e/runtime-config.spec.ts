@@ -30,7 +30,7 @@ import {
  * host-built `out/` export and skips (rather than failing) when that export is not
  * present, since not every invocation of `make test-e2e` produces a host-side `out/` — a
  * bare `make test-e2e` does not, because the prod container builds its own copy inside
- * the image. `.github/workflows/e2e-testing.yml`'s sharded `test` job, and its `burn-in`
+ * the image. `.github/workflows/browser-suites.yml`'s sharded `e2e` job, and its `burn-in`
  * job, both extract one with `docker cp` once the "prod" container is up, so in CI this
  * spec runs for real — including when it is itself the changed spec a burn-in run exists
  * to catch — rather than skipping (docs/runtime-config.md, "T19.1.7 — test coverage"). The

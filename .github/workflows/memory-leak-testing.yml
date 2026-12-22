@@ -1,15 +1,20 @@
 name: memory leak testing
 
+# Nightly plus manual, not on pull requests: the full Memlab suite costs a runner for about
+# 14 minutes per pull request. Scenarios and the leak baseline are unchanged. Until the short
+# Playwright leak check lands in the e2e job, pull requests have no leak check; a red nightly
+# run reaches the shared CI-health tracking issue (ci-health-alerts.yml).
 on:
-  pull_request:
-    branches:
-      - main
+  schedule:
+    - cron: '45 3 * * *'
+  workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A nightly run is a measurement; a newer trigger must not abort it mid-run.
+  cancel-in-progress: false
 
 jobs:
   memory-leak-testing:

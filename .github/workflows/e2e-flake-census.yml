@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   census:
-    # Advisory by design (#359). The blocking legs live in e2e-testing.yml and only cover the
+    # Advisory by design (#359). The blocking legs live in browser-suites.yml and only cover the
     # specs a pull request changed; this run repeats the WHOLE suite off the PR path so the
     # pre-existing flake backlog is measured and tracked instead of silently absorbed by
     # `retries: 2`. Findings go to ONE `e2e-flake` tracker and the run stays green — a red
@@ -58,6 +58,9 @@ jobs:
         run: |
           npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
           bun install --frozen-lockfile
+
+      - name: Build or restore the Playwright image
+        uses: ./.github/actions/playwright-image
 
       - name: Repeat the whole e2e suite with retries off
         continue-on-error: true
