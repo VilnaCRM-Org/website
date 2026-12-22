@@ -11,7 +11,8 @@
 # extracted from the image itself, so the image's own bytes are what is tested.
 #
 # Usage: scripts/ci/test-image.sh [IMAGE]       (default: website-sws:local; build it with `make build-image`)
-# Environment: SERVING_DIRECT_PORT (18082), SERVING_EDGE_PORT (18083), SERVING_IMAGE_SPEC=0 skips the spec,
+# Environment: SERVING_DIRECT_PORT (18082), SERVING_EDGE_PORT (18083), SERVING_MOUNTED_PORT (18084),
+# SERVING_IMAGE_SPEC=0 skips the spec,
 # ECR_MIRROR=off|probe|always (as the Makefile; ADR 0014) pulls the Traefik edge from its digest-identical
 # mirror.gcr.io copy when ECR Public refuses it (probe) or always.
 #
@@ -22,14 +23,16 @@ set -euo pipefail
 image="${1:-${SERVING_IMAGE:-website-sws:local}}"
 direct_port="${SERVING_DIRECT_PORT:-18082}"
 edge_port="${SERVING_EDGE_PORT:-18083}"
+mounted_port="${SERVING_MOUNTED_PORT:-18084}"
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 suffix="$$"
 server="website-image-test-${suffix}"
 edge="website-image-test-edge-${suffix}"
+mounted="website-image-test-mounted-${suffix}"
 workdir="$(mktemp -d)"
 
 cleanup() {
-  docker rm -f "$edge" "$server" >/dev/null 2>&1 || true
+  docker rm -f "$edge" "$mounted" "$server" >/dev/null 2>&1 || true
   rm -rf "$workdir"
 }
 trap cleanup EXIT
@@ -102,6 +105,24 @@ docker cp "$server:/srv/website" "$workdir/website" >/dev/null
 [ -f "$workdir/website/retention-manifest.json" ] || fail "retention-manifest.json is missing from /srv/website"
 check "the manifest is not served" "404" "$(status /retention-manifest.json)"
 echo "ok  retention-manifest.json is baked beside the root"
+
+# The chart mounts the environment's runtime config over one file of the root (docs/helm-chart.md).
+# Same shape here: a single read-only file over the baked one, under the read-only root.
+printf '/* mounted runtime config */\n' > "$workdir/runtime-config.js"
+chmod 0644 "$workdir/runtime-config.js"
+docker run -d --name "$mounted" \
+  --read-only --user 65532:65532 --cap-drop ALL --security-opt no-new-privileges:true \
+  --network bridge -p "127.0.0.1:${mounted_port}:8080" \
+  -v "$workdir/runtime-config.js:/srv/website/site/layout/runtime-config.js:ro" \
+  "$image" >/dev/null
+runtime_config="http://127.0.0.1:${mounted_port}/layout/runtime-config.js"
+curl -fsS --retry 20 --retry-delay 1 --retry-all-errors --max-time 60 -D "$workdir/runtime-config.headers" \
+  -o "$workdir/runtime-config.served" "$runtime_config" || fail "$runtime_config did not answer 200"
+cmp -s "$workdir/runtime-config.js" "$workdir/runtime-config.served" ||
+  fail "the mounted runtime config is not what the server sends"
+grep -qi '^cache-control: public, max-age=0, must-revalidate' "$workdir/runtime-config.headers" ||
+  fail "the runtime config must be revalidated on every page load"
+echo "ok  a mounted runtime config replaces the baked file"
 
 if [ "${SERVING_IMAGE_SPEC:-1}" = 1 ]; then
   docker run -d --name "$edge" --network "container:$server" --read-only --cap-drop ALL \

@@ -6,6 +6,9 @@ in both test and production, by reading the GraphQL endpoint, Sentry DSN/sample-
 analytics id and Sentry trace-propagation targets **when the container starts** instead of
 baking them into the static export at build time.
 
+In Kubernetes the settings arrive differently: a mounted script fills the block described below
+([`helm-chart.md`](helm-chart.md), [ADR 0018](adr/0018-runtime-config-mounted-script.md)).
+
 ## T19.1.1 — `NEXT_PUBLIC_*` inventory
 
 Every `NEXT_PUBLIC_*` variable the repository declares, and how it reaches the shipped
