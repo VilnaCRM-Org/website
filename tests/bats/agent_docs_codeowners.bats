@@ -59,6 +59,7 @@ CODEOWNERS_FILE="$PROJECT_ROOT/.github/CODEOWNERS"
     '/playwright.config.ts'
     '/.dependency-cruiser.js'
     '/config/'
+    '/deploy/'
   )
 
   local path

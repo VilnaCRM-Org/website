@@ -201,6 +201,7 @@
     "nightly dependency cve census": "Scheduled leg: its if: excludes pull_request.",
     "external": "Scheduled leg of link check: its if: runs it on schedule only; offline is the PR leg.",
     "history": "Scheduled leg of secrets scanning: its if: excludes pull_request; gitleaks is the PR leg.",
-    "RFC 9116 policy": "Non-PR leg: its if: excludes pull_request; make lint-security-txt runs inside static on every PR."
+    "RFC 9116 policy": "Non-PR leg: its if: excludes pull_request; make lint-security-txt runs inside static on every PR.",
+    "website chart": "Red on purpose until bootstrap-infrastructure publishes the vilna-service library chart (docs/helm-chart.md); make it required once it is green."
   }
 }

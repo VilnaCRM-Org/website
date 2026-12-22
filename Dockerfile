@@ -141,8 +141,9 @@ ARG PREDECESSOR_ABORTED=
 
 COPY --from=build /app/out ./out
 COPY package.json ./package.json
-COPY scripts/ci/served-root.mjs scripts/ci/serving-config.mjs scripts/ci/build-served-root.mjs scripts/ci/build-served-root-image.sh ./scripts/ci/
+COPY scripts/ci/served-root.mjs scripts/ci/serving-config.mjs scripts/ci/build-served-root.mjs scripts/ci/build-served-root-image.sh scripts/ci/public-export.mjs scripts/ci/prepare-public-export.mjs ./scripts/ci/
 COPY config/serving-policy.json config/routes.json ./config/
+COPY contracts/user-service/openapi.json ./contracts/user-service/
 COPY --from=predecessor / /predecessor/
 
 RUN bash scripts/ci/build-served-root-image.sh
@@ -150,8 +151,8 @@ RUN bash scripts/ci/build-served-root-image.sh
 # The shipped image. static-web-server from GHCR (same pin as docker-compose.serving.yml),
 # digest-pinned, no shell, no package manager, no `serve`, no `curl`. Non-root (65532) and
 # runnable with a read-only root filesystem: the server writes nothing. The baked root at
-# /srv/website/site is served directly; a Pod that renders runtime config instead mounts an
-# emptyDir over that path, populated by an init container (docs/serving.md "The image").
+# /srv/website/site is served directly; the chart mounts the runtime config over one of its files
+# (docs/helm-chart.md).
 FROM ghcr.io/static-web-server/static-web-server:2.44.4@sha256:9816c7236b4ff2b591f0866870943efd56887803bf6fd4e7d7195790933b58d9 AS serving
 
 COPY --from=served-root /srv/website /srv/website

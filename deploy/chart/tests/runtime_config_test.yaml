@@ -1,0 +1,133 @@
+# src/test/unit/deploy/chart-values.test.ts runs the two expected scripts in a page.
+suite: runtime config script
+set:
+  missingChunksNotCached: true
+  vilna-service.image.digest: sha256:abababababababababababababababababababababababababababababababab
+release:
+  name: website
+  namespace: website
+tests:
+  - it: generates the prod script from the structured values
+    template: templates/all.yaml
+    values:
+      - ../values-prod.yaml
+    documentSelector: { path: kind, value: ConfigMap }
+    asserts:
+      - equal:
+          path: data
+          value:
+            RUNTIME_CONFIG_JS: 'document.getElementById("runtime-config").textContent = "{\"analyticsId\":\"\",\"graphqlApiUrl\":\"https://api.vilnacrm.com/graphql\",\"sentryDsn\":\"\",\"sentryTracesSampleRate\":\"\",\"tracePropagationTargets\":[]}";'
+
+  - it: generates the test script from the structured values
+    template: templates/all.yaml
+    values:
+      - ../values-test.yaml
+    documentSelector: { path: kind, value: ConfigMap }
+    asserts:
+      - equal:
+          path: data
+          value:
+            RUNTIME_CONFIG_JS: 'document.getElementById("runtime-config").textContent = "{\"analyticsId\":\"\",\"graphqlApiUrl\":\"https://api.vilnacrmtest.com/graphql\",\"sentryDsn\":\"\",\"sentryTracesSampleRate\":\"\",\"tracePropagationTargets\":[]}";'
+
+  - it: accepts every setting filled in
+    template: templates/all.yaml
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.sentryDsn: https://0123456789abcdef0123456789abcdef@o1.ingest.de.sentry.io/42
+      runtimeConfig.sentryTracesSampleRate: 0.1
+      runtimeConfig.analyticsId: G-ABC123
+      runtimeConfig.tracePropagationTargets: [https://api.vilnacrm.com]
+    documentSelector: { path: kind, value: ConfigMap }
+    asserts:
+      - matchRegex:
+          path: data.RUNTIME_CONFIG_JS
+          pattern: '\\"sentryTracesSampleRate\\":0\.1,\\"tracePropagationTargets\\":\[\\"https://api\.vilnacrm\.com\\"\]'
+
+  - it: refuses an API address in the other environment's zone
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.graphqlApiUrl: https://api.vilnacrmtest.com/graphql
+    asserts:
+      - failedTemplate: { errorPattern: graphqlApiUrl }
+
+  - it: refuses an API address that only starts like the zone
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.graphqlApiUrl: https://api.vilnacrm.com.example.org/graphql
+    asserts:
+      - failedTemplate: { errorPattern: graphqlApiUrl }
+
+  - it: refuses an API address that only ends like the zone
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.graphqlApiUrl: https://evilvilnacrm.com/graphql
+    asserts:
+      - failedTemplate: { errorPattern: graphqlApiUrl }
+
+  - it: refuses an API address with credentials
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.graphqlApiUrl: https://example.org@vilnacrm.com/graphql
+    asserts:
+      - failedTemplate: { errorPattern: graphqlApiUrl }
+
+  - it: refuses a clear-text API address
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.graphqlApiUrl: http://api.vilnacrm.com/graphql
+    asserts:
+      - failedTemplate: { errorPattern: graphqlApiUrl }
+
+  - it: refuses script text in a setting
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.analyticsId: 'G-1</script><script>alert(1)'
+    asserts:
+      - failedTemplate: { errorPattern: analyticsId }
+
+  - it: refuses a line break after a valid setting
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.analyticsId: "G-1\n"
+    asserts:
+      - failedTemplate: { errorPattern: analyticsId }
+
+  - it: refuses a Sentry address outside sentry.io
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.sentryDsn: https://0123456789abcdef0123456789abcdef@example.org/1
+    asserts:
+      - failedTemplate: { errorPattern: sentryDsn }
+
+  - it: refuses a trace target outside the zone
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.tracePropagationTargets: [https://example.org]
+    asserts:
+      - failedTemplate: { errorPattern: tracePropagationTargets }
+
+  - it: refuses an unknown setting
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.extra: x
+    asserts:
+      - failedTemplate: { errorPattern: extra }
+
+  - it: refuses a hand-written script
+    values:
+      - ../values-prod.yaml
+    set:
+      vilna-service.config.RUNTIME_CONFIG_JS: alert(1)
+    asserts:
+      - failedTemplate: { errorPattern: vilna-service/config }

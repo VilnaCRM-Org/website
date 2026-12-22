@@ -1,0 +1,24 @@
+# What the pages read in the browser (docs/helm-chart.md). Public, and all five are required.
+runtimeConfig:
+  graphqlApiUrl: https://api.vilnacrm.com/graphql
+  sentryDsn: ''
+  sentryTracesSampleRate: ''
+  analyticsId: ''
+  tracePropagationTargets: []
+
+vilna-service:
+  replicas: 2
+  priorityClassName: vilna-prod
+  canary:
+    steps:
+      - setWeight: 25
+      - pause:
+          duration: 5m
+      - setWeight: 50
+      - pause:
+          duration: 5m
+  # Same content on both hosts, no redirect (WEB-FR-50).
+  httpRoute:
+    hostnames:
+      - vilnacrm.com
+      - www.vilnacrm.com

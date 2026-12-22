@@ -1,0 +1,65 @@
+# Values shared by both environments. The keys below `vilna-service` are documented in
+# bootstrap-infrastructure docs/vilna-service-chart.md, this chart in docs/helm-chart.md.
+
+# Set it in values-prod.yaml once Cloudflare no longer caches a 404 under /_next/static/. Prod does
+# not render before that (docs/helm-chart.md).
+missingChunksNotCached: false
+
+vilna-service:
+  name: website
+  image:
+    # No digest here on purpose: a render without one fails, so an unreleased chart cannot run.
+    repository: ghcr.io/vilnacrm-org/website
+  ports:
+    - name: http
+      port: 8080
+      containerPort: 8080
+      protocol: TCP
+  # static-web-server would serve its metrics on the public port.
+  metrics:
+    enabled: false
+  # Startup proves the site, readiness the mounted runtime config: the image holds no file at that
+  # path, so a missing mount is a 404. /health answers without looking at either.
+  probes:
+    startup:
+      path: /
+    readiness:
+      path: /layout/runtime-config.js
+    liveness:
+      path: /health
+  configFiles:
+    - key: RUNTIME_CONFIG_JS
+      mountPath: /srv/website/site/layout/runtime-config.js
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+  httpRoute:
+    enabled: true
+    # No sectionName: the route attaches to each listener whose host it lists.
+    parentRefs:
+      - name: edge
+        namespace: edge
+    # No `matches`: the hand-over from the holding page needs exactly one `PathPrefix /`.
+    # The headers equal config/security-headers.json (unit test); the server adds them itself
+    # except on a 405. Without Last-Modified a browser cannot ask an older release whether its page
+    # is still current: the server would say yes and keep a rolled-back page alive.
+    rules:
+      - port: http
+        responseHeaders:
+          remove: [Last-Modified]
+          set:
+            - name: content-security-policy
+              value: "frame-ancestors 'none'"
+            - name: x-frame-options
+              value: 'DENY'
+            - name: x-content-type-options
+              value: 'nosniff'
+            - name: referrer-policy
+              value: 'strict-origin-when-cross-origin'
+            - name: strict-transport-security
+              value: 'max-age=63072000; includeSubDomains; preload'
+            - name: permissions-policy
+              value: 'accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-get=(), screen-wake-lock=(), usb=(), xr-spatial-tracking=()'

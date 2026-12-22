@@ -1,0 +1,9 @@
+# Add after the environment's values once the AnalysisTemplates of bootstrap S7.4 exist in the
+# namespace. The runs then judge every step in the background and abort on a failure.
+vilna-service:
+  canary:
+    analysis:
+      templates:
+        - templateName: error-rate
+        - templateName: latency-p95
+        - templateName: restarts

@@ -1,0 +1,179 @@
+suite: website chart
+templates:
+  - templates/all.yaml
+values:
+  - ../values-prod.yaml
+set:
+  missingChunksNotCached: true
+  vilna-service.image.digest: sha256:abababababababababababababababababababababababababababababababab
+release:
+  name: website
+  namespace: website
+tests:
+  - it: renders the objects of a web service and nothing else
+    asserts:
+      - hasDocuments:
+          count: 6
+      - containsDocument:
+          { apiVersion: v1, kind: ServiceAccount, name: website, namespace: website, any: true }
+      - containsDocument:
+          { apiVersion: v1, kind: ConfigMap, name: website, namespace: website, any: true }
+      - containsDocument:
+          { apiVersion: v1, kind: Service, name: website, namespace: website, any: true }
+      - containsDocument:
+          {
+            apiVersion: gateway.networking.k8s.io/v1,
+            kind: HTTPRoute,
+            name: website,
+            namespace: website,
+            any: true,
+          }
+      - containsDocument:
+          {
+            apiVersion: argoproj.io/v1alpha1,
+            kind: Rollout,
+            name: website,
+            namespace: website,
+            any: true,
+          }
+      - containsDocument:
+          {
+            apiVersion: policy/v1,
+            kind: PodDisruptionBudget,
+            name: website,
+            namespace: website,
+            any: true,
+          }
+
+  - it: runs two prod replicas of the released digest without losing capacity in a rollout
+    documentSelector: { path: kind, value: Rollout }
+    asserts:
+      - equal: { path: spec.replicas, value: 2 }
+      - equal: { path: spec.strategy.canary.maxUnavailable, value: 0 }
+      - equal: { path: spec.strategy.canary.maxSurge, value: 1 }
+      - equal:
+          path: spec.strategy.canary.steps
+          value:
+            - setWeight: 25
+            - pause: { duration: 5m }
+            - setWeight: 50
+            - pause: { duration: 5m }
+      - notExists: { path: spec.strategy.canary.analysis }
+      - equal: { path: spec.template.spec.priorityClassName, value: vilna-prod }
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: ghcr.io/vilnacrm-org/website@sha256:abababababababababababababababababababababababababababababababab
+      - notExists: { path: spec.template.spec.initContainers }
+      - lengthEqual: { path: spec.template.spec.containers, count: 1 }
+
+  - it: spreads the replicas over nodes and keeps one through a node drain
+    asserts:
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].topologyKey
+          value: kubernetes.io/hostname
+        documentSelector: { path: kind, value: Rollout }
+      - equal:
+          path: spec.template.spec.topologySpreadConstraints[0].whenUnsatisfiable
+          value: DoNotSchedule
+        documentSelector: { path: kind, value: Rollout }
+      - equal: { path: spec.maxUnavailable, value: 1 }
+        documentSelector: { path: kind, value: PodDisruptionBudget }
+
+  - it: runs one test replica in the test priority class
+    values:
+      - ../values-test.yaml
+    release:
+      namespace: website-test
+    documentSelector: { path: kind, value: Rollout }
+    asserts:
+      - equal: { path: spec.replicas, value: 1 }
+      - equal: { path: spec.template.spec.priorityClassName, value: vilna-test }
+      - equal:
+          path: spec.strategy.canary.steps
+          value:
+            - setWeight: 50
+            - pause: { duration: 60s }
+
+  - it: opens only the site port and proves the site and the mount before it takes traffic
+    documentSelector: { path: kind, value: Rollout }
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].ports
+          value: [{ name: http, containerPort: 8080, protocol: TCP }]
+      - equal:
+          {
+            path: 'spec.template.spec.containers[0].startupProbe.httpGet',
+            value: { path: /, port: http },
+          }
+      - equal:
+          {
+            path: 'spec.template.spec.containers[0].readinessProbe.httpGet',
+            value: { path: /layout/runtime-config.js, port: http },
+          }
+      - equal:
+          {
+            path: 'spec.template.spec.containers[0].livenessProbe.httpGet',
+            value: { path: /health, port: http },
+          }
+
+  - it: runs under the restricted settings with requests and a memory limit
+    documentSelector: { path: kind, value: Rollout }
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: spec.template.spec.automountServiceAccountToken, value: false }
+      - equal:
+          {
+            path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem',
+            value: true,
+          }
+      - equal:
+          {
+            path: 'spec.template.spec.containers[0].securityContext.capabilities.drop',
+            value: [ALL],
+          }
+      - equal:
+          path: spec.template.spec.containers[0].resources
+          value:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { memory: 128Mi }
+
+  - it: asks for no egress beyond DNS
+    documentSelector: { path: kind, value: Rollout }
+    asserts:
+      - notExists: { path: 'spec.template.metadata.labels["vilna.io/egress"]' }
+
+  - it: mounts the runtime config as one read-only file
+    documentSelector: { path: kind, value: Rollout }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config-files
+            mountPath: /srv/website/site/layout/runtime-config.js
+            subPath: RUNTIME_CONFIG_JS
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: config-files
+            configMap:
+              name: website
+              defaultMode: 292
+              items: [{ key: RUNTIME_CONFIG_JS, path: RUNTIME_CONFIG_JS }]
+
+  - it: restarts the pods when the runtime config changes
+    documentSelector: { path: kind, value: Rollout }
+    asserts:
+      - exists: { path: 'spec.template.metadata.annotations["checksum/config"]' }
+
+  - it: references the three S7.4 templates only when the analysis values are added
+    values:
+      - ../values-analysis.yaml
+    documentSelector: { path: kind, value: Rollout }
+    asserts:
+      - equal:
+          path: spec.strategy.canary.analysis.templates
+          value:
+            - templateName: error-rate
+            - templateName: latency-p95
+            - templateName: restarts
