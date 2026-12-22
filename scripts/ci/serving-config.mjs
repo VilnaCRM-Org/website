@@ -789,7 +789,15 @@ export function runServingConfig({ root, check = false }) {
   }
   for (const [kind, relativePath] of Object.entries(SERVING_OUTPUTS)) {
     const absolute = path.join(root, relativePath);
-    const current = fs.existsSync(absolute) ? fs.readFileSync(absolute, 'utf8') : null;
+    let current;
+    try {
+      current = fs.existsSync(absolute) ? fs.readFileSync(absolute, 'utf8') : null;
+    } catch (error) {
+      errors.push(
+        Annotation.error(`serving-config: could not read ${relativePath}: ${error.message}`)
+      );
+      continue;
+    }
     if (current === generated[kind]) {
       notes.push(`serving-config: ${relativePath} already up to date`);
     } else if (check) {
