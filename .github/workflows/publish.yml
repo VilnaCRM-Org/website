@@ -5,14 +5,13 @@
 # full commit SHA. This file adds only what that workflow does not do for the website: a smoke
 # test of the signed digest. The website has NO promote workflow: `release.yaml` is written by
 # the org `release-pr.yml` and `deploy/prod` is moved by the org `promote.yml` (ADR W-2, T19.7.3).
-# Neither exists in bootstrap-infrastructure yet, so nothing here dispatches them (docs/serving.md,
-# "Gaps against the org workflows").
+# `release-pr.yml` finds a published commit by itself, so nothing here dispatches it
+# (docs/serving.md, "Gaps against the org workflows").
 #
-# OFF until the repository variable WEBSITE_PUBLISH_ENABLED is `true`: the pinned org workflow
-# hard-codes an empty cosign public key and fails on GHCR until the org pin carries the key and
-# the environment `publish` holds the private one (O1/S6.3). Both jobs are skipped, not failed,
-# until then, and `publish` is not in ci-health-alerts.yml for the same reason (docs/serving.md, "Switching
-# publishing on").
+# OFF until the repository variable WEBSITE_PUBLISH_ENABLED is `true`: the org workflow fails on
+# GHCR until its pinned commit carries the cosign public key and the environment `publish` holds
+# the private one (O1/S6.3). Both jobs are skipped, not failed, until then, and `publish` is not
+# in ci-health-alerts.yml for the same reason (docs/serving.md, "Switching publishing on").
 name: publish
 
 on:
@@ -40,10 +39,14 @@ jobs:
       contents: read
       packages: write
       id-token: write
-    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml@0b733310f0338f1f66b9a387535cb57425dd1121 # v0.26.0
+    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml@30f393c1cc1f3457309589cece73fc515c947766 # v0.45.0
     with:
       context: .
       dockerfile: Dockerfile
+      chart: deploy/chart
+      # Reported by /version.json, which the promotion to prod reads.
+      build-args: |
+        COMMIT_SHA=${{ github.sha }}
     # The key exists only in this repository's environment `publish`, which admits only `main` and
     # which the org workflow's job enters. Never create these two as repository or organisation
     # secrets: a workflow of any branch could read them. Both lines stay, because GitHub gives a
@@ -70,7 +73,7 @@ jobs:
       COSIGN_SHA256: 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
       # The keyless certificate names the REUSABLE workflow at the SHA pinned above, and this
       # repository's push to main as the calling run (docs/service-publish.md, "Verifying as a client").
-      SIGNER_REF: 0b733310f0338f1f66b9a387535cb57425dd1121
+      SIGNER_REF: 30f393c1cc1f3457309589cece73fc515c947766
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

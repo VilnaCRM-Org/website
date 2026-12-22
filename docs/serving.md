@@ -344,15 +344,13 @@ it (O1/S6.3). To switch it on:
 
 1. Merge the chart (website #583) first. Until then the image names `http://mockoon:8080`, an address
    of the test stacks, on `/swagger`.
-2. Land the org change that carries the cosign public key and gives the publishing job its
-   protected, main-only `environment` (S6.3), and store `COSIGN_PRIVATE_KEY` and
+2. Land the org change that carries the cosign public key (S6.3), and store `COSIGN_PRIVATE_KEY` and
    `COSIGN_PASSWORD` in the environment `publish` of this repository. Never create them as
    repository or organisation secrets: any workflow of a branch could read them
    (bootstrap-infrastructure `docs/service-publish.md`, "Owner key set-up").
 3. In one change of `publish.yml`: move the `service-publish.yml@<sha>` pin and `SIGNER_REF` in the
-   smoke job to that commit, and add the inputs `chart: deploy/chart` and
-   `build-args: COMMIT_SHA=${{ github.sha }}`. The pinned commit packages this chart wrongly and does
-   not know `build-args`. Keep the two lines under `secrets:`. GitHub hands a called workflow an
+   smoke job to that commit. The key is a constant of the pinned file, so today's pin (`v0.45.0`)
+   cannot publish. Keep the two lines under `secrets:`. GitHub hands a called workflow an
    environment secret only if the caller names it
    ([GitHub docs](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)).
 4. Set the repository variable `WEBSITE_PUBLISH_ENABLED=true`. Not earlier.
@@ -363,36 +361,29 @@ it (O1/S6.3). To switch it on:
 
 ### Gaps against the org workflows
 
-Recorded rather than papered over; each needs an org change, not a website one. Checked on
-2026-12-22 against bootstrap-infrastructure `main` (`91935fe`): `service-publish.yml` is
-byte-identical to the pinned `0b733310`, so the pin is current and every item below still holds.
+Recorded rather than papered over. Checked on 2026-12-22 against the pinned `v0.45.0` of
+bootstrap-infrastructure. The caller passes `chart: deploy/chart`, which the org workflow packages
+with the library `vilna-service` at the digest in `deploy/chart/vilna-service.digest`, and
+`build-args: COMMIT_SHA`, which the published `/version.json` reports. The server answers that file
+with `Cache-Control: no-store`, because the promotion to prod reads the running commit there.
 
-- **The org workflow cannot package the website chart.** It runs `helm package` without fetching
-  the library dependency first, so `publish.yml` passes no `chart` yet.
+- **The library chart must be published first.** Until `vilna-service.digest` names a published and
+  signed library, the org workflow stops while it packages the chart, before it builds anything.
 - **arm64 is built although M-WEB does not need it** (not a blocker). `service-publish.yml`
   builds `linux/amd64,linux/arm64` in one solve and has no `platforms` input. Contabo is x86 and
   arm64 follows in S24.2, so nothing here waits for it: the arm64 half runs through BuildKit's
   emulator on the amd64 runner and needs no arm64 builder. The cost is an emulated `next build`,
   not measured yet; if it does not fit the job's timeout, the org workflow needs a `platforms`
   input or this Dockerfile has to pin its build stages to `$BUILDPLATFORM`.
-- **No predecessor context.** The reusable workflow has no `build-contexts` or `build-args`
-  input, so a CI publish builds with the empty `predecessor` stage and the image carries only
-  its own chunks (the safe degrade, never a failure). `make build-image` already feeds the
-  lineage head; the org workflow needs `build-contexts` and `build-args` inputs, and the
-  caller then passes `predecessor=docker-image://ghcr.io/vilnacrm-org/website@<digest from
-deploy/chart/release.yaml>`. Until then retention runs only for local and manually staged
-  builds.
-- **No commit provenance in published images.** The same missing `build-args` input means the
-  CI publish builds with `COMMIT_SHA=unknown`, so the published `/version.json` reports
-  `"commit":"unknown"` and the release id falls back to a digest of the home page. The commit is
-  still recorded outside the image (the `org.opencontainers.image.revision` label and the SLSA
-  provenance of the org workflow). Needed: the `build-args` input, then the caller passes
-  `COMMIT_SHA=${{ github.sha }}`. `build-served-root-image.sh` accepts only `unknown` or a
-  40-character lowercase SHA, and writes `version.json` JSON-encoded. The server answers it with
-  `Cache-Control: no-store`, because the promotion to prod reads the running commit there.
-- **No release trigger or promote.** `release-pr.yml` and `promote.yml` do not exist in
-  bootstrap-infrastructure, so the release-trigger job of T19.7.10 is not written (it would
-  dispatch a workflow that is not there) and nothing writes `deploy/chart/release.yaml`.
+- **No predecessor context yet.** A CI publish builds with the empty `predecessor` stage, so the
+  image carries only its own chunks (the safe degrade, never a failure). The org workflow accepts
+  the predecessor through `build-contexts` and `build-args`; the caller passes it once its end of
+  service is known at build time (next but one item). Until then retention runs only for local and
+  manually staged builds.
+- **No promote yet.** `release-pr.yml` exists, but it is off until the org switches it on, so
+  nothing writes `deploy/chart/release.yaml` before that. It looks for published commits by
+  itself, so this repository has no release-trigger job (T19.7.10). `promote.yml` is not on the
+  org's `main` yet.
 - **No end of service at build time.** The builder closes the predecessor's open entry only with
   its recorded rollout completion, but in the ordinary sequence the predecessor is still serving
   when its successor is built, and after a rollback the entry it closed earlier has to be
@@ -435,9 +426,8 @@ or dependency that blocks it.
 - **T19.7.9.** Rollback on the org path (WEB-FR-55): the maintainer dispatch of the org
   `service-rollback.yml`, and the check that it leaves `release.yaml` untouched. _Owner or
   dependency:_ Org `service-rollback.yml` (S8.8, S37.2).
-- **T19.7.10.** The release-trigger job of `publish.yml` (no checkout, `vilna-release-trigger`
-  key, dispatches `release-pr.yml` only). _Owner or dependency:_ Org `release-pr.yml` and the
-  `vilna-release-trigger` App (S37.2, S6.3).
+- **T19.7.10.** The release-trigger job of `publish.yml`: not needed, because the org
+  `release-pr.yml` looks for published commits by itself. _Owner or dependency:_ None.
 - **T19.7.11.** Void in the greenfield build; not planned. _Owner or dependency:_ None.
 
 Also open: switching publishing on and the gaps against the org workflows (both above).
