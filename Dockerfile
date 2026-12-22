@@ -98,3 +98,65 @@ ENV RUNTIME_ENVIRONMENT=production
 # this is the same render step it will eventually drive, run here as the
 # container's own entrypoint.
 CMD ["sh", "-c", "if [ -z \"$RUNTIME_GRAPHQL_API_URL\" ]; then echo 'RUNTIME_GRAPHQL_API_URL is unset: rendering the production default https://api.vilnacrm.com/graphql' >&2; fi; export RUNTIME_GRAPHQL_API_URL=\"${RUNTIME_GRAPHQL_API_URL:-https://api.vilnacrm.com/graphql}\"; node scripts/render-runtime-config.mjs out /tmp/site && exec serve /tmp/site -p 3001"]
+
+
+# ---------------------------------------------------------------------------------------
+# The static-web-server image (S19.7, ADR W-2/W-23, docs/serving.md "The image"). It MUST stay
+# the LAST stage: the org `service-publish.yml` builds the Dockerfile's default (last) target
+# and has no Docker build-stage input (its `target` input selects the registry), so everything
+# above (`production`, the serve-based stack the e2e/visual/memory/load/Lighthouse suites boot
+# until the S19.1 init-container follow-up moves them) is reached only through an explicit
+# `--target production`.
+# ---------------------------------------------------------------------------------------
+
+# The previous release's image root, supplied by `--build-context
+# predecessor=docker-image://<ghcr ref>@sha256:<digest>` (`make build-image` does this from
+# the lineage head recorded in deploy/chart/release.yaml). Without a named context this is the
+# empty stage, so a first build, or a publish that cannot pass a context, carries only its own
+# chunks (the safe degrade; docs/serving.md).
+FROM scratch AS predecessor
+
+# The served root: the allow-listed subset of the export plus the hashed chunks named in the
+# own retention manifests of the previous two builds (scripts/ci/served-root.mjs, T19.3.5).
+FROM base AS served-root
+
+WORKDIR /app
+
+# `unknown` for a bare `docker build` and for the CI publish: the org reusable workflow has no
+# build-args input yet, so the published image's version.json reads "unknown" until it gains one
+# (docs/serving.md, "Gaps against the org workflows"). The release id then falls back to a digest
+# of the home page so two builds never share a retention entry. `make build-image` passes the
+# commit; any other value than `unknown` or a 40-hex SHA fails the build. SOURCE_DATE is an ISO-8601 UTC instant, defaulting to build time.
+ARG COMMIT_SHA=unknown
+ARG SOURCE_DATE=
+# Digest of the predecessor image, recorded in the manifest as the compare-and-swap input of
+# ADR W-2; required exactly when the predecessor stage is not empty.
+ARG PREDECESSOR_DIGEST=
+# When the predecessor stopped serving pages (ISO-8601), the rollout-completion record of
+# T19.7.3; the builder refuses a predecessor whose own entry is still open without it.
+ARG PREDECESSOR_END_OF_SERVICE=
+# `1` marks the predecessor as aborted before any user weight (`--predecessor-aborted`), which
+# takes it out of the two-release minimum.
+ARG PREDECESSOR_ABORTED=
+
+COPY --from=build /app/out ./out
+COPY package.json ./package.json
+COPY scripts/ci/served-root.mjs scripts/ci/serving-config.mjs scripts/ci/build-served-root.mjs scripts/ci/build-served-root-image.sh ./scripts/ci/
+COPY config/serving-policy.json config/routes.json ./config/
+COPY --from=predecessor / /predecessor/
+
+RUN bash scripts/ci/build-served-root-image.sh
+
+# The shipped image. static-web-server from GHCR (same pin as docker-compose.serving.yml),
+# digest-pinned, no shell, no package manager, no `serve`, no `curl`. Non-root (65532) and
+# runnable with a read-only root filesystem: the server writes nothing. The baked root at
+# /srv/website/site is served directly; a Pod that renders runtime config instead mounts an
+# emptyDir over that path, populated by an init container (docs/serving.md "The image").
+FROM ghcr.io/static-web-server/static-web-server:2.44.4@sha256:9816c7236b4ff2b591f0866870943efd56887803bf6fd4e7d7195790933b58d9 AS serving
+
+COPY --from=served-root /srv/website /srv/website
+COPY config/serving/static-web-server.toml config/serving/404.html /etc/static-web-server/
+
+USER 65532:65532
+EXPOSE 8080
+CMD ["--config-file", "/etc/static-web-server/static-web-server.toml"]

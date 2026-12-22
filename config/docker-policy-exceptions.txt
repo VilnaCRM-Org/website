@@ -1,0 +1,18 @@
+# Maintainer exceptions to the Dockerfile registry policy (scripts/ci/lint-dockerfile-policy.sh,
+# issue #586 / S19.7, ADR 0014). Docker Hub and Amazon ECR bases are forbidden because both
+# ration anonymous pulls per runner IP; the SHIPPED image pulls static-web-server from GHCR.
+#
+# A line is `<Dockerfile> <image ref WITHOUT the @sha256 digest> test-only <reason>`. Only the
+# kind `test-only` exists: an image that is never shipped to the cluster (a test runner, a mock
+# server, or a build/tooling stage whose output is copied into the GHCR image). The digest pin
+# is never excepted. The lint fails on an exception no FROM uses. This directory is
+# CODEOWNERS-protected: adding a line here is the maintainer decision, review it as one.
+#
+# Moving these bases off ECR (T19.7.1, WEB-FR-37) needs an accepted registry that carries Node
+# and Go; until a maintainer names one they stay recorded here, nothing else is excepted.
+Dockerfile public.ecr.aws/docker/library/node:24.18.0-alpine3.23 test-only dev/build tooling (base, build) and the serve-based stack the e2e/visual/memory/load/Lighthouse suites boot (production); none of it is the published image
+Apollo.Dockerfile public.ecr.aws/docker/library/node:24.18.0-alpine3.23 test-only GraphQL mock server for the test stacks
+MemoryLeak.Dockerfile public.ecr.aws/docker/library/node:24.18.0-alpine3.23 test-only memlab runner
+Mockoon.Dockerfile public.ecr.aws/docker/library/node:24.18.0-alpine3.23 test-only user-service mock for the test stacks
+src/test/load/Dockerfile public.ecr.aws/docker/library/golang:1.26.4-alpine3.22 test-only k6 build stage of the load-test runner
+src/test/load/Dockerfile public.ecr.aws/docker/library/alpine:3.21 test-only k6 runtime stage of the load-test runner
