@@ -42,6 +42,7 @@
 #   - content that does not start with an instruction (BuildKit reads a `{` or `//` there as a
 #     syntax directive), and an `# escape=` directive;
 #   - a quote, a backslash or a backtick in a leading flag of FROM, COPY, ADD or RUN;
+#   - an image reference with anything but letters, digits and `._:/@-`, so also one with an ARG;
 #   - a here-document;
 #   - a stage name that is not lowercase letters, digits, `_`, `.` and `-`, starting with a letter.
 #
@@ -153,6 +154,13 @@ trim() {
 check_image() {
   image="$1"
   used="$2"
+  # A quote, a backslash or a variable would be resolved by the build and could name any registry.
+  case "$image" in
+    *[!A-Za-z0-9._:/@-]*)
+      violation "$df: an image reference must be spelled out, with letters, digits and '._:/@-' only: '$used'"
+      return 0
+      ;;
+  esac
   registry="${image%%/*}"           # part before the first '/'
   reghost="$(lc "${registry%%:*}")" # host without :PORT, lowercased — registry
                                     # hostnames are case-insensitive, so

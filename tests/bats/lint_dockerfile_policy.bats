@@ -146,7 +146,7 @@ lint_fixture() {
   write_fixture 'FROM ghcr.io/example/node:24@sha256:${DIGEST}'
   lint_fixture
   [ "$status" -eq 1 ]
-  [[ "$output" == *"64 lowercase hex"* ]]
+  [[ "$output" == *"an image reference must be spelled out"* ]]
 }
 
 @test "a short/malformed @sha256 digest is rejected" {
@@ -238,7 +238,7 @@ GOOD="FROM ghcr.io/example/node:24@sha256:deadbeefdeadbeefdeadbeefdeadbeefdeadbe
   assert_violation "Docker Hub is forbidden" "COPY --from=later"
   write_fixture "$GOOD" 'RUN --mount=type=bind,from=${TOOL},target=/x true'
   lint_fixture
-  assert_violation "must be digest-pinned" 'RUN --mount from=${TOOL}'
+  assert_violation "an image reference must be spelled out" 'RUN --mount from=${TOOL}'
 }
 
 @test "RUN --mount from an external image follows the rules, in every mount" {
@@ -332,6 +332,33 @@ assert_refused() {
   write_fixture "$GOOD" "RUN --network=none echo \"--from='x'\""
   lint_fixture
   [ "$status" -eq 0 ]
+}
+
+# The image $1 must be refused in every place that can name one.
+assert_image_refused() {
+  local reason="an image reference must be spelled out"
+  write_fixture "# syntax=$1" "ARG HUB=docker.io" "$GOOD" "FROM $1" "FROM --platform=linux/amd64 $1 AS other" \
+    "COPY --from=$1 /a /a" "RUN --mount=type=bind,from=$1,target=/x true"
+  lint_fixture
+  assert_violation "$reason" "# syntax=$1"
+  assert_violation "$reason" "FROM $1"
+  assert_violation "$reason" "COPY --from=$1"
+  assert_violation "$reason" "RUN --mount from=$1"
+  [ "$(grep -c "$reason" <<<"$output")" -eq 5 ]
+}
+
+@test "an image with a quoted host is refused" {
+  assert_image_refused "\"docker.io\"/library/node:23@sha256:$HEX64"
+  assert_image_refused "'docker.io/library/node:23@sha256:$HEX64'"
+}
+
+@test "an image with an escaped host is refused" {
+  assert_image_refused "docker\\.io/library/node:23@sha256:$HEX64"
+}
+
+@test "an image with a host from an ARG is refused" {
+  assert_image_refused "\${HUB}/library/node:23@sha256:$HEX64"
+  assert_image_refused "\$HUB/library/node:23@sha256:$HEX64"
 }
 
 @test "a here-document is refused, because its body can look like instructions" {
