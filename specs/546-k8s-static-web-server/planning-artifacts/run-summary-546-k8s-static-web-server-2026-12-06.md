@@ -823,7 +823,7 @@ under a held-open pipe (pre-existing; CI is unaffected).
   `missingChunksNotCached` is set.
 - `publish.yml` keeps its two secrets by name. GitHub gives a called workflow an environment secret
   only if the caller names it.
-- `service-publish.yml` is pinned to `v0.45.0`, with `chart` and `build-args`. The pin moves once
-  more, together with the library digest and the admission rules, when library 0.8.0 and the public
-  signing key are on `main` of bootstrap-infrastructure.
+- 2026-12-23: `service-publish.yml` is pinned to `v0.47.0` (`00b52820`), which holds the public
+  signing key, with `chart` and `build-args`. The digest of library 0.8.0 is recorded, and the
+  admission rules come from the same commit. Publishing is still off.
 - Not done here: the caller of `service-ci.yml` (bootstrap-infrastructure#873).

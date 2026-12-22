@@ -8,10 +8,10 @@
 # `release-pr.yml` finds a published commit by itself, so nothing here dispatches it
 # (docs/serving.md, "Gaps against the org workflows").
 #
-# OFF until the repository variable WEBSITE_PUBLISH_ENABLED is `true`: the org workflow fails on
-# GHCR until its pinned commit carries the cosign public key and the environment `publish` holds
-# the private one (O1/S6.3). Both jobs are skipped, not failed, until then, and `publish` is not
-# in ci-health-alerts.yml for the same reason (docs/serving.md, "Switching publishing on").
+# OFF until the repository variable WEBSITE_PUBLISH_ENABLED is `true`. The pinned commit carries the
+# cosign public key; the private one is only in the environment `publish` (O1/S6.3). Both jobs are
+# skipped, not failed, until then, and `publish` is not in ci-health-alerts.yml for the same reason
+# (docs/serving.md, "Switching publishing on").
 name: publish
 
 on:
@@ -39,7 +39,7 @@ jobs:
       contents: read
       packages: write
       id-token: write
-    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml@30f393c1cc1f3457309589cece73fc515c947766 # v0.45.0
+    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml@00b52820a374c253bdd2f6f7be67a42ae9b40fd6 # v0.47.0
     with:
       context: .
       dockerfile: Dockerfile
@@ -73,7 +73,7 @@ jobs:
       COSIGN_SHA256: 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
       # The keyless certificate names the REUSABLE workflow at the SHA pinned above, and this
       # repository's push to main as the calling run (docs/service-publish.md, "Verifying as a client").
-      SIGNER_REF: 30f393c1cc1f3457309589cece73fc515c947766
+      SIGNER_REF: 00b52820a374c253bdd2f6f7be67a42ae9b40fd6
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

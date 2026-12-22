@@ -150,7 +150,7 @@ test holds the values to that.
 
 This needs, in bootstrap-infrastructure:
 
-- `vilna-service` 0.8.0, published;
+- `vilna-service` 0.8.0, which is published;
 - the Gateway `edge-load` with its entry point, and `syntheticLoad` for the tenant `website` in both
   environments. Without them the load does not run and every rollout pauses;
 - the add-on `observability` with an entry for the website, which provides the request counts. The
@@ -173,14 +173,15 @@ This needs Helm and the helm-unittest plugin. It lints the chart, runs `deploy/c
 both environments and checks each render against the platform's admission rules.
 
 In CI (`chart-testing.yml`) the library must come from GHCR and have the digest in
-`deploy/chart/vilna-service.digest`. The library is not published yet, so **this job is red until
-then**. It has no fallback and no skip.
+`deploy/chart/vilna-service.digest`, signed by the publish workflow of bootstrap-infrastructure. The
+job has no fallback and no skip.
 
-After the library is published, or for a newer version:
+For a newer version:
 
 1. Set the version in `Chart.yaml` and run `helm dependency update deploy/chart` for `Chart.lock`.
    Delete the `charts/` directory that this creates.
-2. Copy the digest from the summary of the publish run into `vilna-service.digest`.
+2. Copy the digest from the summary of the publish run into `vilna-service.digest`, and move the
+   admission rules in `chart-testing.yml` to the commit that published it.
 3. Run `make test-chart` without `VILNA_SERVICE_CHART_DIR`.
 
 ## What is missing from S19.5

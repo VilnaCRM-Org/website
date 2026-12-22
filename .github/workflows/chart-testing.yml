@@ -2,8 +2,8 @@
 # the admission rules of bootstrap-infrastructure (S19.5; docs/helm-chart.md).
 #
 # The library chart comes from GHCR, by version and by the digest recorded in
-# deploy/chart/vilna-service.digest. Until vilna-service is published this job is RED on purpose:
-# it has no fallback to a local copy and no skip, so it can never report a chart it did not test.
+# deploy/chart/vilna-service.digest. There is no fallback to a local copy and no skip, so this job
+# can never report a chart it did not test.
 name: chart testing
 
 on:
@@ -37,13 +37,13 @@ jobs:
         with:
           persist-credentials: false
 
-      # The head of bootstrap-infrastructure#849, which refuses the Gateway `edge-load` of the synthetic
-      # load. Move the pin to the commit of its `main` that publishes vilna-service 0.8.0.
+      # The commit of `main` that published the library in deploy/chart/vilna-service.digest (v0.47.0).
+      # Move the two together.
       - name: Checkout the admission rules
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: VilnaCRM-Org/bootstrap-infrastructure
-          ref: f62807a208fb31b80b2ccb44903f587463d48506
+          ref: 00b52820a374c253bdd2f6f7be67a42ae9b40fd6
           path: .bootstrap-infrastructure
           sparse-checkout: scripts/platform_chart_admission.py
           sparse-checkout-cone-mode: false

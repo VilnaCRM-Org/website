@@ -375,19 +375,17 @@ release PR (`release-pr.yml`) and `promote.yml` are org workflows (S6.3, S37.2).
 `publish.yml` is **off by default**: both jobs carry `if: vars.WEBSITE_PUBLISH_ENABLED ==
 'true'`, so on a push to `main` they are skipped, not failed, and `publish` is not in the
 `ci-health-alerts.yml` watch list (a skipped run is not a failure, and an always-red run would
-only teach people to ignore the alert). The pinned org workflow cannot publish yet: it
-hard-codes an empty cosign public key and fails closed on GHCR until the org owner provisions
-it (O1/S6.3). To switch it on:
+only teach people to ignore the alert). To switch it on:
 
-1. Publish the library `vilna-service` 0.8.0 and write its digest to
+1. Done: the library `vilna-service` 0.8.0 is published, and its digest is in
    `deploy/chart/vilna-service.digest`. The workflow packages the chart with exactly that library.
-2. Land the org change that carries the cosign public key (S6.3), and store `COSIGN_PRIVATE_KEY` and
-   `COSIGN_PASSWORD` in the environment `publish` of this repository. Never create them as
+2. Check that `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` are in the environment `publish` of this
+   repository. Never create them as
    repository or organisation secrets: any workflow of a branch could read them
    (bootstrap-infrastructure `docs/service-publish.md`, "Owner key set-up").
-3. In one change of `publish.yml`: move the `service-publish.yml@<sha>` pin and `SIGNER_REF` in the
-   smoke job to that commit. The key is a constant of the pinned file, so today's pin (`v0.45.0`)
-   cannot publish. Keep the two lines under `secrets:`. GitHub hands a called workflow an
+3. Done: `publish.yml` pins `v0.47.0`, whose file holds the cosign public key as a constant. For a
+   new key or a newer workflow, move the `service-publish.yml@<sha>` pin and `SIGNER_REF` in the
+   smoke job together. Keep the two lines under `secrets:`. GitHub hands a called workflow an
    environment secret only if the caller names it
    ([GitHub docs](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)).
 4. Set the repository variable `WEBSITE_PUBLISH_ENABLED=true`. Not earlier.
@@ -398,13 +396,13 @@ it (O1/S6.3). To switch it on:
 
 ### Gaps against the org workflows
 
-Recorded rather than papered over. Checked on 2026-12-22 against the pinned `v0.45.0` of
+Recorded rather than papered over. Checked on 2026-12-23 against the pinned `v0.47.0` of
 bootstrap-infrastructure. The caller passes `chart: deploy/chart`, which the org workflow packages
 with the library `vilna-service` at the digest in `deploy/chart/vilna-service.digest`, and
 `build-args: COMMIT_SHA`, which the published `/version.json` reports. The server answers that file
 with `Cache-Control: no-store`, because the promotion to prod reads the running commit there.
 
-- **The library chart must be published first.** Until `vilna-service.digest` names a published and
+- **The library chart is checked before the build.** If `vilna-service.digest` names no published and
   signed library, the org workflow stops while it packages the chart, before it builds anything.
 - **arm64 is built although M-WEB does not need it** (not a blocker). `service-publish.yml`
   builds `linux/amd64,linux/arm64` in one solve and has no `platforms` input. Contabo is x86 and
@@ -419,15 +417,15 @@ with `Cache-Control: no-store`, because the promotion to prod reads the running 
   manually staged builds.
 - **No promote yet.** `release-pr.yml` exists, but it is off until the org switches it on, so
   nothing writes `deploy/chart/release.yaml` before that. It looks for published commits by
-  itself, so this repository has no release-trigger job (T19.7.10). `promote.yml` is not on the
-  org's `main` yet.
+  itself, so this repository has no release-trigger job (T19.7.10). `promote.yml` is on the org's
+  `main` too and has not promoted a release of the website yet.
 - **No end of service at build time.** The builder closes the predecessor's open entry only with
   its recorded rollout completion, but in the ordinary sequence the predecessor is still serving
   when its successor is built, and after a rollback the entry it closed earlier has to be
   corrected. The planner and the rollout pipeline have to agree on both before CI passes a
   predecessor (T19.7.3); until then CI passes none.
-- **Signing key.** The key pin is empty and the secrets are not provisioned (org O1/S6.3): the
-  GHCR path fails closed until the owner creates them.
+- **Signing key.** The pinned workflow holds the public key and stops before it builds anything when
+  the environment `publish` lacks the private key or its password. No real publish has run yet.
 - **Test-only bases on ECR.** See the registry policy above. The Traefik edge that
   `scripts/ci/test-image.sh` and `docker-compose.serving.yml` start is a further test-only image
   pulled from `public.ecr.aws` (digest-pinned; `ECR_MIRROR` swaps in its `mirror.gcr.io` copy),
