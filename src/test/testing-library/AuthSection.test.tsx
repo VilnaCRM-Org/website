@@ -95,6 +95,23 @@ describe('AuthSection with sign-up closed', () => {
     expectClosedNotice();
   });
 
+  it('reserves exactly the height of the form it is replaced by', () => {
+    installRuntimeConfig(runtimeConfigJson(true));
+    const open = renderWithProviders(<AuthSection />);
+    const formHeight: string = getComputedStyle(
+      screen.getByRole('form').parentElement as HTMLElement
+    ).minHeight;
+    open.unmount();
+    installRuntimeConfig(runtimeConfigJson(false));
+    renderClosed();
+    const preview = (document.getElementById('signUp-pending') as HTMLElement).closest('section')
+      ?.lastElementChild?.lastElementChild?.lastElementChild?.lastElementChild
+      ?.lastElementChild as HTMLElement;
+
+    expect(formHeight).not.toBe('');
+    expect(getComputedStyle(preview).minHeight).toBe(formHeight);
+  });
+
   it('is what the static export ships even when the setting is open', () => {
     installRuntimeConfig(runtimeConfigJson(true));
 

@@ -9,6 +9,7 @@ import { useSignUpEnabled } from '@/hooks/use-sign-up-enabled';
 import useSwagger from '../../hooks/useSwagger';
 import { Loading } from '../loading';
 
+import { hideAuthorizePlugin } from './hide-authorize';
 import { swaggerPlugins } from './plugins';
 import styles from './styles';
 
@@ -79,7 +80,7 @@ function ApiDocumentation(): React.ReactElement {
       {swaggerContent ? (
         <SwaggerUI
           spec={swaggerContent}
-          plugins={swaggerPlugins}
+          plugins={signUpEnabled ? swaggerPlugins : [...swaggerPlugins, hideAuthorizePlugin]}
           defaultModelsExpandDepth={-1}
           supportedSubmitMethods={signUpEnabled ? SUBMIT_METHODS : []}
         />

@@ -15,7 +15,13 @@ function SignUpClosed(): React.ReactElement {
   return (
     <>
       <Box sx={styles.notice}>
-        <UiTypography variant="h2" component="h2" sx={styles.title} id="signUp">
+        <UiTypography
+          variant="h2"
+          component="h2"
+          sx={styles.title}
+          id="signUp"
+          suppressHydrationWarning
+        >
           {t('sign_up.closed.heading')}
         </UiTypography>
         <UiTypography variant="bold22" component="p" sx={styles.text}>
@@ -24,7 +30,9 @@ function SignUpClosed(): React.ReactElement {
       </Box>
       <Box sx={styles.preview}>
         <SignUpText socialLinks={socialLinks} headingId="signUp-pending" />
-        <Box sx={formStyles.formWrapper} />
+        <Box sx={formStyles.formWrapper}>
+          <Box sx={formStyles.formContent} />
+        </Box>
       </Box>
     </>
   );

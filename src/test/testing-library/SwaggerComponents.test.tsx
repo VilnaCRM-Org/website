@@ -157,6 +157,37 @@ describe('ApiDocumentation', () => {
       document.head.append(block);
     }
 
+    type HidingPlugin = {
+      wrapComponents: { authorizeBtn: () => () => null; authorizeOperationBtn: () => () => null };
+    };
+
+    function hidingPlugin(): HidingPlugin | undefined {
+      const plugins = (mockSwaggerUi.props[mockSwaggerUi.props.length - 1]?.plugins ??
+        []) as Partial<HidingPlugin>[];
+      return plugins.find(plugin => plugin.wrapComponents?.authorizeBtn) as
+        | HidingPlugin
+        | undefined;
+    }
+
+    it('hides the Authorize buttons while sign-up is closed', () => {
+      mockUseSwagger.mockReturnValue(hookState({ swaggerContent: content, loading: false }));
+
+      render(<ApiDocumentation />);
+
+      const plugin = hidingPlugin();
+      expect(plugin?.wrapComponents.authorizeBtn()()).toBeNull();
+      expect(plugin?.wrapComponents.authorizeOperationBtn()()).toBeNull();
+    });
+
+    it('keeps the Authorize buttons when sign-up is open', () => {
+      setSignUpSwitch(true);
+      mockUseSwagger.mockReturnValue(hookState({ swaggerContent: content, loading: false }));
+
+      render(<ApiDocumentation />);
+
+      expect(hidingPlugin()).toBeUndefined();
+    });
+
     function lastSubmitMethods(): unknown {
       return mockSwaggerUi.props[mockSwaggerUi.props.length - 1]?.supportedSubmitMethods;
     }
