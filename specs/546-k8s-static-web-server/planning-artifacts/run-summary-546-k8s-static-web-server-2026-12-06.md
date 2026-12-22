@@ -763,3 +763,37 @@ before the swap fails; a positional argument is dropped silently when the matchi
 given; a mounted file can lower the environment from `production` and so disable the loopback
 guard (intended and tested, recheck when S7.8 and S19.5 wire the production ConfigMap); a
 file-supplied `sentryDsn` is not trimmed while the env value is.
+
+## S19.7 delivery: website#577 (org issue #586), 2026-12-21
+
+Stacked on website#575 (S19.3), because S19.7 builds on the served-root builder and its retention
+manifest; retarget to `main` after #575 merges. Only qlty and snyk run on a PR whose base is not
+`main`, so the gate ran before full CI, and the container test ran on this host instead
+(`make build-image SERVING_PREDECESSOR=` then `make test-image` on `878d2b49`: read-only root, user
+65532, serving spec 112 passed). Full CI follows the retarget.
+
+Decisions, one line each:
+
+- Serving image is the GHCR static-web-server pin with uid 65532: the owner asked for a pinned,
+  non-root image from an accepted registry.
+- `production` (serve-based) stays for the test stacks: the suites move onto the image with the
+  S19.1 init-container follow-up (website#576), so baselines stay unchanged here.
+- Publish is off behind `vars.WEBSITE_PUBLISH_ENABLED`: the pinned org workflow has no public key
+  yet, so it would fail and alert on every push to `main`.
+- PR image builds use no predecessor: the lineage head always has an open entry, and a PR has no
+  end-of-service time.
+- S19.7 tasks not done here are listed in `docs/serving.md` "Not in this PR" with owners; the PR
+  says `Refs #586`, not `Closes`.
+- CodeRabbit is not requested: owner rule, the review gate is local only.
+
+### Final gate (FR/NFR reviewer and code review at high effort, both on Opus)
+
+| Iteration | Head       | FR/NFR | Code review | Findings fixed |
+| --------- | ---------- | ------ | ----------- | -------------- |
+| 1         | `823ee32f` | FAIL (6: untracked S19.7 tasks, publish red on `main`, no image evidence, three doc items) | FAIL (3 important: publish red and alerting, predecessor check fails open, default build fails once `release.yaml` exists; 6 nits) | All in `878d2b49` |
+| 2         | `878d2b49` | PASS (0 new findings) | PASS (0 important; 2 nits, 1 pre-existing) | None needed |
+
+Iteration-2 nits (not blocking): the switch-on steps must also flip the bats test that asserts
+publish is off; the `build-image` error should say the aborted flag is needed in addition to the
+end-of-service time; the shared docker stub in `tests/bats/test_helper.bash` drains stdin and hangs
+under a held-open pipe (pre-existing; CI is unaffected).

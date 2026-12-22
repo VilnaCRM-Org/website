@@ -50,7 +50,8 @@ setup() {
 # elsewhere on the line cannot silently break what this file actually executes below.
 extract_cmd_script() {
   local line
-  line="$(grep '^CMD ' "$DOCKERFILE")"
+  # The production stage's shell CMD; the published serving stage ends in its own exec-form CMD.
+  line="$(grep '^CMD \["sh"' "$DOCKERFILE")"
   node -e '
     const line = process.argv[1];
     const arr = JSON.parse(line.replace(/^CMD /, ""));
@@ -151,7 +152,7 @@ HTML
 @test "the production stage's ENV RUNTIME_ENVIRONMENT line sits before the CMD" {
   local env_line cmd_line
   env_line="$(grep -n '^ENV RUNTIME_ENVIRONMENT=production' "$DOCKERFILE" | cut -d: -f1)"
-  cmd_line="$(grep -n '^CMD ' "$DOCKERFILE" | cut -d: -f1)"
+  cmd_line="$(grep -n '^CMD \["sh"' "$DOCKERFILE" | cut -d: -f1)"
   [ -n "$env_line" ]
   [ -n "$cmd_line" ]
   [ "$env_line" -lt "$cmd_line" ]

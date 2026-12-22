@@ -1,0 +1,303 @@
+#!/usr/bin/env bats
+#
+# Contract of the static-web-server image and its publish path (S19.7, issue #586): the
+# publish workflow calls the org reusable workflow by commit SHA with least privilege, the
+# website carries no promote workflow, the image's last stage is the GHCR server, and the
+# container-test entry points exist. Behaviour of the image itself is proved by
+# scripts/ci/test-image.sh (make test-image), which needs host Docker.
+#
+# Scenario classes: positive (the contract holds), negative (a promote workflow, a mutable
+# ref, a static credential or an arm64-only assumption would fail), boundary (the release
+# file is ignored by the trigger). Not applicable: loading/retry/timeout states.
+
+load './test_helper.bash'
+
+workflow_json() {
+  PROJECT_ROOT="$PROJECT_ROOT" node -e '
+    const yaml = require(process.env.PROJECT_ROOT + "/node_modules/js-yaml");
+    const fs = require("fs");
+    const doc = yaml.load(fs.readFileSync(process.argv[1], "utf8")) || {};
+    doc.triggers = doc.on !== undefined ? doc.on : doc.true;
+    process.stdout.write(JSON.stringify(doc));
+  ' "$1"
+}
+
+setup() {
+  PUBLISH="$PROJECT_ROOT/.github/workflows/publish.yml"
+  IMAGE_TESTING="$PROJECT_ROOT/.github/workflows/image-testing.yml"
+  PUBLISH_DOC="$BATS_TEST_TMPDIR/publish.json"
+  IMAGE_TESTING_DOC="$BATS_TEST_TMPDIR/image-testing.json"
+  workflow_json "$PUBLISH" > "$PUBLISH_DOC"
+  workflow_json "$IMAGE_TESTING" > "$IMAGE_TESTING_DOC"
+}
+
+@test "publish.yml calls the org service-publish workflow pinned by a full commit SHA" {
+  run jq -r '.jobs.publish.uses' "$PUBLISH_DOC"
+  [[ "$output" =~ ^VilnaCRM-Org/bootstrap-infrastructure/\.github/workflows/service-publish\.yml@[0-9a-f]{40}$ ]]
+}
+
+@test "every reusable workflow and action either workflow uses is pinned to a 40-character lowercase SHA" {
+  local doc refs ref
+  for doc in "$PUBLISH_DOC" "$IMAGE_TESTING_DOC"; do
+    refs="$(jq -r '[.jobs[] | (.uses // empty), (.steps[]? | .uses // empty)] | .[]' "$doc")"
+    [ -n "$refs" ]
+    while IFS= read -r ref; do
+      [[ "$ref" =~ @[0-9a-f]{40}$ ]] || { echo "not SHA-pinned: $ref"; return 1; }
+    done <<<"$refs"
+  done
+}
+
+@test "publish.yml runs on pushes to main only and ignores exactly the release file" {
+  [ "$(jq -c '.triggers | keys' "$PUBLISH_DOC")" = '["push"]' ]
+  [ "$(jq -c '.triggers.push.branches' "$PUBLISH_DOC")" = '["main"]' ]
+  [ "$(jq -c '.triggers.push["paths-ignore"]' "$PUBLISH_DOC")" = '["deploy/chart/release.yaml"]' ]
+  [ "$(jq -r '.triggers.push | has("paths")' "$PUBLISH_DOC")" = "false" ]
+}
+
+@test "publish.yml grants nothing at workflow level and exactly what each job needs" {
+  [ "$(jq -c '.permissions' "$PUBLISH_DOC")" = '{}' ]
+  [ "$(jq -cS '.jobs.publish.permissions' "$PUBLISH_DOC")" = '{"contents":"read","id-token":"write","packages":"write"}' ]
+  [ "$(jq -cS '.jobs.smoke.permissions' "$PUBLISH_DOC")" = '{"contents":"read","packages":"read"}' ]
+  [ "$(jq -r '.jobs | keys | join(",")' "$PUBLISH_DOC")" = "publish,smoke" ]
+}
+
+@test "publish.yml uses no static or AWS credential" {
+  run grep -Ei 'aws[-_]?access[-_]?key|aws[-_]?secret|aws[-_]?session[-_]?token|role-to-assume|configure-aws-credentials' "$PUBLISH"
+  [ "$status" -eq 1 ]
+  run jq -r '.jobs.publish.secrets | keys | join(",")' "$PUBLISH_DOC"
+  [ "$output" = "COSIGN_PASSWORD,COSIGN_PRIVATE_KEY" ]
+}
+
+@test "the website carries no promote or release-PR workflow (org-owned)" {
+  [ ! -e "$PROJECT_ROOT/.github/workflows/promote.yml" ]
+  [ ! -e "$PROJECT_ROOT/.github/workflows/release-pr.yml" ]
+}
+
+@test "the smoke job verifies the keyless signature of the reusable workflow after logging in to GHCR" {
+  verify="$(jq -r '.jobs.smoke.steps[] | select(.name == "Verify the keyless signature of the digest") | .run' "$PUBLISH_DOC")"
+  [ "$(grep -c 'cosign verify' <<<"$verify")" = "1" ]
+  grep -qF -- '--certificate-oidc-issuer https://token.actions.githubusercontent.com' <<<"$verify"
+  grep -qF -- '--certificate-identity "https://github.com/VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml@${SIGNER_REF}"' <<<"$verify"
+  grep -qF -- '--certificate-github-workflow-repository "$GITHUB_REPOSITORY"' <<<"$verify"
+  grep -qF -- '--certificate-github-workflow-ref refs/heads/main' <<<"$verify"
+  grep -qF -- '--certificate-github-workflow-trigger push' <<<"$verify"
+  grep -qF -- '"${IMAGE}@${DIGEST}"' <<<"$verify"
+  # The signer ref is the pinned reusable workflow's SHA, and login precedes verification.
+  [ "$(jq -r '.jobs.smoke.env.SIGNER_REF' "$PUBLISH_DOC")" = "$(jq -r '.jobs.publish.uses | split("@")[1]' "$PUBLISH_DOC")" ]
+  [ "$(jq -r '[.jobs.smoke.steps[].name] | index("Log in to GHCR") < index("Verify the keyless signature of the digest")' "$PUBLISH_DOC")" = "true" ]
+  run grep -F 'scripts/ci/test-image.sh "${IMAGE}@${DIGEST}"' "$PUBLISH"
+  [ "$status" -eq 0 ]
+}
+
+@test "the image-testing workflow runs on every pull request to main, with read-only contents and no path filter" {
+  [ "$(jq -c '.triggers | keys' "$IMAGE_TESTING_DOC")" = '["pull_request"]' ]
+  [ "$(jq -c '.triggers.pull_request.branches' "$IMAGE_TESTING_DOC")" = '["main"]' ]
+  [ "$(jq -r '.triggers.pull_request | has("paths") or has("paths-ignore")' "$IMAGE_TESTING_DOC")" = "false" ]
+  [ "$(jq -cS '.permissions' "$IMAGE_TESTING_DOC")" = '{"contents":"read"}' ]
+  [ "$(jq -r '[.jobs[] | has("permissions")] | any' "$IMAGE_TESTING_DOC")" = "false" ]
+  run jq -r '[.jobs.image.steps[].run // empty | select(test("^make (build-image( SERVING_PREDECESSOR=)?|test-image)$"))] | length' "$IMAGE_TESTING_DOC"
+  [ "$output" = "2" ]
+}
+
+@test "the Dockerfile's last stage is the non-root GHCR server with the baked root and manifest" {
+  last_stage="$(awk '/^FROM /{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' "$PROJECT_ROOT/Dockerfile")"
+  [[ "$last_stage" == *"FROM ghcr.io/static-web-server/static-web-server:"* ]]
+  [[ "$last_stage" == *"USER 65532:65532"* ]]
+  [[ "$last_stage" == *"EXPOSE 8080"* ]]
+  [[ "$last_stage" == *"COPY --from=served-root /srv/website /srv/website"* ]]
+}
+
+@test "the production stage is no longer the default target but stays buildable by name" {
+  run grep -E '^FROM .* AS production$' "$PROJECT_ROOT/Dockerfile"
+  [ "$status" -eq 0 ]
+  last_from="$(grep -E '^FROM ' "$PROJECT_ROOT/Dockerfile" | tail -1)"
+  [[ "$last_from" != *"AS production"* ]]
+}
+
+@test "make build-image builds linux/amd64 only and feeds the predecessor from the release file" {
+  run make -s -n -C "$PROJECT_ROOT" build-image SERVING_PREDECESSOR=ghcr.io/vilnacrm-org/website@sha256:deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"--platform linux/amd64"* ]]
+  [[ "$output" != *"linux/arm64"* ]]
+  [[ "$output" == *"--build-context \"predecessor=docker-image://ghcr.io/vilnacrm-org/website@sha256:deadbeef"* ]]
+  [[ "$output" == *"PREDECESSOR_DIGEST=sha256:deadbeef"* ]]
+}
+
+@test "make build-image without a release file builds with no predecessor context" {
+  run make -s -n -C "$PROJECT_ROOT" build-image SERVING_RELEASE_FILE=/nonexistent/release.yaml
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"--build-context"* ]]
+}
+
+@test "make build-image reads the lineage head digest from the release file" {
+  printf 'image:\n  repository: ghcr.io/vilnacrm-org/website\n  digest: sha256:%s\n' \
+    "$(printf 'ab%.0s' $(seq 32))" > "$BATS_TEST_TMPDIR/release.yaml"
+  run make -s -n -C "$PROJECT_ROOT" build-image SERVING_RELEASE_FILE="$BATS_TEST_TMPDIR/release.yaml"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"docker-image://ghcr.io/vilnacrm-org/website@sha256:abab"* ]]
+}
+
+@test "the container test runs the image read-only as 65532 on the default bridge" {
+  run grep -E -- '--read-only --user 65532:65532 --cap-drop ALL' "$PROJECT_ROOT/scripts/ci/test-image.sh"
+  [ "$status" -eq 0 ]
+  run grep -E -- '--network bridge' "$PROJECT_ROOT/scripts/ci/test-image.sh"
+  [ "$status" -eq 0 ]
+}
+
+@test "test-image.sh pulls the Traefik edge from the digest-identical mirror when ECR_MIRROR=always" {
+  setup_stub_dir
+  create_docker_stub
+  ECR_MIRROR=always run bash "$PROJECT_ROOT/scripts/ci/test-image.sh" website-sws:local
+  digest="$(awk '/image:.*traefik/ {sub(/.*@/, "", $2); print $2; exit}' "$PROJECT_ROOT/docker-compose.serving.yml")"
+  grep -qxF "docker pull mirror.gcr.io/library/traefik@$digest" "$COMMAND_LOG"
+  run grep -F 'public.ecr.aws' "$COMMAND_LOG"
+  [ "$status" -eq 1 ]
+}
+
+@test "test-image.sh with ECR_MIRROR=probe falls back to the mirror only when ECR refuses the edge" {
+  setup_stub_dir
+  cat > "$STUB_BIN_DIR/docker" <<'EOF'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "${COMMAND_LOG:?}"
+[[ "$*" == "pull public.ecr.aws/"* ]] && exit 1
+exit 0
+EOF
+  chmod +x "$STUB_BIN_DIR/docker"
+  ECR_MIRROR=probe run bash "$PROJECT_ROOT/scripts/ci/test-image.sh" website-sws:local
+  grep -q '^docker pull public\.ecr\.aws/docker/library/traefik' "$COMMAND_LOG"
+  grep -q '^docker pull mirror\.gcr\.io/library/traefik@sha256:' "$COMMAND_LOG"
+}
+
+@test "test-image.sh pulls nothing for the edge when ECR_MIRROR is off" {
+  setup_stub_dir
+  create_docker_stub
+  ECR_MIRROR=off run bash "$PROJECT_ROOT/scripts/ci/test-image.sh" website-sws:local
+  run grep -E '^docker pull ' "$COMMAND_LOG"
+  [ "$status" -eq 1 ]
+}
+
+# The served-root stage's version.json writer: the commit is `unknown` or a 40-hex SHA, and the
+# document is JSON-encoded, never interpolated. The script runs on a copy whose /srv/website
+# points into the test directory (and so does /predecessor); the builder it ends in records its
+# arguments instead of running.
+run_version_writer() {
+  local work="$BATS_TEST_TMPDIR/app"
+  rm -rf "$work"
+  mkdir -p "$work/out" "$work/scripts/ci"
+  echo '<html></html>' > "$work/out/index.html"
+  echo '{"version":"1.2.3"}' > "$work/package.json"
+  printf '%s\n' "import {writeFileSync} from 'node:fs'; writeFileSync('$work/builder-args.json', JSON.stringify(process.argv.slice(2)));" \
+    > "$work/scripts/ci/build-served-root.mjs"
+  mkdir -p "$work/predecessor"
+  if [ -n "${PREDECESSOR_FIXTURE:-}" ]; then
+    mkdir -p "$work/predecessor/srv/website/site"
+    [ "$PREDECESSOR_FIXTURE" = manifest ] && echo '{}' > "$work/predecessor/srv/website/retention-manifest.json"
+    [ "$PREDECESSOR_FIXTURE" = site-only ] && echo x > "$work/predecessor/srv/website/site/index.html"
+  fi
+  sed -e "s#/predecessor#$work/predecessor#g" -e "s#\([^r]\)/srv/website#\1$work/srv/website#g" \
+    "$PROJECT_ROOT/scripts/ci/build-served-root-image.sh" > "$work/writer.sh"
+  cd "$work"
+  COMMIT_SHA="$1" SOURCE_DATE='2026-12-21T00:00:00Z' bash writer.sh
+}
+
+@test "build-served-root-image.sh writes version.json with a 40-hex commit as valid JSON" {
+  sha="$(printf 'ab%.0s' $(seq 20))"
+  run run_version_writer "$sha"
+  [ "$status" -eq 0 ]
+  jq -e --arg sha "$sha" '.commit == $sha and .version == "1.2.3" and .builtAt == "2026-12-21T00:00:00Z"' \
+    "$BATS_TEST_TMPDIR/app/out/version.json"
+}
+
+@test "build-served-root-image.sh records unknown for a build with no commit" {
+  run run_version_writer unknown
+  [ "$status" -eq 0 ]
+  jq -e '.commit == "unknown"' "$BATS_TEST_TMPDIR/app/out/version.json"
+}
+
+@test "build-served-root-image.sh refuses a COMMIT_SHA that is neither unknown nor a 40-hex SHA" {
+  local bad
+  for bad in 'abc' 'ABCDEF0123456789ABCDEF0123456789ABCDEF01' '", "x": "y' "$(printf 'a%.0s' $(seq 41))"; do
+    run run_version_writer "$bad"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"COMMIT_SHA must be"* ]]
+    [ ! -e "$BATS_TEST_TMPDIR/app/out/version.json" ]
+  done
+}
+
+# The predecessor branch of the same script: an image that was asked for must be consumed or the
+# build fails, never silently built without its retained chunks.
+@test "build-served-root-image.sh passes a present predecessor manifest, digest and end of service to the builder" {
+  PREDECESSOR_FIXTURE=manifest PREDECESSOR_DIGEST="sha256:$(printf 'cd%.0s' $(seq 32))" \
+    PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z PREDECESSOR_ABORTED=1 \
+    run run_version_writer unknown
+  [ "$status" -eq 0 ]
+  jq -e 'index("--predecessor-digest") as $i | .[$i + 1] | startswith("sha256:cdcd")' "$BATS_TEST_TMPDIR/app/builder-args.json"
+  jq -e 'index("--predecessor-end-of-service") as $i | .[$i + 1] == "2026-12-20T10:00:00Z"' "$BATS_TEST_TMPDIR/app/builder-args.json"
+  jq -e 'index("--predecessor-aborted") != null and index("--predecessor-manifest") != null' "$BATS_TEST_TMPDIR/app/builder-args.json"
+}
+
+@test "build-served-root-image.sh refuses a supplied predecessor manifest without a digest" {
+  PREDECESSOR_FIXTURE=manifest run run_version_writer unknown
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"PREDECESSOR_DIGEST is required"* ]]
+}
+
+@test "build-served-root-image.sh fails closed when a predecessor digest is given but its manifest is missing" {
+  PREDECESSOR_FIXTURE=site-only PREDECESSOR_DIGEST="sha256:$(printf 'cd%.0s' $(seq 32))" run run_version_writer unknown
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"has no"*"retention-manifest.json"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/app/builder-args.json" ]
+}
+
+@test "build-served-root-image.sh fails closed when /predecessor is non-empty but holds no manifest" {
+  PREDECESSOR_FIXTURE=site-only run run_version_writer unknown
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"refusing to build without its retained chunks"* ]]
+}
+
+@test "build-served-root-image.sh builds with no predecessor when /predecessor is empty and no digest is given" {
+  run run_version_writer unknown
+  [ "$status" -eq 0 ]
+  jq -e 'index("--predecessor") == null and index("--predecessor-aborted") == null' "$BATS_TEST_TMPDIR/app/builder-args.json"
+}
+
+@test "publish.yml is off until WEBSITE_PUBLISH_ENABLED is true, for both jobs" {
+  [ "$(jq -r '.jobs.publish.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
+  [ "$(jq -r '.jobs.smoke.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
+}
+
+@test "ci-health-alerts does not watch publish while it is switched off" {
+  run jq -e '.triggers.workflow_run.workflows | index("publish")' \
+    <(workflow_json "$PROJECT_ROOT/.github/workflows/ci-health-alerts.yml")
+  [ "$status" -ne 0 ]
+}
+
+@test "image-testing builds without a predecessor, on a pinned runner image" {
+  run jq -r '.jobs.image.steps[].run // empty | select(test("^make build-image"))' "$IMAGE_TESTING_DOC"
+  [ "$output" = "make build-image SERVING_PREDECESSOR=" ]
+  [ "$(jq -r '.jobs.image."runs-on"' "$IMAGE_TESTING_DOC")" = "ubuntu-24.04" ]
+}
+
+@test "make build-image refuses a predecessor with no end of service before invoking docker" {
+  run make -s -C "$PROJECT_ROOT" build-image \
+    SERVING_PREDECESSOR="ghcr.io/vilnacrm-org/website@sha256:$(printf 'ab%.0s' $(seq 32))"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"needs SERVING_PREDECESSOR_END_OF_SERVICE"* ]]
+  [[ "$output" == *"SERVING_PREDECESSOR_ABORTED=1"* ]]
+}
+
+@test "make build-image passes the end of service and the aborted flag to the build" {
+  run make -s -n -C "$PROJECT_ROOT" build-image \
+    SERVING_PREDECESSOR="ghcr.io/vilnacrm-org/website@sha256:$(printf 'ab%.0s' $(seq 32))" \
+    SERVING_PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z SERVING_PREDECESSOR_ABORTED=1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'--build-arg "PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z"'* ]]
+  [[ "$output" == *'--build-arg "PREDECESSOR_ABORTED=1"'* ]]
+}
+
+@test "make build-image with an empty SERVING_PREDECESSOR builds with no predecessor even when a release file exists" {
+  printf 'image:\n  digest: sha256:%s\n' "$(printf 'ab%.0s' $(seq 32))" > "$BATS_TEST_TMPDIR/release.yaml"
+  run make -s -n -C "$PROJECT_ROOT" build-image SERVING_RELEASE_FILE="$BATS_TEST_TMPDIR/release.yaml" SERVING_PREDECESSOR=
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"--build-context"* ]]
+}
