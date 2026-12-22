@@ -12,7 +12,7 @@
  * shape) are exercised here directly so the integration layer's 100% coverage
  * threshold covers the whole module, not just its happy path.
  */
-import { RUNTIME_CONFIG_ELEMENT_ID } from '@/config/runtime/constants';
+import { RUNTIME_CONFIG_ELEMENT_ID, RUNTIME_CONFIG_SCRIPT_SRC } from '@/config/runtime/constants';
 import { NEUTRAL_RUNTIME_CONFIG } from '@/config/runtime/defaults';
 import { resolveDocumentRuntimeConfig } from '@/config/runtime/document-runtime-config';
 import { buildRuntimeConfigFromEnv, RUNTIME_ENV_VAR_NAMES } from '@/config/runtime/from-env';
@@ -110,6 +110,12 @@ describe('runtime config schema validation (integration)', () => {
       expect(() => validateRuntimeConfig({ ...VALID_CONFIG, analyticsId })).toThrow(/analyticsId/);
     }
   );
+});
+
+describe('the mounted config script (integration, S19.5)', () => {
+  it('is served from the public layout directory', () => {
+    expect(RUNTIME_CONFIG_SCRIPT_SRC).toBe('/layout/runtime-config.js');
+  });
 });
 
 describe('RUNTIME_ENV_VAR_NAMES (integration, #571 item 3)', () => {
