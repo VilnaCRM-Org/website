@@ -38,6 +38,7 @@ const INTEGRATION_RUNTIME_CONFIG: RuntimeConfig = {
   sentryTracesSampleRate: '',
   analyticsId: '',
   tracePropagationTargets: [],
+  signUpEnabled: true,
 };
 
 const serializedConfig: string = serializeRuntimeConfig(INTEGRATION_RUNTIME_CONFIG);

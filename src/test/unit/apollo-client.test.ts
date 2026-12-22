@@ -28,6 +28,7 @@ jest.mock('../../config/runtime/source', () => ({
     sentryTracesSampleRate: '',
     analyticsId: '',
     tracePropagationTargets: [],
+    signUpEnabled: false,
   }),
 }));
 
