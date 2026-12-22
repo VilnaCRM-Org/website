@@ -16,6 +16,7 @@ export const NOT_FOUND_CACHE: string = 'public, max-age=60';
 export const HASHED_MISS_CACHE: string = 'no-store';
 export const CLASS_1_CACHE: string = 'public, max-age=31536000, immutable';
 export const CLASS_2_CACHE: string = 'public, max-age=0, must-revalidate';
+export const UNCACHED: string = 'no-store';
 
 /** Methods the static server must never advertise in `Allow` (WEB-FR-11). */
 export const FORBIDDEN_ALLOW: readonly string[] = ['POST', 'PUT', 'PATCH', 'DELETE', 'TRACE'];

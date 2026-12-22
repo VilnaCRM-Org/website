@@ -205,15 +205,19 @@ function readExtensions(value) {
   return Object.freeze([...extensions]);
 }
 
-function readCacheClasses(value) {
+function readCacheClasses(value, files) {
   const classes = requireObject(value, 'policy.cacheClasses');
   const revalidate = requireObject(classes.revalidate, 'policy.cacheClasses.revalidate');
   const immutable = requireObject(classes.immutable, 'policy.cacheClasses.immutable');
+  const uncached = requireObject(classes.uncached, 'policy.cacheClasses.uncached');
   if (revalidate.source !== REVALIDATE_SOURCE) {
     throw new Error(`policy.cacheClasses.revalidate.source must be "${REVALIDATE_SOURCE}"`);
   }
   if (!IMMUTABLE_SOURCE.test(immutable.source)) {
     throw new Error('policy.cacheClasses.immutable.source must be an absolute "/dir/**" glob');
+  }
+  if (!files.includes(uncached.source)) {
+    throw new Error('policy.cacheClasses.uncached.source must be an entry of policy.files');
   }
   return Object.freeze({
     revalidate: Object.freeze({
@@ -229,6 +233,10 @@ function readCacheClasses(value) {
         immutable.cacheControl,
         'policy.cacheClasses.immutable.cacheControl'
       ),
+    }),
+    uncached: Object.freeze({
+      source: uncached.source,
+      cacheControl: requireText(uncached.cacheControl, 'policy.cacheClasses.uncached.cacheControl'),
     }),
   });
 }
@@ -297,7 +305,7 @@ export class ServingPolicy {
     this.directories = readDirectories(raw.directories);
     this.files = readFiles(raw.files);
     this.extensions = readExtensions(raw.extensions);
-    this.cacheClasses = readCacheClasses(raw.cacheClasses);
+    this.cacheClasses = readCacheClasses(raw.cacheClasses, this.files);
     this.notFound = readNotFound(raw.notFound);
     this.server = readServer(raw.server);
     Object.freeze(this);
@@ -341,7 +349,7 @@ export class HeaderSet {
   }
 
   rules() {
-    const { revalidate, immutable } = this.policy.cacheClasses;
+    const { revalidate, immutable, uncached } = this.policy.cacheClasses;
     const { cacheControl, hashedMissCacheControl } = this.policy.notFound;
     return [
       {
@@ -349,6 +357,7 @@ export class HeaderSet {
         headers: [...this.security, ['cache-control', revalidate.cacheControl]],
       },
       { source: immutable.source, headers: [['cache-control', immutable.cacheControl]] },
+      { source: uncached.source, headers: [['cache-control', uncached.cacheControl]] },
       { source: ERROR_PATH_PAGE, headers: [['cache-control', cacheControl]] },
       { source: ERROR_PATH_STATIC, headers: [['cache-control', hashedMissCacheControl]] },
     ];
