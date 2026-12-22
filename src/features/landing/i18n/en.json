@@ -171,6 +171,10 @@
         "label": "Leave this field empty"
       },
       "error_text": "There was an error. Please check again"
+    },
+    "closed": {
+      "heading": "Registration will open later",
+      "text": "Thank you for your interest in VilnaCRM."
     }
   },
   "notifications": {

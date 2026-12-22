@@ -82,7 +82,7 @@ Modelled on the crm `app-config-source` / `app-config-schema` split: one depende
 reader on the paint path, one schema-validated layer used off that path.
 
 - `types.ts` — the `RuntimeConfig` shape: `graphqlApiUrl`, `sentryDsn`,
-  `sentryTracesSampleRate`, `analyticsId`, `tracePropagationTargets`.
+  `sentryTracesSampleRate`, `analyticsId`, `tracePropagationTargets`, `signUpEnabled`.
 - `constants.ts` — `RUNTIME_CONFIG_ELEMENT_ID`, the id of the inline data block.
 - `defaults.ts` — `NEUTRAL_RUNTIME_CONFIG`, the non-production placeholder values the build
   embeds (`graphqlApiUrl` points at `runtime-config-not-rendered.invalid`, everything else
@@ -639,3 +639,30 @@ the real script; and the one existing assertion that depended on the Make-resolv
 `RUNTIME_GRAPHQL_API_URL` defaulting to the local Apollo mock
 (`tests/bats/makefile_targets.bats`) was updated to the new, confirmed-against-a-real-`make`
 value instead.
+
+## Sign-up switch
+
+`signUpEnabled` (`RUNTIME_SIGN_UP_ENABLED`, chart value `runtimeConfig.signUpEnabled`) says
+whether the sign-up form is offered. It exists because the site can launch before the user API
+does: a form that can only fail must not be shown.
+
+- **Fail safe.** Only the boolean `true` in the data block opens sign-up. A missing, mistyped
+  (`"true"`, `1`, `null`) or unparsable value keeps it closed, and the other settings are still
+  read (`readRuntimeConfig`). `RUNTIME_SIGN_UP_ENABLED` opens it only as the word `true`
+  (case and surrounding spaces ignored). The image default is closed; `.env`, the host stack and
+  the compose `prod` stack open it so the e2e and visual suites keep exercising the form.
+- **Closed.** The landing page shows a notice (`sign_up.closed.*` in the landing i18n files) in
+  place of the heading, social buttons and form. The form component is never rendered, so no
+  mutation and no request to the API can start. The notice keeps the `id="signUp"` heading, so
+  the "Try it out" and similar `#signUp` links still lead to it.
+- **First paint.** The static export always contains the closed notice, so a visitor without
+  JavaScript, and any visitor while the setting is closed, sees it from the first paint. The page
+  reads the value with `useSyncExternalStore` (server value `false`), so hydration matches the
+  HTML. When the setting is open, `public/layout/sign-up-switch.js` runs right after
+  `runtime-config.js` and marks `<html data-sign-up="on">`; the stylesheet then hides the notice
+  and reserves the form's space until hydration replaces it, so the form does not push the page
+  down. Both scripts are deferred like every `beforeInteractive` script; the notice can show for a
+  moment on a very slow first paint, never the other way round (never a form that is meant to
+  be closed).
+- **Opening it later.** Set `runtimeConfig.signUpEnabled: true` in `values-<environment>.yaml`,
+  review and apply it: the ConfigMap changes and the pods restart, no new image.

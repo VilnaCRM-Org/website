@@ -1,8 +1,11 @@
 import { MockedProvider } from '@apollo/client/testing/react';
 import { render, screen } from '@testing-library/react';
 import i18n, { t, TFunction } from 'i18next';
+import { renderToString } from 'react-dom/server';
 import { I18nextProvider } from 'react-i18next';
 
+import { RUNTIME_CONFIG_ELEMENT_ID } from '../../config/runtime/constants';
+import SIGNUP_MUTATION from '../../features/landing/api/service/userService';
 import AuthSection from '../../features/landing/components/auth-section/auth-section';
 import { socialLinks } from '../../features/landing/components/auth-section/constants';
 import { SocialLink } from '../../features/landing/types/authentication/social';
@@ -14,7 +17,102 @@ const authSectionSelector: string = 'section';
 const signupHeading: string = t('sign_up.vilna_text');
 const successTitleText: string = t('notifications.success.title');
 
-describe('AuthSection', () => {
+const closedHeading: string = t('sign_up.closed.heading');
+const closedText: string = t('sign_up.closed.text');
+
+function installRuntimeConfig(content: string): void {
+  document.getElementById(RUNTIME_CONFIG_ELEMENT_ID)?.remove();
+  const block: HTMLScriptElement = document.createElement('script');
+  block.type = 'application/json';
+  block.id = RUNTIME_CONFIG_ELEMENT_ID;
+  block.textContent = content;
+  document.head.append(block);
+}
+
+function runtimeConfigJson(signUpEnabled: unknown): string {
+  return JSON.stringify({
+    graphqlApiUrl: 'https://api.example.com/graphql',
+    sentryDsn: '',
+    sentryTracesSampleRate: '',
+    analyticsId: '',
+    tracePropagationTargets: [],
+    ...(signUpEnabled === undefined ? {} : { signUpEnabled }),
+  });
+}
+
+afterEach(() => {
+  document.getElementById(RUNTIME_CONFIG_ELEMENT_ID)?.remove();
+});
+
+describe('AuthSection with sign-up closed', () => {
+  const fetchMock: jest.Mock = jest.fn();
+  const mutationResult: jest.Mock = jest.fn(() => ({ data: {} }));
+
+  beforeEach(() => {
+    fetchMock.mockClear();
+    mutationResult.mockClear();
+    global.fetch = fetchMock;
+  });
+
+  function renderClosed(): void {
+    renderWithProviders(<AuthSection />, {
+      apolloMocks: [{ request: { query: SIGNUP_MUTATION }, result: mutationResult }],
+    });
+  }
+
+  function expectClosedNotice(): void {
+    expect(screen.getByRole('heading', { level: 2, name: closedHeading })).toHaveAttribute(
+      'id',
+      'signUp'
+    );
+    expect(screen.getByText(closedText)).toBeVisible();
+    expect(screen.queryByRole('form')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByText(signupHeading)).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mutationResult).not.toHaveBeenCalled();
+  }
+
+  it.each([
+    ['the switch is false', runtimeConfigJson(false)],
+    ['the switch is missing', runtimeConfigJson(undefined)],
+    ['the switch is the string "true"', runtimeConfigJson('true')],
+    ['the switch is the number 1', runtimeConfigJson(1)],
+    ['the block is not JSON', '{not json'],
+  ])('shows the notice and no form when %s', (_label, content) => {
+    installRuntimeConfig(content);
+
+    renderClosed();
+
+    expectClosedNotice();
+  });
+
+  it('shows the notice when there is no runtime config at all', () => {
+    renderClosed();
+
+    expectClosedNotice();
+  });
+
+  it('is what the static export ships even when the setting is open', () => {
+    installRuntimeConfig(runtimeConfigJson(true));
+
+    const html: string = renderToString(
+      <I18nextProvider i18n={i18n}>
+        <AuthSection />
+      </I18nextProvider>
+    );
+
+    expect(html).toContain(closedHeading);
+    expect(html).not.toContain('<form');
+  });
+});
+
+describe('AuthSection with sign-up open', () => {
+  beforeEach(() => {
+    installRuntimeConfig(runtimeConfigJson(true));
+  });
+
   it('renders without crashing', () => {
     const { container } = renderWithProviders(<AuthSection />);
 

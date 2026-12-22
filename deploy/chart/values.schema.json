@@ -98,7 +98,8 @@
         "sentryDsn",
         "sentryTracesSampleRate",
         "analyticsId",
-        "tracePropagationTargets"
+        "tracePropagationTargets",
+        "signUpEnabled"
       ],
       "properties": {
         "graphqlApiUrl": {
@@ -130,6 +131,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "signUpEnabled": {
+          "description": "Whether the sign-up form is offered; false shows a notice and sends no request.",
+          "type": "boolean"
         }
       }
     }

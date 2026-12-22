@@ -128,6 +128,22 @@ describe('the runtime config of the chart', () => {
     );
   });
 
+  it('starts with sign-up closed in both environments', () => {
+    expect(readChart('values-prod.yaml').runtimeConfig.signUpEnabled).toBe(false);
+    expect(readChart('values-test.yaml').runtimeConfig.signUpEnabled).toBe(false);
+  });
+
+  it('marks the page by a Script that follows the filled-in config', () => {
+    const source = readText('pages/_document.tsx');
+    const config = source.indexOf('<Script src={RUNTIME_CONFIG_SCRIPT_SRC}');
+    const marker = source.indexOf(
+      '<Script src={SIGN_UP_SWITCH_SCRIPT_SRC} strategy="beforeInteractive" />'
+    );
+
+    expect(config).toBeGreaterThan(-1);
+    expect(marker).toBeGreaterThan(config);
+  });
+
   it('loads through a Script that follows the data block', () => {
     const source = readText('pages/_document.tsx');
     const block = source.indexOf('id={RUNTIME_CONFIG_ELEMENT_ID}');

@@ -17,7 +17,7 @@ tests:
       - equal:
           path: data
           value:
-            RUNTIME_CONFIG_JS: 'document.getElementById("runtime-config").textContent = "{\"analyticsId\":\"\",\"graphqlApiUrl\":\"https://api.vilnacrm.com/graphql\",\"sentryDsn\":\"\",\"sentryTracesSampleRate\":\"\",\"tracePropagationTargets\":[]}";'
+            RUNTIME_CONFIG_JS: 'document.getElementById("runtime-config").textContent = "{\"analyticsId\":\"\",\"graphqlApiUrl\":\"https://api.vilnacrm.com/graphql\",\"sentryDsn\":\"\",\"sentryTracesSampleRate\":\"\",\"signUpEnabled\":false,\"tracePropagationTargets\":[]}";'
 
   - it: generates the test script from the structured values
     template: templates/all.yaml
@@ -28,7 +28,7 @@ tests:
       - equal:
           path: data
           value:
-            RUNTIME_CONFIG_JS: 'document.getElementById("runtime-config").textContent = "{\"analyticsId\":\"\",\"graphqlApiUrl\":\"https://api.vilnacrmtest.com/graphql\",\"sentryDsn\":\"\",\"sentryTracesSampleRate\":\"\",\"tracePropagationTargets\":[]}";'
+            RUNTIME_CONFIG_JS: 'document.getElementById("runtime-config").textContent = "{\"analyticsId\":\"\",\"graphqlApiUrl\":\"https://api.vilnacrmtest.com/graphql\",\"sentryDsn\":\"\",\"sentryTracesSampleRate\":\"\",\"signUpEnabled\":false,\"tracePropagationTargets\":[]}";'
 
   - it: accepts every setting filled in
     template: templates/all.yaml
@@ -43,7 +43,35 @@ tests:
     asserts:
       - matchRegex:
           path: data.RUNTIME_CONFIG_JS
-          pattern: '\\"sentryTracesSampleRate\\":0\.1,\\"tracePropagationTargets\\":\[\\"https://api\.vilnacrm\.com\\"\]'
+          pattern: '\\"sentryTracesSampleRate\\":0\.1,\\"signUpEnabled\\":false,\\"tracePropagationTargets\\":\[\\"https://api\.vilnacrm\.com\\"\]'
+
+  - it: opens sign-up from a reviewed values change
+    template: templates/all.yaml
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.signUpEnabled: true
+    documentSelector: { path: kind, value: ConfigMap }
+    asserts:
+      - matchRegex:
+          path: data.RUNTIME_CONFIG_JS
+          pattern: '\\"signUpEnabled\\":true,\\"tracePropagationTargets\\"'
+
+  - it: refuses a sign-up setting that is not a boolean
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.signUpEnabled: 'true'
+    asserts:
+      - failedTemplate: { errorPattern: signUpEnabled }
+
+  - it: refuses a missing sign-up setting
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.signUpEnabled: null
+    asserts:
+      - failedTemplate: { errorPattern: signUpEnabled }
 
   - it: refuses an API address in the other environment's zone
     values:

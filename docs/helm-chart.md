@@ -33,7 +33,8 @@ prod run the same image digest and no init container is needed. ADR
 
 Every visitor's browser runs this script, so nobody writes it by hand:
 
-- The five settings are fixed and all required. The chart refuses any other key and a script in
+- The six settings are fixed and all required (`signUpEnabled` is a boolean, see
+  [`runtime-config.md`](runtime-config.md#sign-up-switch)). The chart refuses any other key and a script in
   `vilna-service.config`.
 - `graphqlApiUrl` and `tracePropagationTargets` must be `https` addresses in the zone of the
   environment, `sentryDsn` an address at `sentry.io`, and `analyticsId` a Google Analytics id.

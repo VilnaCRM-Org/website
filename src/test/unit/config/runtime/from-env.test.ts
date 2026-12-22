@@ -8,10 +8,25 @@ describe('RUNTIME_ENV_VAR_NAMES', () => {
       sentryTracesSampleRate: 'RUNTIME_SENTRY_TRACES_SAMPLE_RATE',
       analyticsId: 'RUNTIME_ANALYTICS_ID',
       tracePropagationTargets: 'RUNTIME_TRACE_PROPAGATION_TARGETS',
+      signUpEnabled: 'RUNTIME_SIGN_UP_ENABLED',
     });
     expect(new Set(Object.values(RUNTIME_ENV_VAR_NAMES)).size).toBe(
       Object.values(RUNTIME_ENV_VAR_NAMES).length
     );
+  });
+});
+
+describe('buildRuntimeConfigFromEnv sign-up switch', () => {
+  it.each(['true', 'TRUE', ' true '])('opens sign-up for %p (positive)', value => {
+    expect(buildRuntimeConfigFromEnv({ RUNTIME_SIGN_UP_ENABLED: value }).signUpEnabled).toBe(true);
+  });
+
+  it.each(['', 'false', 'yes', '1', 'on', 'tru'])('keeps sign-up closed for %p (fail safe)', value => {
+    expect(buildRuntimeConfigFromEnv({ RUNTIME_SIGN_UP_ENABLED: value }).signUpEnabled).toBe(false);
+  });
+
+  it('keeps sign-up closed when the variable is unset (fail safe)', () => {
+    expect(buildRuntimeConfigFromEnv({}).signUpEnabled).toBe(false);
   });
 });
 
@@ -24,6 +39,7 @@ describe('buildRuntimeConfigFromEnv', () => {
         RUNTIME_SENTRY_TRACES_SAMPLE_RATE: '0.25',
         RUNTIME_ANALYTICS_ID: 'G-ABC123',
         RUNTIME_TRACE_PROPAGATION_TARGETS: 'https://a.example.com, https://b.example.com',
+        RUNTIME_SIGN_UP_ENABLED: 'true',
       })
     ).toEqual({
       graphqlApiUrl: 'https://api.example.com/graphql',
@@ -31,6 +47,7 @@ describe('buildRuntimeConfigFromEnv', () => {
       sentryTracesSampleRate: 0.25,
       analyticsId: 'G-ABC123',
       tracePropagationTargets: ['https://a.example.com', 'https://b.example.com'],
+      signUpEnabled: true,
     });
   });
 
@@ -41,6 +58,7 @@ describe('buildRuntimeConfigFromEnv', () => {
       sentryTracesSampleRate: '',
       analyticsId: '',
       tracePropagationTargets: [],
+      signUpEnabled: false,
     });
   });
 

@@ -1,0 +1,23 @@
+import { Box } from '@mui/material';
+import React from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { UiTypography } from '@/components';
+
+import styles from './styles';
+
+function SignUpClosed(): React.ReactElement {
+  const { t } = useTranslation();
+  return (
+    <Box sx={styles.wrapper}>
+      <UiTypography variant="h2" component="h2" sx={styles.title} id="signUp">
+        {t('sign_up.closed.heading')}
+      </UiTypography>
+      <UiTypography variant="bold22" component="p" sx={styles.text}>
+        {t('sign_up.closed.text')}
+      </UiTypography>
+    </Box>
+  );
+}
+
+export default SignUpClosed;

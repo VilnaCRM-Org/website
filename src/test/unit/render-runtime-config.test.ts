@@ -22,6 +22,7 @@ interface RuntimeConfig {
   sentryTracesSampleRate: number | '';
   analyticsId: string;
   tracePropagationTargets: string[];
+  signUpEnabled: boolean;
 }
 
 interface RunOptions {
@@ -53,6 +54,7 @@ const NEUTRAL_CONFIG: RuntimeConfig = {
   sentryTracesSampleRate: '',
   analyticsId: '',
   tracePropagationTargets: [],
+  signUpEnabled: false,
 };
 
 function htmlWithBlocks(blockCount: number, innerJson = '{}'): string {
@@ -132,6 +134,7 @@ describe('render-runtime-config script', () => {
           RUNTIME_SENTRY_TRACES_SAMPLE_RATE: '0.25',
           RUNTIME_ANALYTICS_ID: 'G-ABC123',
           RUNTIME_TRACE_PROPAGATION_TARGETS: 'https://a.example.com, https://b.example.com',
+          RUNTIME_SIGN_UP_ENABLED: 'true',
         })
       ).toEqual({
         graphqlApiUrl: 'https://api.example.com/graphql',
@@ -139,6 +142,7 @@ describe('render-runtime-config script', () => {
         sentryTracesSampleRate: 0.25,
         analyticsId: 'G-ABC123',
         tracePropagationTargets: ['https://a.example.com', 'https://b.example.com'],
+        signUpEnabled: true,
       });
     });
 
@@ -149,6 +153,7 @@ describe('render-runtime-config script', () => {
         sentryTracesSampleRate: '',
         analyticsId: '',
         tracePropagationTargets: [],
+        signUpEnabled: false,
       });
     });
   });
