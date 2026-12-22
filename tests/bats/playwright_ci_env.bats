@@ -206,7 +206,7 @@ upload_artifact_steps() {
 
 @test "the e2e and visual workflows publish the Playwright report on failure" {
   local workflow
-  for workflow in e2e-testing.yml visual-testing.yml; do
+  for workflow in browser-suites.yml; do
     run upload_artifact_steps "$PROJECT_ROOT/.github/workflows/$workflow"
     [ "$status" -eq 0 ]
     [ -n "$output" ]
@@ -214,12 +214,15 @@ upload_artifact_steps() {
     # Both keys must belong to the SAME upload step: an `if: always()` on one step and
     # a path of `playwright-report/` on another would leave failures unpublished. The
     # path is read through the helper's normalized `path-entry:` token, so the scalar
-    # form (visual-testing.yml) and the block list the flake gate added to
-    # e2e-testing.yml are both accepted — and neither is satisfied by a report path that
+    # form (the visual shards) and the block list the flake gate added to
+    # the e2e shards are both accepted — and neither is satisfied by a report path that
     # no longer includes `playwright-report/`.
     printf '%s\n' "$output" |
       grep -F 'path-entry: playwright-report/' |
       grep -qF 'if: always()'
+
+    # The e2e shards, the burn-in and the visual shards each publish one.
+    [ "$(printf '%s\n' "$output" | grep -F 'path-entry: playwright-report/' | grep -cF 'if: always()')" -ge 3 ]
   done
 }
 

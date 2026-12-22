@@ -488,17 +488,25 @@ HOST_STACK_CMD              = env PORT=$(NEXT_PUBLIC_PROD_PORT) \
                               BIN_DIR=$(BIN_DIR) \
                               $(HOST_STACK_SCRIPT)
 
+# SUITE_PREBUILT=1 (CI shards) runs the stack from images that `build-suite-images` built once
+# and `load-suite-images` restored: nothing is built, and a missing image fails instead of being
+# rebuilt behind the caller's back. The default keeps every local run building its own checkout.
+SUITE_PREBUILT              ?= 0
+SUITE_UP_NO_BUILD           = $(if $(filter 1,$(SUITE_PREBUILT)), --no-build)
+SUITE_WEB_BUILD             = $(if $(filter 1,$(SUITE_PREBUILT)), --no-build, --build)
+SUITE_IMAGES_ARCHIVE        ?= $(or $(RUNNER_TEMP),/tmp)/suite-images.tar.zst
+
 # Docker stays the default in every mode; only HOST_STACK=1 swaps these out.
 START_PROD_DEPS             = create-network $(ECR_MIRROR_PREREQ)
 define START_PROD_CMD
 node scripts/generateLocalization.mjs
-$(DOCKER_COMPOSE) $(COMMON_HEALTHCHECKS_FILE) $(DOCKER_COMPOSE_TEST_FILE) up -d && make wait-for-prod-health
+$(DOCKER_COMPOSE) $(COMMON_HEALTHCHECKS_FILE) $(DOCKER_COMPOSE_TEST_FILE) up -d$(SUITE_UP_NO_BUILD) && make wait-for-prod-health
 endef
 # `--build` keeps the image at the checkout under test: `up` alone would reuse an older one. The
 # build shares its stages with `prod`, so it adds only the last two.
 define START_SUITE_IMAGE_CMD
 bash scripts/ci/write-suite-image-mounts.sh "$(HOST_SITE_URL)" "$(SUITE_IMAGE_DIR)"
-$(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) up -d --build --force-recreate web
+$(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) up -d$(SUITE_WEB_BUILD) --force-recreate web
 @$(MAKE) --no-print-directory wait-for-suite-image
 endef
 STOP_PROD_CMD               = $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) --profile suite-image down
@@ -931,7 +939,7 @@ stop-serving: ## Stop the local static server and its edge (S19.3) — host-only
 test-serving: ## Run the live-server regression spec against the local static server and edge (S19.3) — host-only (needs host node_modules and Playwright)
 	env SERVING_DIRECT_URL="$(SERVING_DIRECT_URL)" SERVING_EDGE_URL="$(SERVING_EDGE_URL)" SERVING_SITE_ROOT="$(SERVING_SITE)" $(PLAYWRIGHT_BIN) test $(TEST_DIR_SERVING) --project=serving
 
-.PHONY: build-image test-image test-chart lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
+.PHONY: build-suite-images save-suite-images load-suite-images build-image test-image test-chart lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
 
 # The user-service inventory invariant (issue #381, F4): every consumer of the
 # upstream contracts — the GraphQL schema behind the Apollo mock and the OpenAPI
@@ -1415,6 +1423,22 @@ wait-for-suite-image: ## Wait until the published image serves its mounted runti
 		sleep 1; \
 	done
 	@echo "✅ The published image is ready"
+
+# One build per workflow run, shared by every shard: the images the e2e and visual suites open
+# (prod, web, playwright, apollo, mockoon) are built here once, instead of once per shard.
+build-suite-images: create-network $(ECR_MIRROR_PREREQ) ## Build every image of the e2e/visual stack once, for save-suite-images (CI)
+	node scripts/generateLocalization.mjs
+	$(DOCKER_COMPOSE) $(COMMON_HEALTHCHECKS_FILE) $(DOCKER_COMPOSE_TEST_FILE) --profile suite-image build
+
+save-suite-images: ## Write the built suite images to SUITE_IMAGES_ARCHIVE (zstd), for load-suite-images on another runner (CI)
+	@# No pipe into docker save: this recipe runs under sh, which has no pipefail, so a failed
+	@# `docker save` must stop the recipe itself rather than leave a truncated archive.
+	images="$$($(DOCKER_COMPOSE) $(COMMON_HEALTHCHECKS_FILE) $(DOCKER_COMPOSE_TEST_FILE) --profile suite-image config --images | sort -u)" && \
+	docker save -o "$(SUITE_IMAGES_ARCHIVE:.zst=)" $$images && \
+	zstd -T0 -3 -q -f -o "$(SUITE_IMAGES_ARCHIVE)" "$(SUITE_IMAGES_ARCHIVE:.zst=)"
+
+load-suite-images: ## Load the images written by save-suite-images from SUITE_IMAGES_ARCHIVE (CI shards; follow with SUITE_PREBUILT=1)
+	zstd -dc "$(SUITE_IMAGES_ARCHIVE)" | docker load
 
 stop-prod: ## Stop the production stack (the Docker test stack, or the host server under HOST_STACK=1)
 	$(STOP_PROD_CMD)

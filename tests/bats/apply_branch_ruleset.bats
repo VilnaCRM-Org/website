@@ -335,17 +335,17 @@ unguarded_required_dependents() {
   (cd "$PROJECT_ROOT" && node --input-type=module -e "
     import fs from 'node:fs';
     import yaml from 'js-yaml';
-    const file = process.argv[1] + '/mutation-testing.yml';
+    const file = process.argv[1] + '/browser-suites.yml';
     const doc = yaml.load(fs.readFileSync(file, 'utf8'));
-    doc.jobs.merge.steps = doc.jobs.merge.steps.filter(
-      step => !String(step.if ?? '').includes('needs.shard.result')
+    doc.jobs['visual-test'].steps = doc.jobs['visual-test'].steps.filter(
+      step => !String(step.if ?? '').includes('needs.visual.result')
     );
     fs.writeFileSync(file, yaml.dump(doc));
   " "$dir")
 
   run unguarded_required_dependents "$dir"
   [ "$status" -eq 0 ]
-  [ "$output" = 'merge and enforce gate (needs shard; fails closed on )' ]
+  [ "$output" = 'visual-test (needs images,visual; fails closed on images)' ]
 }
 
 @test "a required job that stops running after a failed dependency turns the guard red" {
@@ -354,15 +354,15 @@ unguarded_required_dependents() {
   (cd "$PROJECT_ROOT" && node --input-type=module -e "
     import fs from 'node:fs';
     import yaml from 'js-yaml';
-    const file = process.argv[1] + '/mutation-testing.yml';
+    const file = process.argv[1] + '/browser-suites.yml';
     const doc = yaml.load(fs.readFileSync(file, 'utf8'));
-    doc.jobs.merge.if = \"github.event_name == 'pull_request'\";
+    doc.jobs['visual-test'].if = \"github.event_name == 'pull_request'\";
     fs.writeFileSync(file, yaml.dump(doc));
   " "$dir")
 
   run unguarded_required_dependents "$dir"
   [ "$status" -eq 0 ]
-  [ "$output" = 'merge and enforce gate (needs shard; fails closed on shard)' ]
+  [ "$output" = 'visual-test (needs images,visual; fails closed on images,visual)' ]
 }
 
 @test "every pull-request check is either required or excluded with a reason, never both" {

@@ -1,15 +1,20 @@
 name: load testing
 
+# Nightly plus manual, not on pull requests: each K6 scenario costs a runner for 18 to 19
+# minutes (about 37 runner minutes per pull request) and measures the performance of the
+# built site, which only a change under src/, pages/, public/ or the Docker stack can move.
+# A red nightly run reaches the shared CI-health tracking issue (ci-health-alerts.yml).
 on:
-  pull_request:
-    branches:
-      - main
+  schedule:
+    - cron: '30 3 * * *'
+  workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A nightly run is a measurement; a newer trigger must not abort it mid-run.
+  cancel-in-progress: false
 
 jobs:
   load-testing:

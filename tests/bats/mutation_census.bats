@@ -308,30 +308,27 @@ setup() {
   [ ! -s "$COMMAND_LOG" ]
 }
 
-# --- workflow wiring -----------------------------------------------------------------
+# --- local-only wiring ----------------------------------------------------------------
+#
+# Mutation testing no longer runs on GitHub: not on pull requests (it cost about 35 runner
+# minutes each) and not nightly. The Stryker configuration, the Make targets, the census
+# merger and the tracker script below stay, and it runs through `make ci` and
+# `make test-mutation` on a developer's machine (docs/ci.md).
 
-@test "the census-report job hands the verdict to the tracker script exactly once and gates writes on main" {
-  local doc="$BATS_TEST_TMPDIR/mutation.json"
-  node -e '
-    const yaml = require(process.argv[2] + "/node_modules/js-yaml");
-    const fs = require("fs");
-    process.stdout.write(JSON.stringify(yaml.load(fs.readFileSync(process.argv[1], "utf8"))));
-  ' "$PROJECT_ROOT/.github/workflows/mutation-testing.yml" "$PROJECT_ROOT" >"$doc"
+@test "no GitHub workflow runs mutation testing" {
+  run grep -rlE 'test-mutation|merge-mutation-reports|mutation-census-issue|stryker|ci-mutation' \
+    "$PROJECT_ROOT/.github/workflows" "$PROJECT_ROOT/.github/actions"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ ! -e "$PROJECT_ROOT/.github/workflows/mutation-testing.yml" ]
+}
 
-  # Exactly one step runs the tracker script, and nothing else in the workflow
-  # touches issues.
-  [ "$(jq '[.jobs[].steps[] | select((.run // "") == "bash scripts/ci/mutation-census-issue.sh")] | length' "$doc")" -eq 1 ]
-  [ "$(jq '[.jobs[].steps[] | select((.run // "") | test("gh (issue|label)"))] | length' "$doc")" -eq 0 ]
-
-  jq -e '.jobs["census-report"].steps[] | select(.run == "bash scripts/ci/mutation-census-issue.sh")
-    | .if == "${{ !cancelled() }}"
-      and .env.GH_TOKEN == "${{ github.token }}"
-      and .env.GH_REPO == "${{ github.repository }}"
-      and .env.RUN_URL == "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-      and .env.CENSUS_DRY_RUN == "${{ github.ref == '"'refs/heads/main'"' && '"'0'"' || '"'1'"' }}"' "$doc"
-  jq -e '.jobs["census-report"].steps[] | select((.run // "") | contains("merge-mutation-reports MUTATION_SCOPE=full"))' "$doc"
-  jq -e '.jobs["census-report"].steps[] | select(.uses // "" | startswith("actions/upload-artifact@"))
-    | .with.path | split("\n") | index("reports/mutation/census-verdict.txt") != null' "$doc"
-  jq -e '.jobs["census-report"].permissions == {"contents": "read", "issues": "write"}
-    and .jobs.census.permissions == {"contents": "read"} and .permissions == {}' "$doc"
+@test "the mutation Make targets stay available for local runs" {
+  local target
+  for target in test-mutation test-mutation-shard test-mutation-changed merge-mutation-reports \
+    mutation-file-list ci-mutation ci-test-mutation; do
+    run make -C "$PROJECT_ROOT" -n "$target" MUTATION_BASE_REF=HEAD
+    # A dry run may refuse for lack of Docker, but never because the target is gone.
+    refute_output_contains 'No rule to make target'
+  done
 }
