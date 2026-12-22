@@ -4,6 +4,10 @@
 # Render tests only: lets the chart render with a library that cannot mount the runtime config.
 allowUnmountedRuntimeConfig: false
 
+# Set it in values-prod.yaml once Cloudflare no longer caches a 404 under /_next/static/. Prod does
+# not render before that (docs/helm-chart.md).
+missingChunksNotCached: false
+
 vilna-service:
   name: website
   image:

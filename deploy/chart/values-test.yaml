@@ -1,3 +1,11 @@
+# What the pages read in the browser (docs/helm-chart.md). Public, and all five are required.
+runtimeConfig:
+  graphqlApiUrl: https://api.vilnacrmtest.com/graphql
+  sentryDsn: ''
+  sentryTracesSampleRate: ''
+  analyticsId: ''
+  tracePropagationTargets: []
+
 vilna-service:
   replicas: 1
   priorityClassName: vilna-test
@@ -6,17 +14,6 @@ vilna-service:
       - setWeight: 50
       - pause:
           duration: 60s
-  # Runs in the browser before the site's own scripts and fills the runtime-config data block
-  # (docs/helm-chart.md). Every value is public. All five fields must be present.
-  config:
-    RUNTIME_CONFIG_JS: |
-      document.getElementById('runtime-config').textContent = JSON.stringify({
-        graphqlApiUrl: 'https://api.vilnacrmtest.com/graphql',
-        sentryDsn: '',
-        sentryTracesSampleRate: '',
-        analyticsId: '',
-        tracePropagationTargets: [],
-      });
   # Same content on both hosts, no redirect (WEB-FR-50).
   httpRoute:
     hostnames:

@@ -14,6 +14,7 @@ tests:
   - it: refuses an unreleased chart, which has no image digest
     set:
       allowUnmountedRuntimeConfig: true
+      missingChunksNotCached: true
       vilna-service.image.digest: null
     asserts:
       - failedTemplate: { errorPattern: digest }
@@ -21,6 +22,7 @@ tests:
   - it: refuses a more specific match, which would take a path from the holding page early
     set:
       allowUnmountedRuntimeConfig: true
+      missingChunksNotCached: true
       vilna-service.httpRoute.rules[0].matches: [{ path: { type: Exact, value: /en } }]
     asserts:
       - failedTemplate: { errorPattern: "matches': false schema" }
@@ -28,6 +30,7 @@ tests:
   - it: refuses a listener name, which would leave one of the hosts without the route
     set:
       allowUnmountedRuntimeConfig: true
+      missingChunksNotCached: true
       vilna-service.httpRoute.parentRefs: [{ name: edge, namespace: edge, sectionName: apex }]
     asserts:
       - failedTemplate: { errorPattern: parentRefs }
@@ -35,6 +38,7 @@ tests:
   - it: refuses hosts of two environments in one release
     set:
       allowUnmountedRuntimeConfig: true
+      missingChunksNotCached: true
       vilna-service.httpRoute.hostnames: [vilnacrm.com, vilnacrmtest.com]
     asserts:
       - failedTemplate: { errorPattern: hostnames }
@@ -42,6 +46,7 @@ tests:
   - it: refuses server metrics, which would be public
     set:
       allowUnmountedRuntimeConfig: true
+      missingChunksNotCached: true
       vilna-service.metrics.enabled: true
     asserts:
       - failedTemplate: { errorPattern: metrics }
@@ -49,6 +54,23 @@ tests:
   - it: refuses a release without the runtime config
     set:
       allowUnmountedRuntimeConfig: true
-      vilna-service.config.RUNTIME_CONFIG_JS: null
+      missingChunksNotCached: true
+      runtimeConfig: null
     asserts:
-      - failedTemplate: { errorPattern: RUNTIME_CONFIG_JS }
+      - failedTemplate: { errorPattern: runtimeConfig }
+
+  - it: keeps prod off while a missing script can be cached for a year
+    template: templates/cache-guard.yaml
+    set:
+      allowUnmountedRuntimeConfig: true
+    asserts:
+      - failedTemplate: { errorPattern: prod stays off }
+
+  - it: lets test render, where the Cloudflare rule is tried first
+    template: templates/cache-guard.yaml
+    values:
+      - ../values-test.yaml
+    set:
+      allowUnmountedRuntimeConfig: true
+    asserts:
+      - hasDocuments: { count: 0 }

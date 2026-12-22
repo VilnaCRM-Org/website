@@ -42,7 +42,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: VilnaCRM-Org/bootstrap-infrastructure
-          ref: 955236cfd9f4c6f69a350a5dade223a36f015d94
+          ref: c77423049809ce5b83dcc1e5e842f404adbf2477
           path: .bootstrap-infrastructure
           sparse-checkout: scripts/platform_chart_admission.py
           sparse-checkout-cone-mode: false

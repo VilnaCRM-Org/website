@@ -89,3 +89,10 @@
 /src/test/load/Dockerfile @Kravalg
 /.github/ @Kravalg
 /scripts/ @Kravalg
+
+# --- What runs on the clusters (S19.5) ---
+#
+# The Helm chart decides which image, hosts and settings reach visitors, and its runtime config
+# becomes a script that every browser runs. deploy/chart/release.yaml is covered too: the org App
+# that will write it needs an exception, which belongs to bootstrap-infrastructure S6.3.
+/deploy/ @Kravalg

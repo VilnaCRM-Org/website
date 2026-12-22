@@ -13,8 +13,12 @@ library chart `vilna-service` of bootstrap-infrastructure, documented there in
 - `values.schema.json`: rules of this chart on top of the library's schema.
 - `release.yaml`: the release record. Only the org GitHub App writes it.
 
-The chart renders only when three things are given: the values of an environment, the image digest
-of a release (`vilna-service.image.digest`), and a mount for the runtime config.
+The chart renders only with the values of an environment, the image digest of a release
+(`vilna-service.image.digest`) and a mount for the runtime config. Prod also needs the Cloudflare
+rule under [Missing scripts](#missing-scripts).
+
+Changes under `/deploy/` need a review by the code owner. The org App must later be able to merge a
+change to `release.yaml` alone; that exception belongs to bootstrap-infrastructure S6.3.
 
 ## Runtime config
 
@@ -22,14 +26,21 @@ The pages read their settings (API address, Sentry, analytics) from one JSON blo
 ([`runtime-config.md`](runtime-config.md)). The image carries a neutral block and a script,
 `/layout/runtime-config.js`, that does nothing. The page loads that script before its own.
 
-The chart keeps the script of each environment in its ConfigMap under `RUNTIME_CONFIG_JS`. Mounted
-over the baked file, it writes the settings into the block. So test and prod run the same image
-digest and no init container is needed. All values are public. ADR
+A template writes the script from the `runtimeConfig` values and puts it into the ConfigMap under
+`RUNTIME_CONFIG_JS`. Mounted over the baked file, it writes the settings into the block. So test and
+prod run the same image digest and no init container is needed. ADR
 [0018](adr/0018-runtime-config-mounted-script.md) compares the alternatives.
 
-To change a setting, edit `RUNTIME_CONFIG_JS` in `values-<environment>.yaml`. All five fields must
-be present, because the page ignores an incomplete config. A unit test runs the script and checks
-the result against the site's own schema. The pods restart by themselves on a change.
+Every visitor's browser runs this script, so nobody writes it by hand:
+
+- The five settings are fixed and all required. The chart refuses any other key and a script in
+  `vilna-service.config`.
+- `graphqlApiUrl` and `tracePropagationTargets` must be `https` addresses in the zone of the
+  environment, `sentryDsn` an address at `sentry.io`, and `analyticsId` a Google Analytics id.
+- The template encodes the values as JSON inside one JavaScript string.
+
+To change a setting, edit `runtimeConfig` in `values-<environment>.yaml`. The values are public. The
+pods restart by themselves on a change.
 
 **The mount is missing today.** `vilna-service` 0.4.0 cannot mount a ConfigMap key as a file. The
 chart therefore refuses to render, because without the mount sign-up would call a host that does
@@ -43,8 +54,8 @@ vilna-service:
       mountPath: /srv/website/site/layout/runtime-config.js
 ```
 
-- Each entry mounts one key of `config` into the main container, read-only and with `subPath`.
-  Without `subPath` Kubernetes mounts symbolic links, which the server refuses to follow.
+- Each entry mounts one key of the library's ConfigMap into the main container, read-only and with
+  `subPath`. Without `subPath` Kubernetes mounts symbolic links, which the server refuses to follow.
 - `key` must exist in `config`, and `mountPath` must be unique.
 
 When a library version has it: raise the version, add the block above to `values.yaml`, and remove
@@ -66,18 +77,54 @@ When a library version has it: raise the version, add the block above to `values
   adds the security headers, which the server leaves out of a 405.
 - **`Cache-Control` of a 404**: nobody yet. The server sends the value of the path. For an ordinary
   path that is `max-age=0, must-revalidate`, which is safe. For a missing file under
-  `/_next/static/` it is one year, `immutable`.
+  `/_next/static/` it is one year, `immutable`; see [Missing scripts](#missing-scripts).
 - **Hiding `/health`** and **refusing `/%73w.js`**: nobody yet. The first answers `OK`, the second
   is served as `/sw.js`. Neither reveals anything that is not public.
 
-The one-year 404 matters during a rollout. A visitor who gets the new page may ask a pod of the old
-release for a new script and receive a 404 that the browser and Cloudflare may keep. An HTTPRoute
-filter cannot act on the status, so this must be solved in front of the website before the first
-rollout that real visitors see. Either way works:
+## Missing scripts
 
-- Cloudflare sends `no-store` for a 404 under `/_next/static/` and does not cache it.
-- The gateway applies the `errors` middleware of `config/serving/edge-dynamic.yml`. That needs the
-  Traefik CRD provider in the edge add-on and an `ExtensionRef` filter in the library.
+A 404 under `/_next/static/` must not be cached. During a rollout a visitor who gets the new page
+may ask a pod of the old release for a new script. The server answers 404, but with the one-year
+header of that path, so Cloudflare and the browser would keep the missing script. The server sets
+headers by path and not by status ([`serving.md`](serving.md), Q1), and a route filter cannot see
+the status either.
+
+**Prod does not render until this is solved.** The fix is one Cloudflare Cache Response Rule per
+zone, owned by bootstrap-infrastructure (S36.12). It runs before Cloudflare stores the response:
+
+- Phase: `http_response_cache_settings`.
+- Expression:
+
+  ```text
+  http.host in {"vilnacrm.com" "www.vilnacrm.com"}
+  and starts_with(http.request.uri.path, "/_next/static/")
+  and http.response.code ge 400
+  ```
+
+- Action `set_cache_control` with these `action_parameters`:
+
+  ```json
+  {
+    "no-store": { "operation": "set" },
+    "public": { "operation": "remove" },
+    "immutable": { "operation": "remove" },
+    "max-age": { "operation": "remove" }
+  }
+  ```
+
+- The test zone gets the same rule with its two hosts.
+- `cloudflare_only` stays out, because the browser must receive `no-store` as well.
+- Cloudflare offers these rules on the Free plan, 10 per zone.
+
+Create the rule in both zones and check it on the test zone:
+
+```bash
+curl -sSI https://www.vilnacrmtest.com/_next/static/chunks/nope.js
+```
+
+The answer must be a 404 with `cache-control: no-store`, also when it is asked twice, and
+`cf-cache-status` must not be `HIT`. An existing script must still answer with `immutable`. Then set
+`missingChunksNotCached: true` in `values-prod.yaml`.
 
 ## Rollout
 

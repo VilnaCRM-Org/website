@@ -15,7 +15,8 @@ render anything.
 
 `pages/_document.tsx` loads `/layout/runtime-config.js` right after the block, as a deferred script
 that runs before the site's own ones. The file in the image does nothing. In a cluster the chart
-mounts the environment's file over it, and that file writes the settings into the block.
+mounts the environment's file over it, and that file writes the settings into the block. A template
+generates the file from structured values with a fixed schema; nobody writes the script by hand.
 
 The block, its reader and its schema stay as they are. Docker Compose and the tests keep rendering
 the block with the Node script.
@@ -37,7 +38,8 @@ the block with the Node script.
 - Test and prod run the same bytes and differ in one mounted file.
 - Every page load asks for one more small file, which the browser revalidates each time.
 - When that request fails, the neutral block stays and sign-up fails, as with any failed script.
-- The schema no longer runs at pod start. A unit test runs it on the values of the chart instead.
+- The site's schema no longer runs at pod start. The chart has its own, stricter one, and a unit test
+  runs the site's schema on the values.
 - The library chart must learn to mount a key of its ConfigMap as a file
   ([`helm-chart.md`](../helm-chart.md)).
 - The `--config-file` mode of issue #580 has no user in the cluster.

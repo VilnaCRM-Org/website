@@ -1,7 +1,8 @@
 /**
  * Holds the values of `deploy/chart` to the sources they repeat, without Helm or the library
- * chart (docs/helm-chart.md): the runtime config runs in a real DOM and goes through the site's
- * own reader and schema, and the route headers equal `config/security-headers.json`.
+ * chart (docs/helm-chart.md): the settings pass the site's own schema, the script that
+ * `runtime_config_test.yaml` expects from the template gives them to the page, and the route
+ * headers equal `config/security-headers.json`.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,6 +14,7 @@ import { NEUTRAL_RUNTIME_CONFIG } from '@/config/runtime/defaults';
 import { validateRuntimeConfig } from '@/config/runtime/schema';
 import { serializeRuntimeConfig } from '@/config/runtime/serialize';
 import { readRuntimeConfig } from '@/config/runtime/source';
+import type { RuntimeConfig } from '@/config/runtime/types';
 
 const REPO_ROOT: string = path.resolve(__dirname, '..', '..', '..', '..');
 
@@ -22,7 +24,6 @@ interface Header {
 }
 
 interface ServiceValues {
-  config: { RUNTIME_CONFIG_JS: string };
   httpRoute: { hostnames: string[]; rules: { responseHeaders: { set: Header[] } }[] };
 }
 
@@ -30,9 +31,27 @@ function readText(file: string): string {
   return fs.readFileSync(path.join(REPO_ROOT, file), 'utf-8');
 }
 
-function readValues(file: string): ServiceValues {
-  const values = load(readText(`deploy/chart/${file}`)) as { 'vilna-service': ServiceValues };
-  return values['vilna-service'];
+interface ChartValues {
+  runtimeConfig: RuntimeConfig;
+  'vilna-service': ServiceValues;
+}
+
+interface ScriptSuite {
+  tests: { values?: string[]; asserts: { equal?: { value: { RUNTIME_CONFIG_JS: string } } }[] }[];
+}
+
+const readChart = (file: string): ChartValues =>
+  load(readText(`deploy/chart/${file}`)) as ChartValues;
+
+const readValues = (file: string): ServiceValues => readChart(file)['vilna-service'];
+
+function expectedScript(environment: string): string {
+  const suite = load(readText('deploy/chart/tests/runtime_config_test.yaml')) as ScriptSuite;
+  const scripts = suite.tests
+    .filter(({ values }) => values?.includes(`../values-${environment}.yaml`))
+    .flatMap(({ asserts }) => asserts.flatMap(({ equal }) => (equal ? [equal.value] : [])));
+  expect(scripts).toHaveLength(1);
+  return scripts[0]?.RUNTIME_CONFIG_JS ?? '';
 }
 
 const headerSet = (values: ServiceValues): Record<string, string> =>
@@ -69,16 +88,26 @@ describe('the runtime config of the chart', () => {
     ['prod', 'vilnacrm.com'],
     ['test', 'vilnacrmtest.com'],
   ])('gives the %s pages a valid config for their own zone', (environment, zone) => {
-    const values = readValues(`values-${environment}.yaml`);
+    const { runtimeConfig, 'vilna-service': service } = readChart(`values-${environment}.yaml`);
     installNeutralBlock();
     expect(readRuntimeConfig()).toEqual(NEUTRAL_RUNTIME_CONFIG);
 
-    runInPage(values.config.RUNTIME_CONFIG_JS);
+    runInPage(expectedScript(environment));
 
-    const config = readRuntimeConfig();
-    expect(config.graphqlApiUrl).toBe(`https://api.${zone}/graphql`);
-    expect(validateRuntimeConfig(config)).toEqual(config);
-    expect(values.httpRoute.hostnames).toEqual([zone, `www.${zone}`]);
+    expect(readRuntimeConfig()).toEqual(runtimeConfig);
+    expect(validateRuntimeConfig(runtimeConfig)).toEqual(runtimeConfig);
+    expect(runtimeConfig.graphqlApiUrl).toBe(`https://api.${zone}/graphql`);
+    expect(service.httpRoute.hostnames).toEqual([zone, `www.${zone}`]);
+  });
+
+  it('offers exactly the settings that the site reads', () => {
+    const schema = JSON.parse(readText('deploy/chart/values.schema.json')) as {
+      properties: { runtimeConfig: { required: string[]; properties: Record<string, unknown> } };
+    };
+    const fields = Object.keys(NEUTRAL_RUNTIME_CONFIG).sort();
+
+    expect(Object.keys(schema.properties.runtimeConfig.properties).sort()).toEqual(fields);
+    expect([...schema.properties.runtimeConfig.required].sort()).toEqual(fields);
   });
 
   it('leaves the data block alone when the file of the image is served', () => {

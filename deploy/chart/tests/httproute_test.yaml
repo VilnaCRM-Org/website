@@ -3,6 +3,7 @@ templates:
   - templates/all.yaml
 set:
   allowUnmountedRuntimeConfig: true
+  missingChunksNotCached: true
   vilna-service.image.digest: sha256:abababababababababababababababababababababababababababababababab
 tests:
   - it: serves the prod apex and www without a redirect and without noindex

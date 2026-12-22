@@ -3,7 +3,12 @@
   "title": "website chart values",
   "type": "object",
   "additionalProperties": false,
-  "required": ["allowUnmountedRuntimeConfig", "vilna-service"],
+  "required": [
+    "allowUnmountedRuntimeConfig",
+    "missingChunksNotCached",
+    "runtimeConfig",
+    "vilna-service"
+  ],
   "properties": {
     "global": {
       "type": "object"
@@ -14,7 +19,7 @@
     "vilna-service": {
       "description": "Website rules on top of the library's own schema.",
       "type": "object",
-      "required": ["config", "httpRoute", "metrics", "priorityClassName"],
+      "required": ["httpRoute", "metrics", "priorityClassName"],
       "properties": {
         "name": {
           "const": "website"
@@ -37,15 +42,9 @@
           }
         },
         "config": {
+          "description": "Always generated from runtimeConfig.",
           "type": "object",
-          "additionalProperties": false,
-          "required": ["RUNTIME_CONFIG_JS"],
-          "properties": {
-            "RUNTIME_CONFIG_JS": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
+          "maxProperties": 0
         },
         "httpRoute": {
           "type": "object",
@@ -86,6 +85,133 @@
           }
         }
       }
+    },
+    "missingChunksNotCached": {
+      "type": "boolean"
+    },
+    "runtimeConfig": {
+      "description": "Becomes a script that every visitor runs, so every field is limited. The zone of the URLs is checked below.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "graphqlApiUrl",
+        "sentryDsn",
+        "sentryTracesSampleRate",
+        "analyticsId",
+        "tracePropagationTargets"
+      ],
+      "properties": {
+        "graphqlApiUrl": {
+          "type": "string"
+        },
+        "sentryDsn": {
+          "type": "string",
+          "pattern": "^(https://[0-9a-f]{32}@([a-z0-9-]+\\.)+sentry\\.io/[0-9]+)?$"
+        },
+        "sentryTracesSampleRate": {
+          "anyOf": [
+            {
+              "const": ""
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          ]
+        },
+        "analyticsId": {
+          "type": "string",
+          "pattern": "^(G-[A-Z0-9]{1,20})?$"
+        },
+        "tracePropagationTargets": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string"
+          }
+        }
+      }
     }
-  }
+  },
+  "$defs": {
+    "prodUrl": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)*vilnacrm\\.com(/[A-Za-z0-9/_-]*)?$"
+    },
+    "testUrl": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)*vilnacrmtest\\.com(/[A-Za-z0-9/_-]*)?$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "vilna-service": {
+            "properties": {
+              "httpRoute": {
+                "properties": {
+                  "hostnames": {
+                    "const": ["vilnacrm.com", "www.vilnacrm.com"]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtimeConfig": {
+            "properties": {
+              "graphqlApiUrl": {
+                "$ref": "#/$defs/prodUrl"
+              },
+              "tracePropagationTargets": {
+                "items": {
+                  "$ref": "#/$defs/prodUrl"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "vilna-service": {
+            "properties": {
+              "httpRoute": {
+                "properties": {
+                  "hostnames": {
+                    "const": ["vilnacrmtest.com", "www.vilnacrmtest.com"]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtimeConfig": {
+            "properties": {
+              "graphqlApiUrl": {
+                "$ref": "#/$defs/testUrl"
+              },
+              "tracePropagationTargets": {
+                "items": {
+                  "$ref": "#/$defs/testUrl"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

@@ -77,8 +77,9 @@ image=(--set "vilna-service.image.digest=sha256:$(printf 'ab%.0s' $(seq 32))")
 for environment in test prod; do
   namespace=website
   [ "$environment" = prod ] || namespace="website-$environment"
-  # The guard that this flag switches off is covered by the unit tests.
-  values=(-f "$chart/values-$environment.yaml" "${image[@]}" --set allowUnmountedRuntimeConfig=true)
+  # The two guards that these flags switch off are covered by the unit tests.
+  values=(-f "$chart/values-$environment.yaml" "${image[@]}"
+    --set allowUnmountedRuntimeConfig=true --set missingChunksNotCached=true)
   "$helm" lint --strict "$chart" --namespace "$namespace" "${values[@]}"
   "$helm" template website "$chart" --namespace "$namespace" "${values[@]}" > "$output/$environment.yaml"
   if [ -n "${CHART_ADMISSION_CHECKER:-}" ]; then
