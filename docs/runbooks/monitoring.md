@@ -29,10 +29,10 @@ surface. Subscribe to them, or to the repository's issues, to be told about anyt
   failed; a census that did not measure the suite (no report, no test executed, or a run
   cut short) keeps it open and turns the run red.
 - `dependency-cve` — `osv-scanner.yml`. Nightly census of the dependency CVE backlog.
-- `mutation-backlog` — `mutation-testing.yml`. Nightly full mutation census. Closed
-  automatically by the next clean census, in which no mutant survived or ran uncovered; a
-  census that recorded no verdict (a census shard did not run, or the merge failed) keeps it
-  open and turns the run red.
+- `ci-alert` issues for the nightly `load testing` and `memory leak testing` workflows
+  (`load-testing.yml`, `memory-leak-testing.yml`), which no longer run on pull requests: a
+  red nightly run files or refreshes the shared alert issue (`ci-health-alerts.yml`) and
+  the next green run closes it. Mutation testing has no workflow and no tracker any more.
 - `api-contract` — `openapi-drift.yml`. Breaking upstream OpenAPI or GraphQL drift
   against the pinned user-service contracts.
 - `docs-release-hygiene` — `link-check.yml`. Weekly external link failures.

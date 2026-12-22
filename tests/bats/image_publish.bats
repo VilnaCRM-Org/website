@@ -333,6 +333,57 @@ run_version_writer() {
   jq -e 'index("--predecessor") == null and index("--predecessor-aborted") == null' "$BATS_TEST_TMPDIR/app/builder-args.json"
 }
 
+# The org workflow builds linux/amd64 and linux/arm64 in one solve on an amd64 runner. Whatever is
+# not pinned to the builder runs under an emulator there, where `bun install` fails.
+@test "the site is built once on the builder's platform and only the server per target platform" {
+  local froms
+  froms="$(sed -nE 's/^FROM +(--platform=([^ ]+) +)?([^ @]+)[^ ]* +AS +(.+)$/\4 \2 \3/p' "$PROJECT_ROOT/Dockerfile")"
+  [ "$(grep -cE '^FROM ' "$PROJECT_ROOT/Dockerfile")" -eq "$(printf '%s\n' "$froms" | wc -l)" ]
+  grep -qE '^base \$BUILDPLATFORM public\.ecr\.aws/docker/library/node:' <<<"$froms"
+  # A stage that starts from another one keeps its platform.
+  grep -qxF 'build  base' <<<"$froms"
+  grep -qxF 'served-root  base' <<<"$froms"
+  grep -qxF 'predecessor $BUILDPLATFORM scratch' <<<"$froms"
+  # `production` runs Node and `serving` the server, so both follow the target.
+  grep -qE '^production  public\.ecr\.aws/docker/library/node:' <<<"$froms"
+  grep -qE '^serving  ghcr\.io/static-web-server/static-web-server:' <<<"$froms"
+}
+
+# Whether the last stage of the Dockerfile $1 only copies: no RUN or ADD, and nothing from another
+# stage or image but the served root. Continued lines are folded first, comments between them dropped,
+# and `--from` counts wherever it stands among the flags.
+shipped_stage_copies_only_the_site() {
+  local stage
+  stage="$(sed -E '/^[[:space:]]*#/d' "$1" | sed -E -e ':a' -e '/\\[[:space:]]*$/{N;s/\\[[:space:]]*\n/ /;ba' -e '}' |
+    awk 'toupper($1) == "FROM" {buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}')"
+  if grep -iE '^[[:space:]]*(RUN|ADD)[[:space:]]' <<<"$stage"; then return 1; fi
+  [ "$(grep -iE '^[[:space:]]*COPY[[:space:]](.*[[:space:]])?--from=' <<<"$stage")" = \
+    'COPY --from=served-root /srv/website /srv/website' ]
+}
+
+@test "the shipped stage runs nothing and copies only data from the build stages" {
+  shipped_stage_copies_only_the_site "$PROJECT_ROOT/Dockerfile"
+}
+
+@test "a program from another stage is refused wherever --from stands in the COPY" {
+  local added copy="$BATS_TEST_TMPDIR/Dockerfile"
+  for added in \
+    'COPY --from=base /usr/local/bin/node /node' \
+    'COPY --chown=65532:65532 --from=base /usr/local/bin/node /node' \
+    'COPY --link --chmod=755 --from=base /usr/local/bin/node /node' \
+    'copy --chmod=755 --FROM=base /usr/local/bin/node /node' \
+    $'COPY --chmod=755 \\\n  # a comment\n  --from=base /usr/local/bin/node /node' \
+    'RUN true' \
+    'ADD https://example.com/tool /tool'; do
+    printf '%s\n%s\n' "$(cat "$PROJECT_ROOT/Dockerfile")" "$added" > "$copy"
+    run shipped_stage_copies_only_the_site "$copy"
+    [ "$status" -ne 0 ] || { echo "accepted: $added" >&2; return 1; }
+  done
+  # A file of the repository is data, whatever its flags are.
+  printf '%s\n%s\n' "$(cat "$PROJECT_ROOT/Dockerfile")" 'COPY --chown=65532:65532 package.json /package.json' > "$copy"
+  shipped_stage_copies_only_the_site "$copy"
+}
+
 @test "publish.yml runs only while WEBSITE_PUBLISH_ENABLED is true, for both jobs" {
   [ "$(jq -r '.jobs.publish.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
   [ "$(jq -r '.jobs.smoke.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]

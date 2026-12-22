@@ -1,0 +1,28 @@
+name: suite stack
+description: >-
+  Download the images that the suite-images action built for this run, load
+  them, and start the e2e/visual stack from them (no build, no registry pull).
+
+inputs:
+  artifact:
+    description: Name of the artifact the suite-images action uploaded.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Download the suite images
+      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ runner.temp }}
+
+    - name: Load the suite images
+      shell: bash
+      run: make load-suite-images SUITE_IMAGES_ARCHIVE="$RUNNER_TEMP/suite-images.tar.zst"
+
+    # SUITE_PREBUILT=1 runs `up --no-build`: a missing image fails here instead of
+    # silently turning into a second build in every shard.
+    - name: Start the suite stack
+      shell: bash
+      run: make start-suite-image SUITE_PREBUILT=1

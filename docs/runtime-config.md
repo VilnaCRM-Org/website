@@ -626,7 +626,7 @@ used to be sent from.
   via `tsc`/`eslint` only, never executed here.
   It skips, rather than fails, when no host-side `out/` exists (`make test-e2e` alone does
   not produce one — the prod container builds its own copy inside the image and nothing
-  on the host ever sees it). `.github/workflows/e2e-testing.yml`'s sharded `test` job closes
+  on the host ever sees it). `.github/workflows/browser-suites.yml`'s sharded `e2e` job closes
   that gap: once `make start-prod` brings the "prod" container up, a `docker cp
 website-prod:/app/out ./out` step extracts the exact export that container was already
   built from onto the host, so the Playwright container's bind mount exposes it at

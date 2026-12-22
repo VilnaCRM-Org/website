@@ -1,0 +1,436 @@
+name: browser suites
+
+# The e2e and visual suites in one workflow, so the Docker stack they both open is
+# built ONCE per run (the `images` job) and every shard loads it, instead of every
+# shard building its own copy. Measured on the previous layout, bringing the stack
+# up took 4.5 to 17 minutes per shard (a prod build, the Playwright image's apt and
+# bun installs, retried on registry 429s) against 1 to 3 minutes of tests; with
+# twelve shards that was the bulk of the runner minutes (docs/ci.md).
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  images:
+    # Decides what this pull request needs, then builds the shared images. Three
+    # former jobs' work lives here because it shares one checkout: the scope of the
+    # change (a documentation-only pull request skips every browser suite), the e2e
+    # specs the pull request changed (the flake legs of #359 only block on those; a
+    # full-history merge-base diff is needed), and the image build.
+    name: suite images
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      browser: ${{ steps.scope.outputs.browser }}
+      specs: ${{ steps.diff.outputs.specs }}
+      any: ${{ steps.diff.outputs.any }}
+      # The archive's name is an output so that "Re-run failed jobs" finds it: a re-run
+      # of only the failed shards starts a new run attempt, but this job is not re-run
+      # and its output (the name from attempt 1, where the archive was uploaded) stays.
+      artifact: ${{ steps.archive.outputs.artifact }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          # Only the diff needs the history; trees are enough for it, and the
+          # working tree's blobs are fetched by the checkout itself.
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+
+      # Fails open: an empty diff, an unknown base or a git error runs the suites.
+      # The path rules are pinned in tests/bats/browser_suite_scope.bats.
+      - name: Decide whether the browser suites are needed
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          verdict="$(bash scripts/ci/browser-suite-scope.sh "$BASE_SHA" "$HEAD_SHA")"
+          echo "browser=${verdict#browser=}" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve the e2e specs this pull request changed
+        id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          # --diff-filter=d drops deletions: a spec that no longer exists cannot be burned in.
+          # The suffix is filtered with grep rather than a `**/*.spec.ts` pathspec — git
+          # pathspecs are not globstar-aware, so that pattern silently misses every spec
+          # sitting directly in src/test/e2e (11 of 29 today).
+          # The diff runs on its own so a git failure (e.g. an unfetched base) still aborts
+          # the job; only grep's "no match" exit code is tolerated.
+          changed="$(git diff --name-only --diff-filter=d "$BASE_SHA"...HEAD -- src/test/e2e)"
+          spec_lines="$(printf '%s\n' "$changed" | grep -E '\.spec\.ts$')" || true
+          # The list is space-separated downstream, so a spec path containing whitespace would
+          # be split into two nonexistent paths and its flakes would silently drop to advisory.
+          # Refuse loudly instead of gating nothing. Only the filtered spec list is checked:
+          # non-spec files under src/test/e2e never reach the downstream list, so a fixture
+          # with a space in its name must not hard-fail this job and cascade into both legs.
+          if printf '%s\n' "$spec_lines" | grep -qE '[[:space:]]'; then
+            echo "::error::e2e spec paths must not contain whitespace: $spec_lines"
+            exit 1
+          fi
+          specs="$(printf '%s\n' "$spec_lines" | tr '\n' ' ' | sed 's/ *$//')"
+          echo "specs=$specs" >> "$GITHUB_OUTPUT"
+          if [ -n "$specs" ]; then
+            echo "any=true" >> "$GITHUB_OUTPUT"
+            echo "Changed e2e specs: $specs"
+          else
+            echo "any=false" >> "$GITHUB_OUTPUT"
+            echo "No e2e specs changed; the burn-in leg will be skipped."
+          fi
+
+      - name: Name the image archive
+        id: archive
+        run: echo "artifact=suite-images-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+
+      # The Playwright image is built from the same Playwright.Dockerfile, with the
+      # same pinned base and apt packages, as before: only WHERE it is built moved,
+      # so browsers, fonts and the rendering of every baseline are byte-identical.
+      - name: Build and upload the suite images
+        if: steps.scope.outputs.browser == 'true'
+        uses: ./.github/actions/suite-images
+        with:
+          artifact: ${{ steps.archive.outputs.artifact }}
+
+  e2e:
+    # The Playwright config pins workers: 1 in CI (Docker cross-container
+    # stability), so each runner takes an independent, balanced slice of the suite
+    # via Playwright --shard=<index>/<total>. Bump shardIndex (and shardTotal in
+    # lock-step) to add parallelism; each cell boots its own stack from the shared
+    # images and is fully independent. Three shards: each pays about two minutes to
+    # load the images, so more of them only trade runner minutes for wall clock.
+    name: e2e shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+    needs: images
+    if: needs.images.outputs.browser == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shardIndex: [1, 2, 3]
+        shardTotal: [3]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Start the production stack from the shared images
+        uses: ./.github/actions/suite-stack
+        with:
+          artifact: ${{ needs.images.outputs.artifact }}
+
+      # src/test/e2e/runtime-config.spec.ts (docs/runtime-config.md, T19.1.7) renders
+      # the one build the "prod" container above was just built from TWICE, through
+      # scripts/render-runtime-config.mjs, with two different RUNTIME_GRAPHQL_API_URL
+      # values, and proves the sign-up form posts to each rendering's own endpoint —
+      # never the other one's, and never a baked-in build-time value. It needs a
+      # host-side ./out directory and skips (rather than fails) when none exists, so
+      # without this step it silently never runs. `docker cp` reuses the artifact the
+      # "prod" service above was already built with; it is not a second build.
+      - name: Export the static build output for the runtime-config spec
+        run: |
+          docker cp website-prod:/app/out ./out
+          sudo chown -R "$(id -u):$(id -g)" ./out
+
+      - name: Run Playwright shard
+        env:
+          SHARD_INDEX: ${{ matrix.shardIndex }}
+          SHARD_TOTAL: ${{ matrix.shardTotal }}
+        run: make ci-test-e2e-shard E2E_SHARD_INDEX="$SHARD_INDEX" E2E_SHARD_TOTAL="$SHARD_TOTAL"
+
+      - name: Upload Playwright report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: playwright-report-e2e-shard-${{ matrix.shardIndex }}-${{ github.run_id }}-${{ github.run_attempt }}
+          # test-results/results.json is the machine-readable sibling the flake gate reads;
+          # the HTML report alone cannot distinguish a retry-pass from a clean pass.
+          path: |
+            playwright-report/
+            test-results/results.json
+          retention-days: 14
+
+  flake-gate:
+    # `retries: 2` in CI means a spec that fails and then passes is reported green (#359).
+    # This job reads every shard's JSON report and fails when a spec the pull request changed
+    # only passed on a retry; flakes in untouched specs are annotated, not blocked.
+    name: e2e flake gate
+    needs: [images, e2e]
+    # Run even when a shard failed so the gate fails CLOSED rather than being skipped —
+    # branch protection treats a skipped required check as passing.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A failed `images` job yields an empty spec list, which would send every
+      # retry-pass to the advisory set and report success — one broken diff job
+      # would silently disarm the gate.
+      - name: Fail if the images job did not succeed
+        if: needs.images.result != 'success'
+        env:
+          IMAGES_RESULT: ${{ needs.images.result }}
+        run: |
+          echo "::error::suite images did not succeed (result=$IMAGES_RESULT); failing the gate closed."
+          exit 1
+
+      # The shards are skipped on purpose only when the scope step said the pull
+      # request is documentation-only (`browser` is then exactly `false`); any other
+      # non-success, including an empty output, fails closed.
+      - name: Fail if a shard did not succeed
+        if: needs.e2e.result != 'success' && needs.images.outputs.browser != 'false'
+        env:
+          SHARD_RESULT: ${{ needs.e2e.result }}
+        run: |
+          echo "::error::e2e shards did not succeed (shards=$SHARD_RESULT); failing the gate closed."
+          exit 1
+
+      - name: Report a documentation-only pull request
+        if: needs.images.outputs.browser == 'false'
+        run: echo "documentation-only change; the browser suites were skipped on purpose"
+
+      - name: Set up Node.js
+        if: needs.images.outputs.browser == 'true'
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Cache Bun cache
+        if: needs.images.outputs.browser == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('.nvmrc') }}-${{ hashFiles('**/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-${{ hashFiles('.nvmrc') }}-
+
+      - name: Setup Bun and install dependencies
+        if: needs.images.outputs.browser == 'true'
+        run: |
+          # Install the exact Bun pinned in package.json's packageManager field,
+          # so the version is declared in exactly one place. Corepack does not
+          # manage Bun, so it is installed globally via `npm install -g`.
+          npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
+          bun install --frozen-lockfile
+
+      - name: Download shard reports
+        if: needs.images.outputs.browser == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: playwright-report-e2e-shard-*
+          path: flake-reports
+
+      - name: Fail on a retry-pass in a changed spec
+        if: needs.images.outputs.browser == 'true'
+        env:
+          CHANGED_SPECS: ${{ needs.images.outputs.specs }}
+        run: |
+          make check-e2e-flakes FLAKE_MODE=retry-pass FLAKE_REPORT_DIR=flake-reports \
+            FLAKE_CHANGED_SPECS="$CHANGED_SPECS"
+
+  burn-in:
+    # Re-runs only the specs the pull request changed, with retries off, so nondeterminism
+    # shows up as some-but-not-all failures. Skipped entirely when no e2e spec changed.
+    name: burn in changed e2e specs
+    needs: images
+    # Skipped only when the diff genuinely resolved to no e2e specs. If `images`
+    # itself failed the job still runs and fails closed below, because branch protection
+    # counts a skipped required check as passing.
+    if: ${{ !cancelled() && (needs.images.result != 'success' || needs.images.outputs.any == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - name: Fail if the suite images job did not succeed
+        if: needs.images.result != 'success'
+        env:
+          IMAGES_RESULT: ${{ needs.images.result }}
+        run: |
+          echo "::error::suite images did not succeed (result=$IMAGES_RESULT);" \
+            "cannot know what to burn in, so failing closed."
+          exit 1
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Cache Bun cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('.nvmrc') }}-${{ hashFiles('**/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-${{ hashFiles('.nvmrc') }}-
+
+      - name: Setup Bun and install dependencies
+        run: |
+          npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
+          bun install --frozen-lockfile
+
+      # Brings up the same "website-prod" container the shard job does, from the same
+      # shared images, so the export below runs against a container that is actually up.
+      # The burn-in step further down calls `ci-test-e2e-burnin` rather than
+      # `test-e2e-burnin` precisely so it does not carry `start-suite-image` as a Make
+      # prerequisite — that target is phony, so Make would otherwise re-run its full
+      # recipe a second time between this step and Playwright.
+      - name: Start the production stack from the shared images
+        uses: ./.github/actions/suite-stack
+        with:
+          artifact: ${{ needs.images.outputs.artifact }}
+
+      # Without this, src/test/e2e/runtime-config.spec.ts sees no host-side ./out and
+      # skips itself — silently dropping it from burn-in on the one run where a change to
+      # it would otherwise be caught. Mirrors the shard job's step above verbatim.
+      - name: Export the static build output for the runtime-config spec
+        run: |
+          docker cp website-prod:/app/out ./out
+          sudo chown -R "$(id -u):$(id -g)" ./out
+
+      - name: Repeat the changed specs with retries off
+        # A partial failure is the signal, so the run's own exit code is not the verdict —
+        # the verdict step below grades the report and owns the outcome.
+        continue-on-error: true
+        env:
+          CHANGED_SPECS: ${{ needs.images.outputs.specs }}
+        run: make ci-test-e2e-burnin E2E_BURNIN_SPECS="$CHANGED_SPECS"
+
+      - name: Grade the burn-in
+        env:
+          CHANGED_SPECS: ${{ needs.images.outputs.specs }}
+        run: |
+          make check-e2e-flakes FLAKE_MODE=burn-in FLAKE_REPORT_DIR=burn-in-results \
+            FLAKE_CHANGED_SPECS="$CHANGED_SPECS"
+
+      - name: Upload burn-in report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: playwright-report-e2e-burn-in-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            playwright-report/
+            burn-in-results/results.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+  visual:
+    # The Playwright config pins workers: 1 in CI, so the 156 screenshot tests would
+    # otherwise run serially in one job (issue #505). Each runner takes an independent,
+    # balanced slice via Playwright --shard and boots its own stack from the shared
+    # images; the pixels do not change, only the wall clock. Bump shardIndex (and
+    # shardTotal in lock-step) to add parallelism. Four shards: the 16 minutes of tests
+    # measured on the previous layout split to about four minutes each, which is
+    # roughly what loading the images costs.
+    name: visual shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+    needs: images
+    if: needs.images.outputs.browser == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shardIndex: [1, 2, 3, 4]
+        shardTotal: [4]
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+
+      # The shared images include the one that is published; Playwright opens that one
+      # (docs/serving.md, "The e2e and visual suites").
+      - name: Start the production stack from the shared images
+        uses: ./.github/actions/suite-stack
+        with:
+          artifact: ${{ needs.images.outputs.artifact }}
+
+      - name: Run visual shard
+        env:
+          SHARD_INDEX: ${{ matrix.shardIndex }}
+          SHARD_TOTAL: ${{ matrix.shardTotal }}
+        run: make ci-test-visual-shard VISUAL_SHARD_INDEX="$SHARD_INDEX" VISUAL_SHARD_TOTAL="$SHARD_TOTAL"
+
+      - name: Upload Playwright report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: playwright-report-visual-shard-${{ matrix.shardIndex }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: playwright-report/
+          retention-days: 30
+
+  visual-test:
+    # The required check name (config/main-ruleset.json) stays `visual-test`: this
+    # aggregate fails closed unless every shard succeeded, so the shard count can
+    # change without editing the ruleset, and a skipped shard never reads as green —
+    # except for a documentation-only pull request, which skips them on purpose.
+    name: visual-test
+    needs: [images, visual]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Fail if the images job did not succeed
+        if: needs.images.result != 'success'
+        env:
+          IMAGES_RESULT: ${{ needs.images.result }}
+        run: |
+          echo "::error::suite images did not succeed (result=$IMAGES_RESULT); failing the gate closed."
+          exit 1
+
+      - name: Fail if a shard did not succeed
+        if: needs.visual.result != 'success' && needs.images.outputs.browser != 'false'
+        env:
+          SHARD_RESULT: ${{ needs.visual.result }}
+        run: |
+          echo "::error::visual shards did not succeed (shards=$SHARD_RESULT); failing the gate closed."
+          exit 1
+
+      - name: Report the gate
+        run: echo "every visual shard succeeded, or the change is documentation-only"

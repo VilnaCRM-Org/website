@@ -13,7 +13,7 @@ run-markdown-lint-tests-dind	bats	tests/bats/makefile_targets.bats	Validated wit
 create-k6-helper-container-dind	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker commands and env-var guards.
 build-k6	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker Compose build calls.
 run-load-tests-dind	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker exec calls and env-var guards.
-build	ci	.github/workflows/mutation-testing.yml	Executed through `make test-mutation`, which depends on `build`.
+build	bats	tests/bats/makefile_targets.bats	Validated through the Makefile target tests; the prerequisite of the local-only `test-mutation`.
 build-analyze	bats	tests/bats/makefile_targets.bats	Validated with stubbed Next.js build commands.
 build-out	bats	tests/bats/makefile_targets.bats	Validated in an isolated Makefile sandbox with stubbed Docker commands.
 ecr-mirror-overrides	bats	tests/bats/ecr_mirror.bats	Validated in an isolated Makefile sandbox with stubbed Docker: refuses ECR_MIRROR=off, and under probe/always writes the Compose overrides and build contexts that start-prod, build-out and ci-test-memory-leak then pass to Docker.
@@ -26,7 +26,7 @@ husky	bats	tests/bats/makefile_targets.bats	Validated with a stubbed bun invocat
 storybook-start	bats	tests/bats/makefile_targets.bats	Validated with a stubbed Storybook binary.
 storybook-build	bats	tests/bats/makefile_targets.bats	Validated with a stubbed Storybook binary.
 check-storybook-pages	bats	tests/bats/storybook_pages.bats	Validated against seeded Storybook builds and with a stubbed node invocation.
-test-e2e	ci	.github/workflows/e2e-testing.yml	Executed directly by the Playwright PR workflow.
+test-e2e	ci	.github/workflows/browser-suites.yml	Executed directly by the Playwright PR workflow.
 test-e2e-shard	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker and Playwright commands: brings prod up and forwards the --shard slice; the e2e workflow matrix runs the test-only ci-test-e2e-shard after its retried bring-up.
 test-e2e-burnin	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker and Playwright commands for the repeat-each burn-in.
 check-e2e-flakes	bats	tests/bats/makefile_targets.bats	Validated with a stubbed Bun invocation of the flake-report grader.
@@ -35,8 +35,11 @@ test-visual	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker 
 test-visual-shard	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker and Playwright commands: brings prod up and forwards the --shard slice, 1/1 by default; the visual workflow matrix runs the test-only ci-test-visual-shard after its retried bring-up.
 test-visual-ui	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker and Playwright commands.
 test-visual-update	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker and Playwright commands.
-create-network	ci	.github/workflows/e2e-testing.yml	Executed through `make test-e2e`, which calls `start-prod` and its `create-network` prerequisite.
-start-prod	ci	.github/workflows/e2e-testing.yml	Executed through `make test-e2e` and other PR workflows that depend on `start-prod`.
+create-network	ci	.github/workflows/browser-suites.yml	Executed through `make test-e2e`, which calls `start-prod` and its `create-network` prerequisite.
+start-prod	ci	.github/workflows/browser-suites.yml	Executed through `make test-e2e` and other PR workflows that depend on `start-prod`.
+build-suite-images	ci	.github/actions/suite-images/action.yml	Executed once per browser-suites run by the suite-images action; every shard loads the result.
+save-suite-images	ci	.github/actions/suite-images/action.yml	Executed by the suite-images action after the build, to write the archive the shards download.
+load-suite-images	ci	.github/actions/suite-stack/action.yml	Executed by every e2e, burn-in and visual job through the suite-stack action.
 wait-for-prod	bats	tests/bats/wait_for_services.bats	Validated with a stubbed curl on both paths: the first healthy probe succeeds, and a curl that never answers exhausts WAIT_FOR_PROD_MAX_TRIES (bounded since issue #331), exits non-zero and dumps the prod container logs.
 test-unit-all	ci	.github/workflows/unit-testing.yml	Executed directly by the unit testing workflow.
 test-unit-client	ci	.github/workflows/unit-testing.yml	Executed through `make test-unit-all`, which depends on `test-unit-client`.
@@ -47,10 +50,10 @@ test-bats	ci	.github/workflows/bats-testing.yml	Executed directly by the dedicat
 test-memory-leak	ci	.github/workflows/memory-leak-testing.yml	Executed directly by the memory leak workflow.
 memory-leak-dind	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker Compose commands.
 test-mutation	bats	tests/bats/makefile_targets.bats	Validated by asserting the foreign-checkout guard refuses before the force-recreate is issued; the workflow itself runs test-mutation-shard.
-test-mutation-shard	ci	.github/workflows/mutation-testing.yml	Executed directly by the mutation testing shard matrix.
-merge-mutation-reports	ci	.github/workflows/mutation-testing.yml	Executed by the mutation testing merge job to re-enforce the break gate over the shard union.
-mutation-file-list	ci	.github/workflows/mutation-testing.yml	Executed by the changed-files and nightly census legs to resolve the mutate list and gate decision for MUTATION_SCOPE.
-test-mutation-changed	ci	.github/workflows/mutation-testing.yml	Executed by the changed-files mutation gate to mutate only what a pull request touches.
+test-mutation-shard	bats	tests/bats/mutation_census.bats	Local-only since mutation testing left GitHub CI; validated through the Makefile target tests.
+merge-mutation-reports	bats	tests/bats/mutation_census.bats	Local-only since mutation testing left GitHub CI; the target must stay available (tests/bats/mutation_census.bats).
+mutation-file-list	bats	tests/bats/mutation_census.bats	Local-only since mutation testing left GitHub CI; the target must stay available (tests/bats/mutation_census.bats).
+test-mutation-changed	bats	tests/bats/mutation_census.bats	Local-only since mutation testing left GitHub CI; the target must stay available (tests/bats/mutation_census.bats).
 wait-for-prod-health	ci	.github/workflows/load-testing.yml	Executed through `make load-tests` and `make load-tests-swagger`, which depend on `wait-for-prod-health`.
 visual-direct	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker and Playwright commands.
 e2e-direct	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker and Playwright commands.
@@ -100,9 +103,9 @@ ci-mutation	bats	tests/bats/makefile_targets.bats	Validated by delegating to ci-
 ci-prod-setup	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker Compose start-prod and Chromium install commands.
 ci-test-e2e	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker and Playwright commands.
 ci-test-visual	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker and Playwright commands.
-ci-test-e2e-shard	ci	.github/workflows/e2e-testing.yml	Executed directly by the e2e testing workflow shard matrix after the retried prod bring-up; the --shard slice is pinned in tests/bats/makefile_targets.bats.
+ci-test-e2e-shard	ci	.github/workflows/browser-suites.yml	Executed directly by the browser suites workflow shard matrix after the retried prod bring-up; the --shard slice is pinned in tests/bats/makefile_targets.bats.
 ci-test-e2e-burnin	bats	tests/bats/makefile_targets.bats	Validated directly: repeats the changed specs with retries off and never re-runs the start-prod prerequisite a second, unretried time. The e2e-testing.yml burn-in job only runs this target when changed-specs reports a changed e2e spec, so it is not a reliable per-PR CI invocation; the bats test is what covers it on every PR.
-ci-test-visual-shard	ci	.github/workflows/visual-testing.yml	Executed directly by the visual testing workflow shard matrix after the retried prod bring-up; the --shard slice is pinned in tests/bats/makefile_targets.bats.
+ci-test-visual-shard	ci	.github/workflows/browser-suites.yml	Executed directly by the browser suites workflow shard matrix after the retried prod bring-up; the --shard slice is pinned in tests/bats/makefile_targets.bats.
 ci-test-memory-leak	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker Compose Memlab commands.
 ci-test-load	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker Compose K6 commands.
 ci-test-lighthouse-desktop	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker Compose LHCI commands.
