@@ -431,8 +431,8 @@ or dependency that blocks it.
 
 - **T19.7.1.** The compose `prod` healthcheck (it goes when no suite needs `prod`); all six
   Dockerfiles off ECR with no exception (`make lint-docker-policy` passes today only through
-  recorded `test-only` exceptions); ADR 0014 amendment. _Owner or dependency:_ T19.7.2 for the healthcheck; the registry needs an accepted
-  base that carries Node and Go (maintainer decision).
+  recorded `test-only` exceptions); ADR 0014 amendment. _Owner or dependency:_ T19.7.2 for the
+  healthcheck; the registry needs an accepted base that carries Node and Go (maintainer decision).
 - **T19.7.2.** Moving the a11y, memory-leak, load and Lighthouse stacks onto this image, with
   before and after numbers; the e2e and visual suites are done. _Owner or dependency:_ A
   follow-up of S19.7: Memlab, K6 and Lighthouse run inside or beside the `prod` container.
