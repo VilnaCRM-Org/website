@@ -24,6 +24,8 @@ interface Header {
 }
 
 interface ServiceValues {
+  configFiles: { mountPath: string }[];
+  probes: { readiness: { path: string } };
   httpRoute: { hostnames: string[]; rules: { responseHeaders: { set: Header[] } }[] };
 }
 
@@ -110,7 +112,7 @@ describe('the runtime config of the chart', () => {
     expect([...schema.properties.runtimeConfig.required].sort()).toEqual(fields);
   });
 
-  it('leaves the data block alone when the file of the image is served', () => {
+  it('leaves the data block alone when the placeholder of the test stacks is served', () => {
     installNeutralBlock();
 
     runInPage(readText(`public${RUNTIME_CONFIG_SCRIPT_SRC}`));
@@ -118,14 +120,16 @@ describe('the runtime config of the chart', () => {
     expect(readRuntimeConfig()).toEqual(NEUTRAL_RUNTIME_CONFIG);
   });
 
-  it('is guarded at the path the pages load it from', () => {
+  it('is mounted, and probed, at the path the pages load it from', () => {
     const { root } = (
       JSON.parse(readText('config/serving-policy.json')) as { server: { root: string } }
     ).server;
+    const { configFiles, probes } = readValues('values.yaml');
 
-    expect(readText('deploy/chart/templates/runtime-config-guard.yaml')).toContain(
-      `$mount := "${root}${RUNTIME_CONFIG_SCRIPT_SRC}"`
-    );
+    expect(configFiles.map(({ mountPath }) => mountPath)).toEqual([
+      `${root}${RUNTIME_CONFIG_SCRIPT_SRC}`,
+    ]);
+    expect(probes.readiness.path).toBe(RUNTIME_CONFIG_SCRIPT_SRC);
   });
 
   it('loads through a Script that follows the data block', () => {

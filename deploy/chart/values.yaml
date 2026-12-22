@@ -1,9 +1,6 @@
 # Values shared by both environments. The keys below `vilna-service` are documented in
 # bootstrap-infrastructure docs/vilna-service-chart.md, this chart in docs/helm-chart.md.
 
-# Render tests only: lets the chart render with a library that cannot mount the runtime config.
-allowUnmountedRuntimeConfig: false
-
 # Set it in values-prod.yaml once Cloudflare no longer caches a 404 under /_next/static/. Prod does
 # not render before that (docs/helm-chart.md).
 missingChunksNotCached: false
@@ -21,13 +18,18 @@ vilna-service:
   # static-web-server would serve its metrics on the public port.
   metrics:
     enabled: false
+  # Startup proves the site, readiness the mounted runtime config: the image holds no file at that
+  # path, so a missing mount is a 404. /health answers without looking at either.
   probes:
     startup:
-      path: /health
+      path: /
     readiness:
-      path: /health
+      path: /layout/runtime-config.js
     liveness:
       path: /health
+  configFiles:
+    - key: RUNTIME_CONFIG_JS
+      mountPath: /srv/website/site/layout/runtime-config.js
   resources:
     requests:
       cpu: 25m
@@ -42,10 +44,12 @@ vilna-service:
         namespace: edge
     # No `matches`: the hand-over from the holding page needs exactly one `PathPrefix /`.
     # The headers equal config/security-headers.json (unit test); the server adds them itself
-    # except on a 405.
+    # except on a 405. Without Last-Modified a browser cannot ask an older release whether its page
+    # is still current: the server would say yes and keep a rolled-back page alive.
     rules:
       - port: http
         responseHeaders:
+          remove: [Last-Modified]
           set:
             - name: content-security-policy
               value: "frame-ancestors 'none'"
