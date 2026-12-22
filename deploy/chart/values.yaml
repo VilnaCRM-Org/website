@@ -15,6 +15,20 @@ vilna-service:
       port: 8080
       containerPort: 8080
       protocol: TCP
+  # The gateway sends the share of a step to the new version and counts the requests of each version.
+  # The analysis steps are in the values of the environment.
+  canary:
+    trafficRouting:
+      enabled: true
+  # A version with fewer requests per second proves nothing, so the rollout pauses. The rate is
+  # calculated, not measured (docs/helm-chart.md, Rollout).
+  analysis:
+    enabled: true
+    minRequestRate: 0.5
+  # Supplies these requests while a rollout runs, because the site has too few visitors.
+  syntheticLoad:
+    enabled: true
+    paths: [/]
   # static-web-server would serve its metrics on the public port.
   metrics:
     enabled: false

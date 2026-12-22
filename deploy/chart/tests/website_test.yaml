@@ -13,13 +13,57 @@ tests:
   - it: renders the objects of a web service and nothing else
     asserts:
       - hasDocuments:
-          count: 6
+          count: 13
       - containsDocument:
           { apiVersion: v1, kind: ServiceAccount, name: website, namespace: website, any: true }
       - containsDocument:
           { apiVersion: v1, kind: ConfigMap, name: website, namespace: website, any: true }
       - containsDocument:
           { apiVersion: v1, kind: Service, name: website, namespace: website, any: true }
+      - containsDocument:
+          { apiVersion: v1, kind: Service, name: website-canary, namespace: website, any: true }
+      - containsDocument:
+          {
+            apiVersion: argoproj.io/v1alpha1,
+            kind: AnalysisTemplate,
+            name: error-rate,
+            namespace: website,
+            any: true,
+          }
+      - containsDocument:
+          {
+            apiVersion: argoproj.io/v1alpha1,
+            kind: AnalysisTemplate,
+            name: latency-p95,
+            namespace: website,
+            any: true,
+          }
+      - containsDocument:
+          {
+            apiVersion: argoproj.io/v1alpha1,
+            kind: AnalysisTemplate,
+            name: restarts,
+            namespace: website,
+            any: true,
+          }
+      - containsDocument:
+          {
+            apiVersion: argoproj.io/v1alpha1,
+            kind: AnalysisTemplate,
+            name: synthetic-load,
+            namespace: website,
+            any: true,
+          }
+      - containsDocument:
+          { apiVersion: v1, kind: ConfigMap, name: website-load, namespace: website, any: true }
+      - containsDocument:
+          {
+            apiVersion: gateway.networking.k8s.io/v1,
+            kind: HTTPRoute,
+            name: website-synthetic,
+            namespace: website,
+            any: true,
+          }
       - containsDocument:
           {
             apiVersion: gateway.networking.k8s.io/v1,
@@ -51,14 +95,6 @@ tests:
       - equal: { path: spec.replicas, value: 2 }
       - equal: { path: spec.strategy.canary.maxUnavailable, value: 0 }
       - equal: { path: spec.strategy.canary.maxSurge, value: 1 }
-      - equal:
-          path: spec.strategy.canary.steps
-          value:
-            - setWeight: 25
-            - pause: { duration: 5m }
-            - setWeight: 50
-            - pause: { duration: 5m }
-      - notExists: { path: spec.strategy.canary.analysis }
       - equal: { path: spec.template.spec.priorityClassName, value: vilna-prod }
       - equal:
           path: spec.template.spec.containers[0].image
@@ -88,11 +124,6 @@ tests:
     asserts:
       - equal: { path: spec.replicas, value: 1 }
       - equal: { path: spec.template.spec.priorityClassName, value: vilna-test }
-      - equal:
-          path: spec.strategy.canary.steps
-          value:
-            - setWeight: 50
-            - pause: { duration: 60s }
 
   - it: opens only the site port and proves the site and the mount before it takes traffic
     documentSelector: { path: kind, value: Rollout }
@@ -166,14 +197,44 @@ tests:
     asserts:
       - exists: { path: 'spec.template.metadata.annotations["checksum/config"]' }
 
-  - it: references the three S7.4 templates only when the analysis values are added
-    values:
-      - ../values-analysis.yaml
+  - it: measures every prod step before the next one
     documentSelector: { path: kind, value: Rollout }
     asserts:
-      - equal:
-          path: spec.strategy.canary.analysis.templates
+      - lengthEqual: { path: spec.strategy.canary.steps, count: 4 }
+      - equal: { path: 'spec.strategy.canary.steps[0].setWeight', value: 25 }
+      - equal: { path: 'spec.strategy.canary.steps[2].setWeight', value: 50 }
+      - equal: &measured
+          path: 'spec.strategy.canary.steps[1].analysis.templates'
           value:
             - templateName: error-rate
             - templateName: latency-p95
             - templateName: restarts
+      - equal:
+          <<: *measured
+          path: 'spec.strategy.canary.steps[3].analysis.templates'
+
+  - it: measures the test step before the release takes over
+    values:
+      - ../values-test.yaml
+    release:
+      namespace: website-test
+    documentSelector: { path: kind, value: Rollout }
+    asserts:
+      - lengthEqual: { path: spec.strategy.canary.steps, count: 2 }
+      - equal: { path: 'spec.strategy.canary.steps[0].setWeight', value: 50 }
+      - equal:
+          path: 'spec.strategy.canary.steps[1].analysis.templates'
+          value:
+            - templateName: error-rate
+            - templateName: latency-p95
+            - templateName: restarts
+
+  - it: lets the gateway split the requests between the two versions
+    documentSelector: { path: kind, value: Rollout }
+    asserts:
+      - equal: { path: spec.strategy.canary.stableService, value: website }
+      - equal: { path: spec.strategy.canary.canaryService, value: website-canary }
+      - equal:
+          path: spec.strategy.canary.trafficRouting.plugins["argoproj-labs/gatewayAPI"]
+          value:
+            { httpRoutes: [{ name: website }, { name: website-synthetic }], namespace: website }

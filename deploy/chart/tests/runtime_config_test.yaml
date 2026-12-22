@@ -11,7 +11,7 @@ tests:
     template: templates/all.yaml
     values:
       - ../values-prod.yaml
-    documentSelector: { path: kind, value: ConfigMap }
+    documentSelector: { path: '$[?(@.kind == "ConfigMap")].metadata.name', value: website }
     asserts:
       - equal:
           path: data
@@ -22,7 +22,7 @@ tests:
     template: templates/all.yaml
     values:
       - ../values-test.yaml
-    documentSelector: { path: kind, value: ConfigMap }
+    documentSelector: { path: '$[?(@.kind == "ConfigMap")].metadata.name', value: website }
     asserts:
       - equal:
           path: data
@@ -38,7 +38,7 @@ tests:
       runtimeConfig.sentryTracesSampleRate: 0.1
       runtimeConfig.analyticsId: G-ABC123
       runtimeConfig.tracePropagationTargets: [https://api.vilnacrm.com]
-    documentSelector: { path: kind, value: ConfigMap }
+    documentSelector: { path: '$[?(@.kind == "ConfigMap")].metadata.name', value: website }
     asserts:
       - matchRegex:
           path: data.RUNTIME_CONFIG_JS
@@ -115,6 +115,14 @@ tests:
       runtimeConfig.tracePropagationTargets: [https://example.org]
     asserts:
       - failedTemplate: { errorPattern: tracePropagationTargets }
+
+  - it: refuses to open sign-up, which stays closed until the API is live
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.signUpEnabled: true
+    asserts:
+      - failedTemplate: { errorPattern: signUpEnabled }
 
   - it: refuses an unknown setting
     values:

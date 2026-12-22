@@ -55,6 +55,21 @@ S36.10 to S36.12 and S36.44), with the Cloudflare Free protections of S36.9 in M
 CloudFront and S3 text elsewhere in this file records the earlier design and is void in the
 greenfield build where it names an old origin.
 
+Amended a sixth time on 2026-12-22 (S19.5 and the release flow, website#583). These points override
+the table rows that they name:
+
+- **WEB-FR-13, 14 and 17, no 304 through the gateway.** The server answers a conditional request with
+  304 and the six headers, and that stays tested at the server. The chart's route removes
+  `Last-Modified`, so a browser that comes through the gateway has no validator and gets a 200. The
+  reason is a rollback: the image is older then, the server would answer 304 to the time of the bad
+  release, and the browser would keep its page (`docs/helm-chart.md`, "Pages after a rollback").
+- **WEB-FR-14, a third class.** `/version.json` is `no-store`, because the promotion to prod reads the
+  running commit there.
+- **WEB-FR-43.** The canary is judged by the AnalysisTemplates of the library `vilna-service` 0.8.0 as
+  steps after each share of traffic, at most 80 % and under 40 minutes in total. Each version needs 0.5
+  requests per second, which the synthetic load of the library supplies. The value is calculated and
+  waits for the canary test on a cluster.
+
 ## Functional requirements
 
 ### A. Runtime configuration (S19.1)

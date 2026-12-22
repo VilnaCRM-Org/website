@@ -2,14 +2,16 @@
 #
 # Registry + digest-pin policy for every committed Dockerfile (issue #370).
 #
-# Two rules are enforced on each `FROM` that pulls an external base image:
+# Three rules are enforced on every image that a Dockerfile pulls: the base of a `FROM`, the
+# source of a `COPY --from=` or a `RUN --mount=...,from=`, and the frontend that a leading
+# `# syntax=` line names (it runs the whole build):
 #
 #   1. No Docker Hub (docker.io) images — explicit *or* implicit. The repo's
 #      four repeated docker.io -> public-ECR migrations (#191, #206, #251,
 #      #253) all recurred because nothing enforced the registry repo-wide; a
 #      single conformance lint at the first incident would have prevented the
 #      other three.
-#   2. Every external base image must be digest-pinned (`@sha256:<digest>`), so
+#   2. Every external image must be digest-pinned (`@sha256:<digest>`), so
 #      a re-pushed mutable tag cannot silently change what a build runs. The
 #      digest must be a concrete 64-char lowercase hex value — an empty,
 #      malformed, or variable-valued suffix (`@sha256:`, `@sha256:${DIGEST}`)
@@ -26,19 +28,27 @@
 # TEST-ONLY image. A line is `<Dockerfile> <image ref without digest> test-only <reason>`;
 # the kind must be exactly `test-only` and the reason is mandatory. An exception never
 # relaxes rule 2 (the digest pin), and in the default whole-repository run an exception that
-# no FROM uses any more is itself a violation, so the file cannot accumulate dead grants.
+# no Dockerfile uses any more is itself a violation, so the file cannot accumulate dead grants.
 # DOCKER_POLICY_EXCEPTIONS points the lint at another file (the bats fixtures).
 #
-# Internal build-stage references (`FROM <stage>`) and `FROM scratch` pull
-# nothing, so they are exempt. Docker treats stage names case-insensitively, so
-# the exemption does too. Dependabot's `docker` ecosystem (#364) keeps the
+# Internal build-stage references (the name of an earlier stage, or its number in
+# `COPY --from=`) and `scratch` pull nothing, so they are exempt. Docker treats stage
+# names case-insensitively, so the exemption does too. Dependabot's `docker` ecosystem (#364) keeps the
 # pinned digests fresh while preserving the human-readable tag.
 #
-# Multi-line `FROM` instructions are honoured: physical lines joined by the
-# Dockerfile line-continuation escape character (`\` by default, or the value of
-# a leading `# escape=` parser directive) are folded into one logical
-# instruction before the policy is applied, so a legitimately wrapped `FROM`
-# is evaluated rather than rejected.
+# This script is no Dockerfile parser, so it refuses whatever BuildKit could read differently:
+#   - a byte order mark, a carriage return, a vertical tab or a form feed; outside comments
+#     everything but printable ASCII, blanks and tabs;
+#   - content that does not start with an instruction (BuildKit reads a `{` or `//` there as a
+#     syntax directive), and an `# escape=` directive;
+#   - a quote, a backslash or a backtick in a leading flag of FROM, COPY, ADD or RUN;
+#   - an image reference with anything but letters, digits and `._:/@-`, so also one with an ARG;
+#   - a here-document;
+#   - a stage name that is not lowercase letters, digits, `_`, `.` and `-`, starting with a letter.
+#
+# Physical lines joined by a backslash are folded into one logical instruction first, as Docker
+# does it: blanks may follow the backslash, a doubled one continues nothing, and comments and
+# empty lines in between are dropped.
 #
 # Usage:
 #   scripts/ci/lint-dockerfile-policy.sh [DOCKERFILE ...]
@@ -50,6 +60,8 @@
 # `${x,,}`) so it runs identically on the CI runner and on an older host bash.
 
 set -eu
+# Bytes, not characters: a blank is then only what every tool agrees on.
+export LC_ALL=C
 
 # Lowercase helper (portable substitute for bash 4's `${x,,}`).
 lc() {
@@ -131,60 +143,24 @@ has_exception() {
   return 1
 }
 
-# Enforce the registry + digest policy on a single, already line-folded logical
-# instruction. Non-FROM lines are ignored. Reads and updates the file-scoped
-# `stages` alias set and the loop-scoped `df` (for messages), and records
-# failures via `violation`.
-lint_from_line() {
-  line="$1"
-  # Trim surrounding whitespace; only genuine FROM instructions are relevant
-  # (a commented `# FROM ...` line no longer starts with FROM once trimmed).
-  line="${line#"${line%%[![:space:]]*}"}"
-  line="${line%"${line##*[![:space:]]}"}"
-  case "$(lc "$line")" in
-    from[[:space:]]*) : ;;
-    *) return 0 ;;
+# Strip the blanks around $1.
+trim() {
+  trimmed="${1#"${1%%[![:space:]]*}"}"
+  trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+}
+
+# Enforce the rules on one external image reference: check_image <image> <where it is used>.
+# Reads the loop-scoped `df` (for messages) and records failures via `violation`.
+check_image() {
+  image="$1"
+  used="$2"
+  # A quote, a backslash or a variable would be resolved by the build and could name any registry.
+  case "$image" in
+    *[!A-Za-z0-9._:/@-]*)
+      violation "$df: an image reference must be spelled out, with letters, digits and '._:/@-' only: '$used'"
+      return 0
+      ;;
   esac
-
-  # Tokenise on whitespace: toks[0] == FROM.
-  read -r -a toks <<<"$line"
-
-  # Skip any leading build flags such as `--platform=linux/amd64`.
-  idx=1
-  while [ -n "${toks[$idx]:-}" ]; do
-    case "${toks[$idx]}" in
-      --*) idx=$((idx + 1)) ;;
-      *) break ;;
-    esac
-  done
-  image="${toks[$idx]:-}"
-  imgkey="$(lc "$image")"
-
-  # Locate an optional `AS <name>` stage alias.
-  asname=""
-  i=$((idx + 1))
-  count=${#toks[@]}
-  while [ "$i" -lt "$count" ]; do
-    if [ "$(lc "${toks[$i]}")" = "as" ]; then
-      asname="$(lc "${toks[$((i + 1))]:-}")"
-      break
-    fi
-    i=$((i + 1))
-  done
-
-  # Internal stage reference, `scratch`, or empty base — nothing is pulled.
-  is_stage=0
-  case "$stages" in
-    *" $imgkey "*) is_stage=1 ;;
-  esac
-  if [ -z "$image" ] || [ "$is_stage" -eq 1 ] || [ "$imgkey" = "scratch" ]; then
-    if [ -n "$asname" ]; then
-      stages="$stages$asname "
-    fi
-    return 0
-  fi
-
-  # From here `image` is an external base image reference.
   registry="${image%%/*}"           # part before the first '/'
   reghost="$(lc "${registry%%:*}")" # host without :PORT, lowercased — registry
                                     # hostnames are case-insensitive, so
@@ -229,9 +205,9 @@ lint_from_line() {
   if [ "$is_dockerhub" -eq 1 ] || [ "$is_ecr" -eq 1 ]; then
     if ! has_exception "$df" "${image%%@*}"; then
       if [ "$is_ecr" -eq 1 ]; then
-        violation "$df: Amazon ECR is forbidden; pull from an accepted registry (GHCR) or record a test-only maintainer exception in config/docker-policy-exceptions.txt: 'FROM $image'"
+        violation "$df: Amazon ECR is forbidden; pull from an accepted registry (GHCR) or record a test-only maintainer exception in config/docker-policy-exceptions.txt: '$used'"
       else
-        violation "$df: Docker Hub is forbidden; pull from an accepted registry (GHCR) or record a test-only maintainer exception in config/docker-policy-exceptions.txt: 'FROM $image'"
+        violation "$df: Docker Hub is forbidden; pull from an accepted registry (GHCR) or record a test-only maintainer exception in config/docker-policy-exceptions.txt: '$used'"
       fi
     fi
   fi
@@ -244,22 +220,153 @@ lint_from_line() {
       digest="${image##*@sha256:}"
       case "$digest" in
         "" | *[!0-9a-f]*)
-          violation "$df: @sha256 digest must be exactly 64 lowercase hex characters: 'FROM $image'" ;;
+          violation "$df: @sha256 digest must be exactly 64 lowercase hex characters: '$used'" ;;
         *)
           if [ "${#digest}" -ne 64 ]; then
-            violation "$df: @sha256 digest must be exactly 64 lowercase hex characters: 'FROM $image'"
+            violation "$df: @sha256 digest must be exactly 64 lowercase hex characters: '$used'"
           fi
           ;;
       esac
       ;;
     *)
-      violation "$df: base image must be digest-pinned with @sha256:<digest>: 'FROM $image'" ;;
+      violation "$df: image must be digest-pinned with @sha256:<digest>: '$used'" ;;
   esac
+}
 
-  if [ -n "$asname" ]; then
-    stages="$stages$asname "
+# Whether $1 pulls nothing: empty, `scratch`, or a stage declared earlier in this file.
+is_internal() {
+  case "$(lc "$1")" in
+    "" | scratch) return 0 ;;
+  esac
+  case "$stages" in
+    *" $(lc "$1") "*) return 0 ;;
+  esac
+  return 1
+}
+
+# FROM [--platform=...] <image> [AS <name>]; `toks` holds the words.
+lint_from() {
+  idx=1
+  while case "${toks[$idx]:-}" in --*) true ;; *) false ;; esac; do
+    check_flag "${toks[$idx]}"
+    idx=$((idx + 1))
+  done
+  base="${toks[$idx]:-}"
+  is_internal "$base" || check_image "$base" "FROM $base"
+
+  # An optional `AS <name>` declares a stage that later instructions may name.
+  if [ "$(lc "${toks[$((idx + 1))]:-}")" = "as" ]; then
+    stage="${toks[$((idx + 2))]:-}"
+    case "$stage" in
+      [!a-z]* | *[!a-z0-9_.-]* | "")
+        violation "$df: a stage name must be lowercase letters, digits, '_', '.' or '-' and start with a letter: 'AS $stage'" ;;
+      *) stages="$stages$stage " ;;
+    esac
   fi
-  return 0
+}
+
+# Quoting can hide where a flag ends and what it names.
+check_flag() {
+  case "$1" in
+    *[\"\'\\\`]*) violation "$df: a flag must not hold a quote, a backslash or a backtick: '$1'" ;;
+  esac
+}
+
+# The sources that the leading flags of a COPY, ADD or RUN name; `toks` holds the words and $1 the
+# instruction. A number is a stage for COPY only: a mount takes it for an image.
+lint_flags() {
+  idx=1
+  while case "${toks[$idx]:-}" in --*) true ;; *) false ;; esac; do
+    flag="${toks[$idx]}"
+    idx=$((idx + 1))
+    check_flag "$flag"
+    case "$1:$(lc "$flag")" in
+      copy:--from=*)
+        source="${flag#*=}"
+        case "$source" in
+          *[!0-9]*) is_internal "$source" || check_image "$source" "COPY --from=$source" ;;
+        esac
+        ;;
+      run:--mount=*)
+        while IFS= read -r option; do
+          case "$(lc "$option")" in
+            from=*)
+              source="${option#*=}"
+              is_internal "$source" || check_image "$source" "RUN --mount from=$source"
+              ;;
+          esac
+        done <<EOF
+$(printf '%s\n' "${flag#*=}" | tr ',' '\n')
+EOF
+        ;;
+    esac
+  done
+}
+
+# Enforce the policy on a single, already line-folded logical instruction. Instructions that
+# pull nothing are ignored. Reads and updates the file-scoped `stages` alias set.
+lint_instruction() {
+  case "$1" in
+    *"<<"*) violation "$df: a here-document is not allowed, use a script file: '$1'" ;;
+  esac
+  read -r -a toks <<<"$1"
+  # An ONBUILD trigger runs in the build that uses the image.
+  if [ "$(lc "${toks[0]:-}")" = "onbuild" ]; then
+    toks=("${toks[@]:1}")
+  fi
+  case "$(lc "${toks[0]:-}")" in
+    from) lint_from ;;
+    copy) lint_flags copy ;;
+    add) lint_flags add ;;
+    run) lint_flags run ;;
+  esac
+}
+
+# Whether the instruction in $1 goes on in the next line; `folded` is its text without the
+# backslash.
+continues() {
+  folded="${1%"${1##*[![:space:]]}"}"
+  case "$folded" in
+    *"\\\\") return 1 ;;
+    *"\\") folded="${folded%"\\"}" ;;
+    *) return 1 ;;
+  esac
+}
+
+# Whether $1 is free of the forms that the header lists for a whole file. Also checks the image
+# that a `# syntax=` line before the first instruction names.
+check_form() {
+  if grep -aq "$(printf '[\r\v\f]\|\357\273\277')" "$1"; then
+    violation "$df: a byte order mark, carriage return, vertical tab or form feed is not allowed"
+    return 1
+  fi
+  if grep -av '^[[:blank:]]*#' "$1" | grep -aq "$(printf '[^\t -~]')"; then
+    violation "$df: outside comments only printable ASCII is allowed"
+    return 1
+  fi
+  directive='^#[[:blank:]]*(escape|syntax)[[:blank:]]*=[[:blank:]]*([^[:blank:]]*)'
+  while IFS= read -r rawline || [ -n "$rawline" ]; do
+    trim "$rawline"
+    case "$trimmed" in
+      "") continue ;;
+      "#"*) : ;;
+      [A-Za-z]*) return 0 ;;
+      *)
+        violation "$df: the content must start with an instruction: '$trimmed'"
+        return 1
+        ;;
+    esac
+    # A lowercase copy finds the directive, the line itself gives the image.
+    if [[ "$(lc "$trimmed")" =~ $directive ]]; then
+      if [ "${BASH_REMATCH[1]}" = escape ]; then
+        violation "$df: an escape directive is not allowed: '$trimmed'"
+        return 1
+      fi
+      trim "${trimmed#*=}"
+      image="${trimmed%%[[:blank:]]*}"
+      check_image "$image" "# syntax=$image"
+    fi
+  done <"$1"
 }
 
 for df in "${files[@]}"; do
@@ -269,54 +376,32 @@ for df in "${files[@]}"; do
   fi
 
   # Space-delimited set of lowercased stage aliases declared earlier in this
-  # file (`... AS <name>`). A later `FROM <name>` references one of these and
-  # must not be treated as a pull.
+  # file (`... AS <name>`). A later instruction that names one of these must not
+  # be treated as a pull.
   stages=" "
 
-  # Dockerfile line-continuation escape character. Defaults to backslash
-  # (written as "\\" so it is a single literal backslash); a leading
-  # `# escape=` parser directive can switch it to a backtick.
-  esc="\\"
-  IFS= read -r first_line <"$df" || first_line=""
-  case "$(lc "$first_line")" in
-    '# escape=`'* | '#escape=`'*) esc='`' ;;
-  esac
+  check_form "$df" || continue
 
-  # Fold FROM line-continuations into a single logical instruction, then lint
-  # it. Only FROM instructions are folded — every other line (comments, RUN,
-  # etc.) is passed through verbatim so a trailing escape elsewhere can never
-  # merge a following FROM out of sight. `|| [ -n "$rawline" ]` processes a
-  # final line that lacks a trailing newline.
+  # Fold line-continuations into a single logical instruction, then lint it. A
+  # comment is never folded, so a backslash at its end cannot merge a
+  # following instruction out of sight. `|| [ -n "$rawline" ]` processes a final
+  # line that lacks a trailing newline.
   pending=""
   while IFS= read -r rawline || [ -n "$rawline" ]; do
-    if [ -n "$pending" ]; then
-      stripped="${rawline%"$esc"}"
-      pending="$pending $stripped"
-      if [ "$stripped" = "$rawline" ]; then
-        # This physical line has no trailing escape: the FROM is complete.
-        lint_from_line "$pending"
-        pending=""
-      fi
+    trim "$rawline"
+    case "$trimmed" in
+      "" | "#"*) continue ;;
+    esac
+    if continues "$rawline"; then
+      pending="$pending$folded"
       continue
     fi
-    stripped="${rawline%"$esc"}"
-    if [ "$stripped" != "$rawline" ]; then
-      trimmed="${rawline#"${rawline%%[![:space:]]*}"}"
-      case "$(lc "$trimmed")" in
-        from[[:space:]]*)
-          # A wrapped FROM — start accumulating its continuation.
-          pending="$stripped"
-          continue
-          ;;
-      esac
-    fi
-    lint_from_line "$rawline"
+    lint_instruction "$pending$rawline"
+    pending=""
   done <"$df"
-  # A FROM left dangling on a trailing continuation (malformed, but still lint
-  # what we have rather than skip it silently).
-  if [ -n "$pending" ]; then
-    lint_from_line "$pending"
-  fi
+  # An instruction left dangling on a trailing continuation (malformed, but still
+  # lint what we have rather than skip it silently).
+  lint_instruction "$pending"
 done
 
 # A grant nothing uses any more is dead weight that would let the image creep back in unseen
@@ -326,7 +411,7 @@ if [ "$#" -eq 0 ]; then
     [ -n "$key" ] || continue
     case "$exception_used" in
       *"$nl$key$nl"*) : ;;
-      *) violation "$exceptions_file: exception '${key%%|*} ${key#*|}' matches no FROM; remove it" ;;
+      *) violation "$exceptions_file: exception '${key%%|*} ${key#*|}' is used by no Dockerfile; remove it" ;;
     esac
   done <<EOF
 $exception_keys

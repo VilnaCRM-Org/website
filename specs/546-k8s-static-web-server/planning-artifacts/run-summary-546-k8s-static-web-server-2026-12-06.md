@@ -807,3 +807,17 @@ under a held-open pipe (pre-existing; CI is unaffected).
 - `/swagger-schema.json` is mounted too: the image names the public API, the suites need the mock.
 - Difference found: the image answers an unknown path with the generated English 404 (WEB-FR-12),
   where `serve` sends the localized page of the export. The not-found spec now states both.
+
+## Release flow (2026-12-22, website#583 and its follow-up)
+
+- The PRD has a sixth amendment: no 304 through the gateway, `no-store` on `/version.json`, a measured
+  canary. The epics file lists the tasks of S19.5 that moved, and why S19.7 stays open.
+- `minRequestRate` is 0.5, calculated and not measured, with synthetic load from library 0.8.0. The
+  canary test of bootstrap-infrastructure must confirm it. Prod still does not render before
+  `missingChunksNotCached` is set.
+- `publish.yml` keeps its two secrets by name. GitHub gives a called workflow an environment secret
+  only if the caller names it.
+- `service-publish.yml` is pinned to `v0.45.0`, with `chart` and `build-args`. The pin moves once
+  more, together with the library digest and the admission rules, when library 0.8.0 and the public
+  signing key are on `main` of bootstrap-infrastructure.
+- Not done here: the caller of `service-ci.yml` (bootstrap-infrastructure#873).

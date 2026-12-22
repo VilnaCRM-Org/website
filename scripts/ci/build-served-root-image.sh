@@ -9,9 +9,8 @@
 set -euo pipefail
 
 release="${COMMIT_SHA:-unknown}"
-# The commit is either `unknown` (a build with no commit, or a CI publish: the org reusable
-# workflow passes no build args, docs/serving.md "Gaps against the org workflows") or a full
-# 40-character lowercase SHA. Anything else is refused rather than written into version.json.
+# The commit is either `unknown` (a build with no commit) or a full 40-character lowercase SHA.
+# Anything else is refused rather than written into version.json.
 if [ "$release" != unknown ] && ! [[ "$release" =~ ^[0-9a-f]{40}$ ]]; then
   echo "COMMIT_SHA must be 'unknown' or a 40-character lowercase hex commit SHA" >&2
   exit 1

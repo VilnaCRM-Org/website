@@ -9,13 +9,11 @@ library chart `vilna-service` of bootstrap-infrastructure, documented there in
   resources, the route to Gateway `edge` and its security headers.
 - `values-prod.yaml`: 2 replicas, `vilnacrm.com` and `www.vilnacrm.com`.
 - `values-test.yaml`: 1 replica, `vilnacrmtest.com` and `www.vilnacrmtest.com`, `noindex`.
-- `values-analysis.yaml`: the metric checks of the rollout, not used yet (see Rollout).
 - `values.schema.json`: rules of this chart on top of the library's schema.
 - `release.yaml`: the release record. Only the org GitHub App writes it.
 
 The chart renders only with the values of an environment and the image digest of a release
-(`vilna-service.image.digest`). Prod also needs the Cloudflare rule under
-[Missing scripts](#missing-scripts).
+(`vilna-service.image.digest`). Prod also needs the Cloudflare rule under [Missing scripts](#missing-scripts).
 
 Changes under `/deploy/` need a review by the code owner. The org App must later be able to merge a
 change to `release.yaml` alone; that exception belongs to bootstrap-infrastructure S6.3.
@@ -39,6 +37,9 @@ Every visitor's browser runs this script, so nobody writes it by hand:
 - `graphqlApiUrl` and `tracePropagationTargets` must be `https` addresses in the zone of the
   environment, `sentryDsn` an address at `sentry.io`, and `analyticsId` a Google Analytics id.
 - The template encodes the values as JSON inside one JavaScript string.
+
+`signUpEnabled` is left out on purpose. Without it the pages keep sign-up closed, and the chart
+refuses the key, so sign-up can open only through a reviewed change of the chart.
 
 To change a setting, edit `runtimeConfig` in `values-<environment>.yaml`. The values are public. The
 pods restart by themselves on a change.
@@ -129,19 +130,36 @@ and photos have a hash in their name and stay cached for a year.
 
 ## Rollout
 
-A release replaces the pods step by step and never drops below the wanted number. Prod pauses for
-5 minutes at 25 % and again at 50 %; with 2 replicas both steps mean one new pod. Test pauses once,
-for 60 seconds.
+A release never drops below the wanted number of pods. The gateway sends a share of the requests to
+the new version, and an analysis step then compares it with the old one: prod at 25 % and at 50 %,
+test at 50 %. A step takes about 10 minutes.
 
-Today only time and the probes decide. `values-analysis.yaml` adds the AnalysisTemplates
-`error-rate`, `latency-p95` and `restarts`, which then abort a bad release. It must not be used
-before all of this exists:
+- More errors or slower answers than the old version, or a restart, end the rollout, and the old
+  version serves everything again.
+- Too few requests prove nothing, so the rollout pauses until a person ends it. `minRequestRate` says
+  how many requests per second each version needs: 0.5. **This value is calculated and not yet
+  measured on a cluster.** The canary test of bootstrap-infrastructure must confirm it.
+- The site has too few visitors for that, so `syntheticLoad` requests `/` while a rollout runs: 4
+  requests per second in prod and 2 in test, twice what the smallest share needs. They come in
+  through the Gateway `edge-load`, which visitors cannot reach, and are judged apart from visitors.
+- The first release has no old version, so nothing is compared. Watch it by hand.
 
-- the templates in the website namespaces (bootstrap-infrastructure S7.4), with those names;
-- request metrics from the gateway, because the server's own metrics would be public and stay off.
+`promote.yml` of bootstrap-infrastructure takes a release to prod only if the chart, in test and in
+prod, keeps the analysis on, gives the new version at most 80 % and stays below 40 minutes. A unit
+test holds the values to that.
+
+This needs, in bootstrap-infrastructure:
+
+- `vilna-service` 0.8.0, published;
+- the Gateway `edge-load` with its entry point, and `syntheticLoad` for the tenant `website` in both
+  environments. Without them the load does not run and every rollout pauses;
+- the add-on `observability` with an entry for the website, which provides the request counts. The
+  server's own metrics would be public and stay off;
+- an Argo CD Application that ignores the weights of the HTTPRoute. Otherwise a sync in the middle of
+  a rollout sends everybody back to the old version.
 
 A change of the runtime config updates the ConfigMap at once. A pod of the old release that restarts
-during the pauses therefore starts with the new config.
+during the rollout therefore starts with the new config.
 
 ## Check the chart
 
@@ -168,7 +186,8 @@ After the library is published, or for a newer version:
 ## What is missing from S19.5
 
 Done here: the chart, its values for test and prod, the routes, `noindex` in test, the probes, the
-timed rollout, the admission check and the proof that a failing uptime check files an alert.
+measured rollout (its request rate waits for a cluster test), the admission check and the proof that
+a failing uptime check files an alert.
 
 - **Values for a local cluster** (T19.5.1): with S19.2, because the site does not run on
   `*.localhost` yet and the local cluster (S10.1) does not exist.
@@ -182,8 +201,13 @@ timed rollout, the admission check and the proof that a failing uptime check fil
 - **Raw-path refusal** (T19.5.12): a Cloudflare rule, together with S36.9.
 - **Rollout test and hostile requests through the gateway** (T19.5.2, T19.5.13): in S19.6 on the
   test cluster, before the first serve. They need the running edge.
-- **Publishing the chart**: `publish.yml` passes no `chart`, because the org workflow packages a
-  chart without fetching its dependencies, which fails for this one.
+- **Publishing the chart**: `publish.yml` passes no `chart` yet, because the pinned org workflow
+  packages a chart without its dependency, which fails for this one. bootstrap-infrastructure#868
+  fixes that, and the change of the pin adds the input ([`serving.md`](serving.md), "Switching
+  publishing on").
+- **The check of the release pull request**: a small workflow that calls `service-ci.yml` of
+  bootstrap-infrastructure, which lets only the org App change `release.yaml`. It follows when
+  bootstrap-infrastructure#866 is merged, because it must be pinned to a commit of `main`.
 
 ### Scripts of the previous release
 

@@ -29,7 +29,16 @@ interface Header {
   value: string;
 }
 
+interface CanaryStep {
+  setWeight?: number;
+  pause?: { duration?: string };
+  analysis?: { templates: { templateName: string }[] };
+}
+
 interface ServiceValues {
+  analysis?: { enabled: boolean; minRequestRate: number };
+  syntheticLoad?: { enabled: boolean; paths: string[] };
+  canary: { trafficRouting: { enabled: boolean }; steps: CanaryStep[] };
   configFiles: { mountPath: string }[];
   probes: { readiness: { path: string } };
   httpRoute: { hostnames: string[]; rules: { responseHeaders: { set: Header[] } }[] };
@@ -150,6 +159,84 @@ describe('the runtime config of the chart', () => {
 
     expect(block).toBeGreaterThan(-1);
     expect(script).toBeGreaterThan(block);
+  });
+});
+
+describe('sign-up in the chart', () => {
+  it.each(['prod', 'test'])('is closed in %s', environment => {
+    expect(readChart(`values-${environment}.yaml`).runtimeConfig).not.toHaveProperty(
+      'signUpEnabled',
+      true
+    );
+    installNeutralBlock();
+    runInPage(expectedScript(environment));
+
+    const { textContent } = document.getElementById(RUNTIME_CONFIG_ELEMENT_ID) as HTMLElement;
+    expect(JSON.parse(textContent ?? '')).not.toHaveProperty('signUpEnabled', true);
+    expect(readRuntimeConfig()).not.toHaveProperty('signUpEnabled', true);
+  });
+});
+
+/** What `promote.yml` of bootstrap-infrastructure asks of a chart before it may go to prod. */
+describe('the rollout of the chart', () => {
+  const ANALYSIS_MINUTES = 10;
+  const MINUTES: Record<string, number> = { s: 1 / 60, m: 1, h: 60 };
+
+  const minutesOf = ({ analysis, pause }: CanaryStep): number => {
+    if (analysis) {
+      return ANALYSIS_MINUTES;
+    }
+    if (!pause) {
+      return 0;
+    }
+    // A pause without a duration waits for a person.
+    const [, count, unit] = /^(\d+)([smh])$/.exec(pause.duration ?? '') ?? [];
+    return unit === undefined ? Infinity : Number(count) * (MINUTES[unit] ?? Infinity);
+  };
+
+  it('is measured per version in both environments', () => {
+    const { analysis, canary } = readValues('values.yaml');
+
+    expect(analysis?.enabled).toBe(true);
+    expect(canary.trafficRouting.enabled).toBe(true);
+    for (const environment of ['prod', 'test']) {
+      expect(readValues(`values-${environment}.yaml`).canary).not.toHaveProperty('trafficRouting');
+    }
+  });
+
+  it('brings its own requests, because the site has too few visitors', () => {
+    const { analysis, syntheticLoad } = readValues('values.yaml');
+
+    expect(analysis?.minRequestRate).toBe(0.5);
+    expect(syntheticLoad).toEqual({ enabled: true, paths: ['/'] });
+    for (const environment of ['prod', 'test']) {
+      const values = readValues(`values-${environment}.yaml`);
+      expect(values).not.toHaveProperty('syntheticLoad');
+      expect(values).not.toHaveProperty('analysis');
+    }
+  });
+
+  it.each(['prod', 'test'])('keeps the old %s version visible and ends in time', environment => {
+    const { steps } = readValues(`values-${environment}.yaml`).canary;
+    const weights = steps.flatMap(({ setWeight }) => (setWeight === undefined ? [] : [setWeight]));
+
+    expect(weights.length).toBeGreaterThan(0);
+    expect(Math.max(...weights)).toBeLessThanOrEqual(80);
+    expect(steps.reduce((total, step) => total + minutesOf(step), 0)).toBeLessThan(40);
+  });
+
+  it.each(['prod', 'test'])('measures every %s share before the next one', environment => {
+    const { steps } = readValues(`values-${environment}.yaml`).canary;
+
+    steps.forEach(({ setWeight }, index) => {
+      if (setWeight !== undefined) {
+        expect(steps[index + 1]?.analysis?.templates.map(item => item.templateName)).toEqual([
+          'error-rate',
+          'latency-p95',
+          'restarts',
+        ]);
+      }
+    });
   });
 });
 

@@ -316,7 +316,9 @@ frozen-upload`), that allows `s3:PutObject` on `<bucket>/_next/static/*` only (n
 Acceptance:
 
 - Given the image, when run with a read-only root and a non-root user, then it serves the site.
-- Given the test suites, when run against it, then all pass with unchanged baselines.
+- Given the test suites, when run against it, then all pass with unchanged baselines. State on
+  2026-12-22: the e2e and visual suites open the image, with the runtime configuration mounted as in
+  the chart. S19.7 stays open for the suites and tasks that `docs/serving.md` lists as not done.
 - Given the publish workflow, when it runs on `main`, then a linux/amd64 digest is signed (arm64 follows M-WEB, S24.2).
 - Given a build whose recorded predecessor digest equals the digest in `release.yaml` on `main` (the lineage head), when it is promoted, then the promotion succeeds and the image holds the chunks of the predecessor.
 - Given two builds copied from the same promoted predecessor, when the second is promoted after the first, then the promotion is refused as a stale predecessor and the build re-runs from the new lineage head; the promoted image never lacks chunks that a promoted release added.
@@ -362,6 +364,20 @@ Tasks:
   the 404 cache directives, method rule, header filter); every edge row is required to be the 404
   shape except the three RFC 3986 equivalents of `/sw.js`, which are recorded as in S19.3 and
   covered by T19.5.12.
+
+Moved on 2026-12-22 (website#583). The chart PR delivers T19.5.1 without the local values, T19.5.2
+without its rollout test, T19.5.3, T19.5.6 and the apex and `www` part of T19.5.8. The rest keeps its
+task id and is done with the story that provides what it needs. S19.5 stays open until then:
+
+- T19.5.1, values for a local cluster: S19.2, after S10.1.
+- T19.5.2, the rollout test, and T19.5.13: S19.6, on the test cluster before the first serve.
+- T19.5.4: the metrics of the server would be public and stay off. The series come from the gateway
+  (S36.6), the rules and templates from S7.4.
+- T19.5.5: S9.6, which writes `flags-lint`. The site reads no flag before S19.8a.
+- T19.5.7 and T19.5.11: S36.20. T19.5.8, the origin host name: S36.12.
+- T19.5.9: the analysis steps are in the chart; verify, shadow canary, Slack and dashboards follow
+  with S19.10, S19.14, S36.17 and S36.19.
+- T19.5.10: S36.7 and S36.8. T19.5.12: S36.9.
 
 Acceptance:
 

@@ -285,7 +285,10 @@ describe('the rewrite table', () => {
 
   test('the deny list follows the policy files, not a hard-coded list', () => {
     const custom = new ServingPolicy(
-      policyWith(['files', ['/en.html', '/zzz.html', '/robots.txt', '/dir/nested.html']])
+      policyWith([
+        'files',
+        ['/en.html', '/zzz.html', '/robots.txt', '/dir/nested.html', '/version.json'],
+      ])
     );
     const derived = new RewriteTable({ '/en': '/en.html' }, custom);
     expect(derived.denied.map(entry => entry.source)).toEqual(['/zzz', '/zzz/']);
@@ -341,11 +344,12 @@ describe('the header rules', () => {
     expect(set.security).toHaveLength(6);
   });
 
-  test('are ordered ** then immutable then the two error paths so the later entry wins', () => {
+  test('are ordered ** then immutable then version.json then the two error paths so the later entry wins', () => {
     const rules = set.rules();
     expect(rules.map(rule => rule.source)).toEqual([
       '**',
       '/_next/static/**',
+      '/version.json',
       '/__errors/404-page',
       '/__errors/404-static',
     ]);
@@ -354,8 +358,9 @@ describe('the header rules', () => {
       ['cache-control', 'public, max-age=0, must-revalidate'],
     ]);
     expect(rules[1]?.headers).toEqual([['cache-control', 'public, max-age=31536000, immutable']]);
-    expect(rules[2]?.headers).toEqual([['cache-control', 'public, max-age=60']]);
-    expect(rules[3]?.headers).toEqual([['cache-control', 'no-store']]);
+    expect(rules[2]?.headers).toEqual([['cache-control', 'no-store']]);
+    expect(rules[3]?.headers).toEqual([['cache-control', 'public, max-age=60']]);
+    expect(rules[4]?.headers).toEqual([['cache-control', 'no-store']]);
   });
 
   test('only the six security headers and cache-control appear in any rule', () => {
@@ -375,6 +380,13 @@ describe('the header rules', () => {
     expect(policy.cacheClasses.immutable).toEqual({
       source: '/_next/static/**',
       cacheControl: 'public, max-age=31536000, immutable',
+    });
+  });
+
+  test('cache classes: version.json is stored nowhere, so it always names the running release', () => {
+    expect(policy.cacheClasses.uncached).toEqual({
+      source: '/version.json',
+      cacheControl: 'no-store',
     });
   });
 
@@ -479,6 +491,11 @@ describe('the generated TOML', () => {
         'source = "/_next/static/**"',
         '[advanced.headers.headers]',
         'Cache-Control = "public, max-age=31536000, immutable"',
+        '',
+        '[[advanced.headers]]',
+        'source = "/version.json"',
+        '[advanced.headers.headers]',
+        'Cache-Control = "no-store"',
         '',
         '[[advanced.headers]]',
         'source = "/__errors/404-page"',
@@ -769,6 +786,26 @@ describe('policy validation refuses hostile or malformed input', () => {
       'missing immutable class',
       ['cacheClasses.immutable', undefined],
       /policy\.cacheClasses\.immutable must be a JSON object/,
+    ],
+    [
+      'missing uncached class',
+      ['cacheClasses.uncached', undefined],
+      /policy\.cacheClasses\.uncached must be a JSON object/,
+    ],
+    [
+      'uncached source that is not a served file',
+      ['cacheClasses.uncached.source', '/versions.json'],
+      /uncached\.source must be an entry of policy\.files/,
+    ],
+    [
+      'uncached source with a glob',
+      ['cacheClasses.uncached.source', '**'],
+      /uncached\.source must be an entry of policy\.files/,
+    ],
+    [
+      'empty uncached cache-control',
+      ['cacheClasses.uncached.cacheControl', ''],
+      /uncached\.cacheControl must be a non-empty string/,
     ],
     ['non-object classes', ['cacheClasses', []], /policy\.cacheClasses must be a JSON object/],
     [

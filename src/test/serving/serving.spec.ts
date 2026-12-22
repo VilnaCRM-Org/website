@@ -18,6 +18,7 @@ import {
   hasSixHeaders,
   NOT_FOUND_CACHE,
   NOT_FOUND_CONTENT_TYPE,
+  UNCACHED,
 } from './expectations';
 import { ObservedRecorder } from './observed';
 import { headerValue, rawRequest, type RawResponse } from './raw-http';
@@ -357,6 +358,16 @@ test.describe('serving stack', () => {
           expectSixHeaders(response);
         });
       }
+
+      test('/version.json is stored nowhere', async () => {
+        const response: RawResponse = await rawRequest(layer.url, '/version.json');
+
+        recorder.record(`${layer.name}.cache`, '/version.json', summary(response));
+
+        expect(response.status).toBe(200);
+        expect(headerValue(response.headers, 'cache-control')).toBe(UNCACHED);
+        expectSixHeaders(response);
+      });
 
       test('If-Modified-Since answers 304 with the six headers', async () => {
         const fresh: RawResponse = await rawRequest(layer.url, '/robots.txt');
