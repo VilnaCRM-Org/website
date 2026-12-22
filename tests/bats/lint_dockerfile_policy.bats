@@ -222,6 +222,52 @@ write_exceptions() {
   done
 }
 
+@test "the second ECR Public host is rejected without an exception" {
+  local host
+  for host in ecr-public.aws.com ECR-Public.AWS.com ecr-public.aws.com:443; do
+    write_fixture "FROM $host/docker/library/node:24@sha256:$HEX64"
+    write_exceptions "# none"
+    lint_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Amazon ECR is forbidden"* ]]
+  done
+}
+
+@test "dual-stack private ECR bases are rejected without an exception" {
+  local host
+  for host in 123456789012.dkr-ecr.eu-central-1.on.aws \
+    123456789012.dkr-ecr-fips.us-east-1.on.aws \
+    123456789012.dkr-ecr.cn-north-1.on.amazonwebservices.com.cn; do
+    write_fixture "FROM $host/node:24@sha256:$HEX64"
+    write_exceptions "# none"
+    lint_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Amazon ECR is forbidden"* ]]
+  done
+}
+
+@test "a dual-stack ECR base needs its own exception and keeps the digest pin" {
+  local image=123456789012.dkr-ecr.eu-central-1.on.aws/node:24
+  write_fixture "FROM $image@sha256:$HEX64"
+  write_exceptions "$FIXTURE 123456789012.dkr.ecr.eu-central-1.amazonaws.com/node:24 test-only runner"
+  lint_fixture
+  [ "$status" -eq 1 ]
+  write_exceptions "$FIXTURE $image test-only runner"
+  lint_fixture
+  [ "$status" -eq 0 ]
+  write_fixture "FROM $image"
+  lint_fixture
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"must be digest-pinned"* ]]
+}
+
+@test "a GHCR repository whose path mentions ECR is not taken for an ECR registry" {
+  write_fixture "FROM ghcr.io/example/x.dkr.ecr.y/node:24@sha256:$HEX64"
+  write_exceptions "# none"
+  lint_fixture
+  [ "$status" -eq 0 ]
+}
+
 @test "a recorded test-only exception admits the ECR base for that Dockerfile only" {
   write_fixture "FROM public.ecr.aws/docker/library/node:24@sha256:$HEX64"
   write_exceptions "$FIXTURE public.ecr.aws/docker/library/node:24 test-only mock server for the test stacks"

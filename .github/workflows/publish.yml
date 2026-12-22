@@ -40,7 +40,7 @@ jobs:
       contents: read
       packages: write
       id-token: write
-    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml@0b733310f0338f1f66b9a387535cb57425dd1121
+    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml@0b733310f0338f1f66b9a387535cb57425dd1121 # v0.26.0
     with:
       context: .
       dockerfile: Dockerfile

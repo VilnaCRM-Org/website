@@ -720,7 +720,9 @@ build-out: $(ECR_MIRROR_PREREQ) ## Build production artifacts to ./out directory
 SERVING_IMAGE                ?= website-sws:local
 SERVING_IMAGE_REPOSITORY     ?= ghcr.io/vilnacrm-org/website
 SERVING_RELEASE_FILE         ?= deploy/chart/release.yaml
-SERVING_PREDECESSOR_DIGEST    = $(shell sed -n 's/^[[:space:]]*digest:[[:space:]]*\(sha256:[0-9a-f]\{64\}\)[[:space:]]*$$/\1/p' "$(SERVING_RELEASE_FILE)" 2>/dev/null | head -n 1)
+# Read on first use and then fixed for the whole run, so the build context and the recorded
+# digest always come from the same read of the release file.
+SERVING_PREDECESSOR_DIGEST    = $(eval SERVING_PREDECESSOR_DIGEST := $(shell sed -n 's/^[[:space:]]*digest:[[:space:]]*\(sha256:[0-9a-f]\{64\}\)[[:space:]]*$$/\1/p' "$(SERVING_RELEASE_FILE)" 2>/dev/null | head -n 1))$(SERVING_PREDECESSOR_DIGEST)
 SERVING_PREDECESSOR          ?= $(if $(SERVING_PREDECESSOR_DIGEST),$(SERVING_IMAGE_REPOSITORY)@$(SERVING_PREDECESSOR_DIGEST))
 SERVING_PREDECESSOR_END_OF_SERVICE ?=
 SERVING_PREDECESSOR_ABORTED  ?=
@@ -736,8 +738,11 @@ build-image: $(ECR_MIRROR_PREREQ) ## Build the linux/amd64 static-web-server ima
 
 # Runs the image read-only as 65532 and probes it (scripts/ci/test-image.sh): declared user and
 # port, /health, the routes, then the serving spec against the container and a Traefik edge.
+# The script has port defaults of its own (18082/18083, beside a running `make start-serving`),
+# so only a port that the caller set, on the command line or in the environment, is passed on.
+SERVING_TEST_PORTS = $(foreach port,SERVING_DIRECT_PORT SERVING_EDGE_PORT,$(if $(filter environment command,$(origin $(port))),$(port)="$($(port))"))
 test-image: ## Run the container test against $(SERVING_IMAGE): read-only root, uid 65532, route probes, the serving spec (S19.7) — host-only
-	bash scripts/ci/test-image.sh "$(SERVING_IMAGE)"
+	env $(SERVING_TEST_PORTS) bash scripts/ci/test-image.sh "$(SERVING_IMAGE)"
 
 # Host-only, CI-only (ECR_MIRROR=probe|always; see the ECR_MIRROR block above and
 # ADR 0014). Rewrites all three artifacts on every call and, unless

@@ -15,9 +15,11 @@
 #      malformed, or variable-valued suffix (`@sha256:`, `@sha256:${DIGEST}`)
 #      does not satisfy the pin.
 #
-#   3. No Amazon ECR images (`public.ecr.aws/...`, `<id>.dkr.ecr.<region>.amazonaws.com/...`),
-#      for the same reason as rule 1: ECR Public rations anonymous pulls per runner IP
-#      (ADR 0014). The shipped image is pulled from GHCR.
+#   3. No Amazon ECR images: ECR Public (`public.ecr.aws/...`, `ecr-public.aws.com/...`) and
+#      private registries (`<id>.dkr.ecr.<region>.amazonaws.com/...`, the dual-stack
+#      `<id>.dkr-ecr.<region>.on.aws/...`, their FIPS forms, in every AWS partition), for the
+#      same reason as rule 1: ECR Public rations anonymous pulls per runner IP (ADR 0014).
+#      The shipped image is pulled from GHCR.
 #
 # Rules 1 and 3 have ONE escape: a maintainer exception recorded in
 # config/docker-policy-exceptions.txt (CODEOWNERS-protected, like the rest of config/) for a
@@ -214,10 +216,12 @@ lint_from_line() {
   fi
 
   # Amazon ECR, public or private: the same quota problem as Docker Hub (rule 3).
+  # A private registry is recognised by its service label, not by the domain behind it, so a
+  # partition with another DNS suffix is covered too.
   is_ecr=0
   case "$reghost" in
-    public.ecr.aws | *.dkr.ecr.*.amazonaws.com | *.dkr.ecr-fips.*.amazonaws.com \
-      | *.dkr.ecr.*.amazonaws.com.cn | *.dkr.ecr-fips.*.amazonaws.com.cn)
+    public.ecr.aws | ecr-public.aws.com \
+      | *.dkr.ecr.* | *.dkr.ecr-fips.* | *.dkr-ecr.* | *.dkr-ecr-fips.*)
       if [ "$image" != "${image#*/}" ]; then is_ecr=1; fi
       ;;
   esac

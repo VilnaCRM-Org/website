@@ -93,8 +93,8 @@ setup() {
   [ "$(jq -c '.triggers | keys' "$IMAGE_TESTING_DOC")" = '["pull_request"]' ]
   [ "$(jq -c '.triggers.pull_request.branches' "$IMAGE_TESTING_DOC")" = '["main"]' ]
   [ "$(jq -r '.triggers.pull_request | has("paths") or has("paths-ignore")' "$IMAGE_TESTING_DOC")" = "false" ]
-  [ "$(jq -cS '.permissions' "$IMAGE_TESTING_DOC")" = '{"contents":"read"}' ]
-  [ "$(jq -r '[.jobs[] | has("permissions")] | any' "$IMAGE_TESTING_DOC")" = "false" ]
+  [ "$(jq -cS '.permissions' "$IMAGE_TESTING_DOC")" = '{}' ]
+  [ "$(jq -cS '[.jobs[].permissions]' "$IMAGE_TESTING_DOC")" = '[{"contents":"read"}]' ]
   run jq -r '[.jobs.image.steps[].run // empty | select(test("^make (build-image( SERVING_PREDECESSOR=)?|test-image)$"))] | length' "$IMAGE_TESTING_DOC"
   [ "$output" = "2" ]
 }
@@ -137,6 +137,53 @@ setup() {
   [[ "$output" == *"docker-image://ghcr.io/vilnacrm-org/website@sha256:abab"* ]]
 }
 
+@test "make build-image reads the release file once, so the context and the digest cannot differ" {
+  # A sed that answers with another digest on every call stands in for a file that changes.
+  setup_stub_dir
+  cat > "$STUB_BIN_DIR/sed" <<'EOF'
+#!/usr/bin/env bash
+echo call >> "$BATS_TEST_TMPDIR/sed-calls"
+printf 'sha256:%064d\n' "$(wc -l < "$BATS_TEST_TMPDIR/sed-calls")"
+EOF
+  chmod +x "$STUB_BIN_DIR/sed"
+  run make -s -n -C "$PROJECT_ROOT" build-image SERVING_PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z
+  [ "$status" -eq 0 ]
+  context="$(grep -oE 'docker-image://[^"]+' <<<"$output" | grep -oE 'sha256:[0-9]{64}')"
+  digest="$(grep -oE 'PREDECESSOR_DIGEST=sha256:[0-9]{64}' <<<"$output" | cut -d= -f2)"
+  [ -n "$context" ]
+  [ "$context" = "$digest" ]
+}
+
+@test "make test-image passes on only the ports that the caller set" {
+  run make -s -n -C "$PROJECT_ROOT" test-image SERVING_DIRECT_PORT=19082 SERVING_EDGE_PORT=19083
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'SERVING_DIRECT_PORT="19082"'*'SERVING_EDGE_PORT="19083"'*'bash scripts/ci/test-image.sh'* ]]
+  SERVING_EDGE_PORT=19084 run make -s -n -C "$PROJECT_ROOT" test-image
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'SERVING_EDGE_PORT="19084"'* ]]
+  [[ "$output" != *"SERVING_DIRECT_PORT"* ]]
+  # Without an override the script keeps its own defaults, which do not collide with start-serving.
+  run env -u SERVING_DIRECT_PORT -u SERVING_EDGE_PORT make -s -n -C "$PROJECT_ROOT" test-image
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"_PORT="* ]]
+}
+
+@test "a make port override reaches the container that test-image.sh starts" {
+  setup_stub_dir
+  cat > "$STUB_BIN_DIR/docker" <<'EOF'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "${COMMAND_LOG:?}"
+case "$*" in
+  *Config.User*) echo 65532:65532 ;;
+  *ExposedPorts*) echo '8080/tcp ' ;;
+  *Architecture*) echo linux/amd64 ;;
+esac
+EOF
+  chmod +x "$STUB_BIN_DIR/docker"
+  run make -s -C "$PROJECT_ROOT" test-image SERVING_DIRECT_PORT=19082 SERVING_EDGE_PORT=19083
+  grep -F -- '-p 127.0.0.1:19082:8080 -p 127.0.0.1:19083:8081' "$COMMAND_LOG"
+}
+
 @test "the container test runs the image read-only as 65532 on the default bridge" {
   run grep -E -- '--read-only --user 65532:65532 --cap-drop ALL' "$PROJECT_ROOT/scripts/ci/test-image.sh"
   [ "$status" -eq 0 ]
@@ -166,6 +213,19 @@ EOF
   ECR_MIRROR=probe run bash "$PROJECT_ROOT/scripts/ci/test-image.sh" website-sws:local
   grep -q '^docker pull public\.ecr\.aws/docker/library/traefik' "$COMMAND_LOG"
   grep -q '^docker pull mirror\.gcr\.io/library/traefik@sha256:' "$COMMAND_LOG"
+}
+
+@test "test-image.sh with SERVING_IMAGE_SPEC=0 pulls no edge image, whatever ECR_MIRROR says" {
+  setup_stub_dir
+  create_docker_stub
+  local mode
+  for mode in probe always; do
+    SERVING_IMAGE_SPEC=0 ECR_MIRROR="$mode" run bash "$PROJECT_ROOT/scripts/ci/test-image.sh" website-sws:local
+  done
+  # The script did start; it only skipped the edge.
+  grep -q '^docker image inspect ' "$COMMAND_LOG"
+  run grep -E '^docker pull ' "$COMMAND_LOG"
+  [ "$status" -eq 1 ]
 }
 
 @test "test-image.sh pulls nothing for the edge when ECR_MIRROR is off" {
