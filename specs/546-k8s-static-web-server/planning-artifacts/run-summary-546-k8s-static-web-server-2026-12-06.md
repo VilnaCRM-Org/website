@@ -680,3 +680,32 @@ recursive AWS guard.
 | 3         | `b97c743f` | FAIL (1: PR body sentence on which `make` targets load `.env.production`) | PASS | PR body corrected; `docs/availability.md` retired-path bullets in past tense |
 | 4         | `5f3766a4` | FAIL (2: `docs/availability.md` tense and a claim about the retired path) | PASS | `docs/availability.md` Deploy path bullet and the placeholder sentence corrected |
 | 5         | `430997d4` | PASS (0 new findings) | PASS | none; both reviewers passed, so the local gate replaces CodeRabbit approval per the owner decision |
+
+## S19.1 follow-up delivery: website#576 (org issue #580), 2026-12-21
+
+The S19.1 seam itself shipped in website#571 (closed website#550). This PR adds the init-container
+contract the owner asked for: the runtime config is read from a file that an init container mounts.
+
+Decisions, one line each:
+
+- Render in an init container into an emptyDir: the static-web-server image (S19.7) has no Node,
+  so the renderer cannot run in the serving container.
+- A config file replaces the rendered `RUNTIME_*` fields as a whole: one source of truth per pod;
+  `RUNTIME_ENVIRONMENT` stays only as the guard fallback.
+- Render into a staging directory inside the target, then swap: a failed render leaves the
+  published entries as they were, and the rename never crosses filesystems.
+- The chart wiring (init container, ConfigMap, volumes) is left to bootstrap S7.8 and website
+  S19.5.
+- CodeRabbit is not requested: owner rule, the review gate is local only.
+
+### Final gate (FR/NFR reviewer and code review at high effort, both on Opus)
+
+| Iteration | Head       | FR/NFR | Code review | Findings fixed |
+| --------- | ---------- | ------ | ----------- | -------------- |
+| 1         | `21f1bbdd` | PASS (0 new findings) | PASS (0 important; 3 nits, 4 pre-existing) | None needed |
+
+Follow-up nits (not blocking): a source entry named `.runtime-config-staging` empties the target
+before the swap fails; a positional argument is dropped silently when the matching flag is also
+given; a mounted file can lower the environment from `production` and so disable the loopback
+guard (intended and tested, recheck when S7.8 and S19.5 wire the production ConfigMap); a
+file-supplied `sentryDsn` is not trimmed while the env value is.
