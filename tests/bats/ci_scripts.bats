@@ -834,6 +834,8 @@ setup_headers_sandbox() {
   cp "$PROJECT_ROOT/scripts/cloudfront_routing.js" "$HEADERS_SANDBOX/scripts/"
   cp "$PROJECT_ROOT/scripts/cloudfront_security_headers.js" "$HEADERS_SANDBOX/scripts/"
   cp "$PROJECT_ROOT/config/security-headers.json" "$HEADERS_SANDBOX/config/"
+  cp "$PROJECT_ROOT/scripts/ci/generate-serving-config.mjs" "$HEADERS_SANDBOX/scripts/ci/"
+  cp "$PROJECT_ROOT/scripts/ci/serving-config.mjs" "$HEADERS_SANDBOX/scripts/ci/"
 }
 
 run_headers_gate() {

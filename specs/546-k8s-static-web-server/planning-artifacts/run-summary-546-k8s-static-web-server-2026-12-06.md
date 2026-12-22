@@ -681,6 +681,60 @@ recursive AWS guard.
 | 4         | `5f3766a4` | FAIL (2: `docs/availability.md` tense and a claim about the retired path) | PASS | `docs/availability.md` Deploy path bullet and the placeholder sentence corrected |
 | 5         | `430997d4` | PASS (0 new findings) | PASS | none; both reviewers passed, so the local gate replaces CodeRabbit approval per the owner decision |
 
+## S19.3 delivery: website#575 (issue #552), 2026-12-20
+
+Implemented with the `react-frontend-sdlc` flow: Sonnet implementers, Opus planning, spike and
+review. The capability spike (T19.3.1) ran SWS 2.44.4 and a local Traefik 3.6.25 edge against a
+real `out/`; the answers are in `docs/serving.md`.
+
+Spec amendment made in this PR (recommended option taken without asking, per the coordinator):
+Traefik normalises percent-encoded unreserved characters and dot segments before any router or
+middleware, so the gateway cannot refuse `/%73w.js` before decoding. T19.3.6, its acceptance
+line and WEB-FR-11 now record the two RFC 3986 equivalents at the gateway. New tasks:
+T19.5.12 (Cloudflare raw-path rule) and T19.5.13 (the hostile table through the k3d gateway).
+The missing `Allow` on the server's own 405 is recorded. The owner should confirm the amendment
+on review.
+
+### Final gate (FR/NFR reviewer and code review at high effort, both on Opus)
+
+| Iteration | Head       | FR/NFR                 | Code review           | Findings fixed |
+| --------- | ---------- | ---------------------- | --------------------- | -------------- |
+| 1         | `8105e501` | FAIL (7: encoded `/sw.js` at the edge, k3d run, direct 405 `Allow`, config parse failure test, three doc or test accuracy items) | FAIL (1 important: Compose ignores Make overrides; 8 nits) | Spec amendment (T19.5.12, T19.5.13, WEB-FR-11); all code findings in the next commit |
+| 2         | `e28180b7` | FAIL (2: the WEB-FR-11 amendment overclaimed the gateway; T19.5.12 missed unencoded dot segments) | FAIL (2 important: the nested make leaks `SERVING_*` into the bats sandbox; `js-yaml` loads before the Bun install in build-artifact; 5 nits) | Amendment narrowed and T19.5.12 extended to dot segments; code findings and 6 cubic threads in the next commit |
+| 3         | `59150f69` | FAIL (3: the Cloudflare contract in `docs/serving.md` lagged T19.5.12; two test-precision nits) | FAIL (1 important: `.serving/` missing from the eslint, prettier and docker ignores; 7 nits incl. `/health` public through the edge) | All fixed in `0600778a` and `417241de` |
+| 4         | `af47b0b2` | PASS (0 new findings)  | PASS (0 important; 8 nits, 1 pre-existing) | None needed; the nits are recorded below as follow-ups |
+| 5         | `bace9fb7` | PASS (0 new findings)  | PASS (0 important; 2 nits) | None needed; three cubic threads on `af47b0b2` were fixed in `bace9fb7` first |
+| 6 (recheck) | `7b13fee2` | PASS (0 new findings) | PASS (0 important; 2 nits) | None needed; post-PASS re-check of the mutation-killing refactor |
+
+Gate result: PASS on iterations 4 and 5. `bace9fb7` changed code (the 404 charset pinned to
+utf-8, B2 fails closed on a refused key-reversed regeneration), so the gate ran again. After the
+gate, CI's changed-files mutation gate found 16 surviving mutants and the make-target contract
+misread a comment; `7b13fee2` killed the mutants (tests plus behaviour-preserving
+simplifications) and reworded the comment. Because that changed production code after a PASS,
+both reviewers re-checked the delta as a sixth, post-PASS run (one past the five-iteration cap,
+recorded here for that reason). Both passed. Its nits (not blocking): the compose contract now
+accepts a lone scalar `ports` value, which Compose itself rejects; the rewrite-sort comment
+should say it relies on paths never containing NUL.
+
+Iteration-5 nits (not blocking): B2's message for a refused key-reversed run blames the
+committed inputs rather than key-order dependence; one rewrapped `docs/serving.md` paragraph
+has a short line.
+
+Follow-up nits from the iteration-4 code review (not blocking):
+
+- `sweepStaging` trusts pid liveness alone; add an age or lock check for reused container pids.
+- `SERVING_DIRECT_URL` and `SERVING_EDGE_URL` honour only command-line overrides; say so or fail on
+  an environment-only value. Unexport the remaining `SERVING_*` variables too.
+- The S19.5 and S19.7 contract tests should require `no-store` on a hashed miss at every edge.
+- `--predecessor-end-of-service` should be required unless `--predecessor-aborted` is given.
+- The WEB-FR-13 parse-failure test should pull the image first or raise its timeout.
+- `ComposeContract` should also check the host side of each mount.
+- `docs/serving.md` uses WEB-FR-13 for two requirements; relabel one.
+- Pre-existing: exact files such as `/404.html` return 200 (soft 404), mirroring CloudFront.
+
+The commit ids in this section are from before 2026-12-22, when the title of `59150f69` was shortened
+for commitlint. The later commits got new ids; their content is unchanged.
+
 ## S19.1 follow-up delivery: website#576 (org issue #580), 2026-12-21
 
 The S19.1 seam itself shipped in website#571 (closed website#550). This PR adds the init-container

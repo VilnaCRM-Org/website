@@ -611,6 +611,7 @@ export default [
       'playwright-report/**',
       'test-results/**',
       'out/**',
+      '.serving/**',
       '*.config.*',
       '*rc.*',
       'checkNodeVersion.js',
