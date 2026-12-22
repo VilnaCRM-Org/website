@@ -23,8 +23,30 @@ export function assertNoProductionLoopback(
 /** Throws if `targetDir` is empty, `.`, equals `sourceDir`, contains it, sits inside it, or equals/is an ancestor of the process's own current directory. */
 export function assertSafeTargetDir(sourceDir: string, targetDir: string): void;
 
-/** Empties `targetDir` and copies `sourceDir` into it; exits non-zero if `sourceDir` is missing. */
-export function copyBuildOutput(sourceDir: string, targetDir: string): void;
+/**
+ * Renders `sourceDir` into `targetDir` via a staging directory inside it, never modifying
+ * `sourceDir` (it calls `assertSafeTargetDir` first and throws on an unsafe target); the destination only changes once every document rendered. Returns the
+ * number of documents rendered; exits non-zero if `sourceDir` is missing.
+ */
+export function renderToTarget(sourceDir: string, targetDir: string, config: RuntimeConfig): number;
+
+/** The result of reading a runtime-config JSON file: the unvalidated candidate and the guard-only `environment`. */
+export interface ConfigFileContents {
+  candidate: Partial<Record<keyof RuntimeConfigCandidate, unknown>>;
+  environment: string | undefined;
+}
+
+/** Reads the mounted runtime-config JSON file; throws on an unreadable/invalid file, a non-object, an unknown key or a non-string `environment`. Does not validate the fields: pass `candidate` to the schema. */
+export function readConfigFile(filePath: string): ConfigFileContents;
+
+export interface CliOptions {
+  sourceDir?: string;
+  targetDir?: string;
+  configFile?: string;
+}
+
+/** Parses `--source`, `--dest`, `--config-file` (and `--flag=value`) plus the legacy positional `<source> <dest>`; throws on an unknown flag, a missing value or extra positionals. */
+export function parseCliArgs(argv: readonly string[]): CliOptions;
 
 /** Every `.html` file under `dir`, recursively. */
 export function listHtmlFiles(dir: string): string[];
@@ -40,7 +62,15 @@ export function renderAll(targetDir: string, config: RuntimeConfig): number;
 export interface RunOptions {
   sourceDir?: string;
   targetDir?: string;
+  /** Path of a runtime-config JSON file; wins over RUNTIME_* env. Defaults to `env.RUNTIME_CONFIG_FILE`. */
+  configFile?: string;
   env?: Readonly<Record<string, string | undefined>>;
 }
 
 export function run(options?: RunOptions): void;
+
+/** CLI entry: parses `argv` (without node/script) and runs; exits non-zero on a bad command line. */
+export function main(
+  argv: readonly string[],
+  env?: Readonly<Record<string, string | undefined>>
+): void;
