@@ -661,7 +661,7 @@ Production-facing invariants that no other gate watches. Extend them; never rela
   alerting assertion does not look inside a composite, so it assumes the worst rather than
   treating it as invisible. That is why the `dev-container` composite's callers that also
   run on a schedule or a push (`dev image cache`, `fuzz testing`, `storybook build`,
-  `storybook deploy`, `mutation testing`) are listed there. A workflow's `name:` is therefore load-bearing —
+  `storybook deploy`, and the nightly `load testing` and `memory leak testing`) are listed there. A workflow's `name:` is therefore load-bearing —
   renaming one requires updating that list in the same commit. Since issue #375 the same
   gate holds two more assertions, lettered after the quota check below. **E — the
   environment gate:** every job that assumes an
@@ -930,9 +930,9 @@ tiered off, weakened, or removed.
   action — which builds or restores the `base` image through the BuildKit layer cache and
   brings the dev service up idle via `make ci-setup` — and then runs the identical
   `make <target>` a developer runs. No `~/.bun/install/cache` restore and no host
-  `bun install` remain in any of them. Six keep `actions/setup-node` — `static-testing`,
-  `dependency-cruiser`, `storybook-build` and the `mutation-testing` `shard`, `changed` and
-  `census` legs — because their target reaches the host-only `generate-localization`; that
+  `bun install` remain in any of them. Three keep `actions/setup-node` — `static-testing`,
+  `dependency-cruiser` and `storybook-build` (the `mutation-testing` legs that used to be the
+  other three no longer run on GitHub) — because their target reaches the host-only `generate-localization`; that
   step pins a Node version and nothing else, which is not what the issue's acceptance
   criterion forbids.
   `contract-parity-testing` is the one test job still on the host toolchain: its layer
@@ -954,7 +954,7 @@ tiered off, weakened, or removed.
   running it in the container would test the wrong machine; note the base stage does now
   install `bash`, so the bats runner itself is no longer the blocker), `commitlint`
   (needs `git`, absent from the image), `rust-code-analysis` (a host-only Rust binary), and the
-  prod-stack suites the issue scopes out — `e2e-testing`, `visual-testing`,
+  prod-stack suites the issue scopes out — `browser-suites` (e2e and visual),
   `memory-leak-testing`, `load-testing`, `a11y-testing` and `performance-testing`, which
   drive the prod/test compose stacks. Two of them additionally pass `EXEC_MODE=host`:
   `performance-testing`, because Lighthouse needs a real Chrome and its budgets are
@@ -969,13 +969,16 @@ tiered off, weakened, or removed.
   the default branch writes it: a cache written on a PR branch is readable by that PR alone,
   and the repository shares one 10 GB quota.
 - **Matrices.** The Playwright e2e suite splits across a `--shard` matrix
-  (`test-e2e-shard`) covering all four projects, so the `mobile-chrome` emulation specs are
-  gated on every PR; the visual suite splits the same way (`test-visual-shard`, eight
-  shards behind the `visual-test` aggregate, issue #505 — the serial run was 18 minutes
-  green and far longer red, because `workers: 1` and two retries multiply); Lighthouse
-  runs `desktop`/`mobile` in parallel, the K6 load suites run in parallel, and mutation
-  testing runs as a shard matrix plus a merge gate.
-- **Mutation sharding.** `make test-mutation-shard` (with `MUTATION_SHARD_INDEX` /
+  (`test-e2e-shard`, three shards) covering all four projects, so the `mobile-chrome`
+  emulation specs are gated on every PR; the visual suite splits the same way
+  (`test-visual-shard`, four shards behind the `visual-test` aggregate, issue #505 — the
+  serial run was 18 minutes green and far longer red, because `workers: 1` and two retries
+  multiply). Both live in `browser-suites.yml`, which builds the Docker stack once (the
+  `suite images` job) and has every shard load it; a documentation-only pull request skips
+  them (`scripts/ci/browser-suite-scope.sh`). Lighthouse runs `desktop`/`mobile` in
+  parallel. The K6 load suites and the Memlab leak suite run nightly and on dispatch only;
+  mutation testing does not run on GitHub at all. See [docs/ci.md](docs/ci.md).
+- **Mutation sharding (local only).** `make test-mutation-shard` (with `MUTATION_SHARD_INDEX` /
   `MUTATION_SHARD_TOTAL`) writes a per-shard report (`stryker.shard.config.mjs`, with
   `break` disabled); `make merge-mutation-reports` unions the shards and re-enforces the
   scope's `break` (`scripts/ci/merge-mutation-reports.ts`). The split is a total partition,
@@ -989,13 +992,18 @@ that one is a fixed list in `stryker.config.mjs`, and the policy file supplies o
 threshold. `MUTATION_SCOPE` selects one of three slices; everything downstream — the
 Stryker shard config, the Jest test set, and the merge gate — reads that one decision.
 
-| Scope     | What it mutates                           | Gate                                                       | Where           |
-| --------- | ----------------------------------------- | ---------------------------------------------------------- | --------------- |
-| `curated` | the fixed list in `stryker.config.mjs`    | blocking at 100%                                           | PR              |
-| `changed` | mutable files the PR touches vs. its base | blocking at 85%, cap → advisory                            | PR              |
-| `full`    | every mutable file in `src/`              | advisory; files a tracking issue, closes it on a clean run | nightly `02:00` |
+Mutation testing runs only on a developer's machine (`make ci`, `make test-mutation`,
+`make test-mutation-changed`): no GitHub workflow runs it, neither on pull requests nor
+nightly, because it cost about 35 runner minutes per pull request on a shared pool. The
+gates below describe what a local run enforces.
 
-The `full` census keeps exactly one `mutation-backlog` issue, titled
+| Scope     | What it mutates                           | Gate                                                    | Where               |
+| --------- | ----------------------------------------- | ------------------------------------------------------- | ------------------- |
+| `curated` | the fixed list in `stryker.config.mjs`    | blocking at 100%                                        | local               |
+| `changed` | mutable files the PR touches vs. its base | blocking at 85%, cap → advisory                         | local               |
+| `full`    | every mutable file in `src/`              | advisory; tracking issue via `mutation-census-issue.sh` | local (no workflow) |
+
+The `full` census (no workflow runs it any more; the script and its bats suite are kept) keeps exactly one `mutation-backlog` issue, titled
 `mutation testing backlog`, through `scripts/ci/mutation-census-issue.sh` (issue #513).
 `make merge-mutation-reports` writes `reports/mutation/census-verdict.txt` beside
 `summary.md` from the same undetected rows the summary tabulates: `clean` when no mutant

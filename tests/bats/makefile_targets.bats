@@ -1796,7 +1796,7 @@ JSON
   ! grep -q -- 'up -d' "$COMMAND_LOG"
 }
 
-# #550 pass 7 item 5: the e2e-testing.yml burn-in job already brings the prod stack up
+# #550 pass 7 item 5: the browser-suites.yml burn-in job already brings the prod stack up
 # itself, with its own retry loop, before it runs the burn-in — exactly like the shard
 # job does before ci-test-e2e-shard. Without ci-test-e2e-burnin, `test-e2e-burnin`'s
 # phony `start-prod` prerequisite would re-run that bring-up a second, unretried time.
@@ -1824,6 +1824,56 @@ JSON
     'document.getElementById("runtime-config").textContent = "{\"signUpEnabled\":true}";' ]
   [ "$(jq -r '.servers[0].url' "$MAKEFILE_SANDBOX/.suite-image/swagger-schema.json")" = \
     'http://mockoon:8080' ]
+}
+
+# The browser-suites workflow builds the stack once and every shard loads it: SUITE_PREBUILT=1
+# must never build, and the default must keep building the checkout under test.
+@test "SUITE_PREBUILT=1 starts the suite stack without building anything" {
+  run_make_target start-suite-image SUITE_PREBUILT=1
+  assert_success
+
+  assert_log_contains 'docker compose -f common-healthchecks.yml -f docker-compose.test.yml up -d --no-build'
+  assert_log_contains 'docker compose -f docker-compose.test.yml up -d --no-build --force-recreate web'
+  ! grep -q -- '--build' "$COMMAND_LOG"
+  ! grep -qE 'docker compose .* build( |$)' "$COMMAND_LOG"
+}
+
+@test "START_PROD_SERVICES narrows start-prod to the named services, and is empty by default" {
+  run make -C "$PROJECT_ROOT" -n start-prod START_PROD_SERVICES="prod apollo mockoon"
+  [[ "$output" == *'docker-compose.test.yml up -d prod apollo mockoon && make wait-for-prod-health'* ]]
+
+  run make -C "$PROJECT_ROOT" -n start-prod
+  [[ "$output" == *'docker-compose.test.yml up -d && make wait-for-prod-health'* ]]
+}
+
+@test "the default suite stack still builds the checkout under test" {
+  run_make_target start-suite-image
+  assert_success
+
+  assert_log_contains 'docker compose -f docker-compose.test.yml up -d --build --force-recreate web'
+  # Only web-launch, which reuses the image web just built, is ever started without a build.
+  ! grep -- '--no-build' "$COMMAND_LOG" | grep -v 'web-launch'
+}
+
+@test "build-suite-images builds every service of the stack, the profile one included" {
+  run_make_target build-suite-images
+  assert_success
+
+  assert_log_contains 'docker compose -f common-healthchecks.yml -f docker-compose.test.yml --profile suite-image build'
+}
+
+@test "save-suite-images and load-suite-images move one zstd archive through docker" {
+  create_generic_stub zstd
+  run_make_target save-suite-images SUITE_IMAGES_ARCHIVE=/tmp/a.tar.zst
+  assert_success
+  assert_log_contains '--profile suite-image config --images'
+  assert_log_contains 'docker save -o /tmp/a.tar'
+  assert_log_contains 'zstd -T0 -3 -q -f -o /tmp/a.tar.zst /tmp/a.tar'
+
+  reset_command_log
+  run_make_target load-suite-images SUITE_IMAGES_ARCHIVE=/tmp/a.tar.zst
+  assert_log_contains 'zstd -dc /tmp/a.tar.zst'
+  assert_log_contains 'docker load'
 }
 
 @test "start-suite-image starts a second container with the script that the chart gives to prod" {

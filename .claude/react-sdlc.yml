@@ -77,7 +77,7 @@ capabilities:
   publish_pr_comments: false
 ci:
   provider: github-actions
-  workflows: ["accessibility testing", "Generate Changelog and Create Release", "bats testing", "build artifact", "ci health alerts", "codecov", "commit hygiene", "contract parity testing", "contract testing", "dependency cruiser", "website", "devcontainer smoke", "dev image cache", "docker build canary", "dockerfile performance", "e2e flake census", "e2e testing", "fuzz testing", "Image optimization", "integration testing", "link check", "load testing", "memory leak testing", "mutation testing", "openapi drift", "dependency cve scanning", "performance testing", "release audit", "rust code analysis", "sandbox", "Trigger Sandbox Deletion", "OpenSSF Scorecard", "secrets scanning", "security testing", "static testing", "storybook build", "unit testing", "visual tests", "workflow security", "format yaml files"]
+  workflows: ["accessibility testing", "Generate Changelog and Create Release", "bats testing", "build artifact", "ci health alerts", "codecov", "commit hygiene", "contract parity testing", "contract testing", "dependency cruiser", "website", "devcontainer smoke", "dev image cache", "docker build canary", "dockerfile performance", "e2e flake census", "browser suites", "fuzz testing", "Image optimization", "integration testing", "link check", "load testing", "memory leak testing", "openapi drift", "dependency cve scanning", "performance testing", "release audit", "rust code analysis", "sandbox", "Trigger Sandbox Deletion", "OpenSSF Scorecard", "secrets scanning", "security testing", "static testing", "storybook build", "unit testing", "workflow security", "format yaml files"]
   required_checks: []
 review:
   coderabbit: true

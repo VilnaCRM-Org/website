@@ -1,0 +1,56 @@
+name: suite images
+description: >-
+  Build every image of the e2e/visual Docker stack once (prod, web, playwright,
+  apollo, mockoon) and upload them as one artifact, so each shard of the run
+  loads them instead of building its own copy (the suite-stack action).
+
+inputs:
+  artifact:
+    description: Name of the artifact the image archive is uploaded as.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # The Playwright image goes through the BuildKit layer cache (its apt layer is the
+    # slowest and least reliable step of the stack); compose builds the other four.
+    - name: Build or restore the Playwright image
+      uses: ./.github/actions/playwright-image
+
+    # Bringing the images up is the one step that pulls from public registries
+    # (ECR Public, MCR, the npm and Go mirrors), so it keeps the retry the shard
+    # jobs used to carry: only the build is retried, never a test. The first
+    # attempt asks ECR Public and redirects only what it refuses; a retry
+    # redirects every base to its digest-identical mirror (ADR 0014).
+    - name: Build the suite images
+      shell: bash
+      env:
+        ECR_MIRROR: probe
+      run: |
+        set -uo pipefail
+        for attempt in 1 2 3 4 5; do
+          mode=probe
+          [ "$attempt" -eq 1 ] || mode=always
+          if make build-suite-images SUITE_BUILD_SERVICES="prod web apollo mockoon" ECR_MIRROR="$mode"; then
+            exit 0
+          fi
+          echo "::warning::build-suite-images attempt $attempt failed; retrying after a pause"
+          sleep $((attempt * 30))
+        done
+        echo "::error::build-suite-images failed five times"
+        exit 1
+
+    - name: Save the suite images
+      shell: bash
+      run: make save-suite-images SUITE_IMAGES_ARCHIVE="$RUNNER_TEMP/suite-images.tar.zst"
+
+    # zstd already compressed the archive; a second pass would only cost time.
+    - name: Upload the suite images
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: ${{ inputs.artifact }}
+        path: ${{ runner.temp }}/suite-images.tar.zst
+        compression-level: 0
+        # Long enough for "Re-run failed jobs" the next day, short enough not to eat the quota.
+        retention-days: 3
+        if-no-files-found: error

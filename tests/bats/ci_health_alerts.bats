@@ -481,3 +481,21 @@ setup() {
   [ "$status" -ne 0 ]
   [ -z "$output" ]
 }
+
+# A job that reaches its timeout-minutes ends the run as `cancelled`; the nightly load and leak
+# runs must still alert, while a cancelled run of anything else must not.
+@test "a cancelled scheduled run of the nightly load and leak workflows is alerted" {
+  local cond
+  cond="$(cd "$PROJECT_ROOT" && node -e '
+    const yaml = require("js-yaml");
+    const doc = yaml.load(require("fs").readFileSync(".github/workflows/ci-health-alerts.yml", "utf8"));
+    const step = doc.jobs.alert.steps.find(s => s.name === "Alert on a failed or timed-out monitored run");
+    process.stdout.write(step.if);
+  ')"
+  [[ "$cond" == *"conclusion == 'cancelled'"* ]]
+  [[ "$cond" == *"event == 'schedule'"* ]]
+  [[ "$cond" == *'"load testing"'* ]]
+  [[ "$cond" == *'"memory leak testing"'* ]]
+  [[ "$cond" == *'"dev image cache"'* ]]
+  [[ "$cond" == *"event != 'pull_request'"* ]]
+}
