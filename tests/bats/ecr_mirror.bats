@@ -103,8 +103,8 @@ assert_refused() {
         echo "$dockerfile: no context '$expected' in: $output" >&2
         return 1
       }
-    done < <(sed -nE 's#^FROM (public\.ecr\.aws/docker/library/[^ ]+).*#\1#p' "$PROJECT_ROOT/$dockerfile" | sort -u)
-    [ "${#lines[@]}" -eq "$(sed -nE 's#^FROM (public\.ecr\.aws/docker/library/[^ ]+).*#\1#p' "$PROJECT_ROOT/$dockerfile" | sort -u | wc -l)" ]
+    done < <(sed -nE 's#^FROM (--platform=[^ ]+ )?(public\.ecr\.aws/docker/library/[^ ]+).*#\2#p' "$PROJECT_ROOT/$dockerfile" | sort -u)
+    [ "${#lines[@]}" -eq "$(sed -nE 's#^FROM (--platform=[^ ]+ )?(public\.ecr\.aws/docker/library/[^ ]+).*#\2#p' "$PROJECT_ROOT/$dockerfile" | sort -u | wc -l)" ]
   done < <(git -C "$PROJECT_ROOT" ls-files '*Dockerfile*')
   [ "$found" -gt 0 ]
 }
@@ -619,7 +619,7 @@ setup_mirror_makefile() {
   run_make_target start-prod ECR_MIRROR=always ECR_MIRROR_DIR="$ECR_MIRROR_DIR"
   assert_success
   assert_log_contains "docker compose -f common-healthchecks.yml -f docker-compose.test.yml -f $override up -d"
-  [ "$(jq -r '.services.prod.build.additional_contexts | keys[0]' "$override")" = "$(sed -nE 's/^FROM ([^ ]+) AS base$/\1/p' "$PROJECT_ROOT/Dockerfile")" ]
+  [ "$(jq -r '.services.prod.build.additional_contexts | keys[0]' "$override")" = "$(sed -nE 's/^FROM (--platform=[^ ]+ )?([^ ]+) AS base$/\2/p' "$PROJECT_ROOT/Dockerfile")" ]
   ! grep -q 'imagetools' "$COMMAND_LOG"
 
   # Each target must write its own override, not reuse the previous target's.
@@ -649,7 +649,7 @@ setup_mirror_makefile() {
 @test "ECR_MIRROR=probe asks once per ref across all three artifacts, and test-memory-leak once in all" {
   setup_mirror_makefile
   local refs
-  refs="$(sed -nE 's#^FROM (public\.ecr\.aws/docker/library/[^ ]+).*#\1#p' "$PROJECT_ROOT/Dockerfile" | sort -u | wc -l)"
+  refs="$(sed -nE 's#^FROM (--platform=[^ ]+ )?(public\.ecr\.aws/docker/library/[^ ]+).*#\2#p' "$PROJECT_ROOT/Dockerfile" | sort -u | wc -l)"
 
   run_make_target ecr-mirror-overrides ECR_MIRROR=probe ECR_MIRROR_DIR="$ECR_MIRROR_DIR"
   assert_success

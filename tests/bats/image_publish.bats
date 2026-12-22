@@ -333,6 +333,30 @@ run_version_writer() {
   jq -e 'index("--predecessor") == null and index("--predecessor-aborted") == null' "$BATS_TEST_TMPDIR/app/builder-args.json"
 }
 
+# The org workflow builds linux/amd64 and linux/arm64 in one solve on an amd64 runner. Whatever is
+# not pinned to the builder runs under an emulator there, where `bun install` fails.
+@test "the site is built once on the builder's platform and only the server per target platform" {
+  local froms
+  froms="$(sed -nE 's/^FROM +(--platform=([^ ]+) +)?([^ @]+)[^ ]* +AS +(.+)$/\4 \2 \3/p' "$PROJECT_ROOT/Dockerfile")"
+  [ "$(grep -cE '^FROM ' "$PROJECT_ROOT/Dockerfile")" -eq "$(printf '%s\n' "$froms" | wc -l)" ]
+  grep -qE '^base \$BUILDPLATFORM public\.ecr\.aws/docker/library/node:' <<<"$froms"
+  # A stage that starts from another one keeps its platform.
+  grep -qxF 'build  base' <<<"$froms"
+  grep -qxF 'served-root  base' <<<"$froms"
+  grep -qxF 'predecessor $BUILDPLATFORM scratch' <<<"$froms"
+  # `production` runs Node and `serving` the server, so both follow the target.
+  grep -qE '^production  public\.ecr\.aws/docker/library/node:' <<<"$froms"
+  grep -qE '^serving  ghcr\.io/static-web-server/static-web-server:' <<<"$froms"
+}
+
+@test "the shipped stage runs nothing and copies only data from the build stages" {
+  local serving
+  serving="$(awk '/^FROM /{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' "$PROJECT_ROOT/Dockerfile")"
+  run grep -ciE '^[[:space:]]*(RUN|ADD)[[:space:]]' <<<"$serving"
+  [ "$output" = "0" ]
+  [ "$(grep -E '^COPY --from=' <<<"$serving")" = 'COPY --from=served-root /srv/website /srv/website' ]
+}
+
 @test "publish.yml is off until WEBSITE_PUBLISH_ENABLED is true, for both jobs" {
   [ "$(jq -r '.jobs.publish.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
   [ "$(jq -r '.jobs.smoke.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
