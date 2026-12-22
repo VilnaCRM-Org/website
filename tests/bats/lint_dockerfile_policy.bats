@@ -337,7 +337,7 @@ assert_refused() {
 # The image $1 must be refused in every place that can name one.
 assert_image_refused() {
   local reason="an image reference must be spelled out"
-  write_fixture "# syntax=$1" "ARG HUB=docker.io" "$GOOD" "FROM $1" "FROM --platform=linux/amd64 $1 AS other" \
+  write_fixture "# syntax=$1" "ARG R=docker" "ARG HUB=docker.io" "$GOOD" "FROM $1" "FROM --platform=linux/amd64 $1 AS other" \
     "COPY --from=$1 /a /a" "RUN --mount=type=bind,from=$1,target=/x true"
   lint_fixture
   assert_violation "$reason" "# syntax=$1"
@@ -348,6 +348,7 @@ assert_image_refused() {
 }
 
 @test "an image with a quoted host is refused" {
+  assert_image_refused "docker\".io\"/library/node@sha256:$HEX64"
   assert_image_refused "\"docker.io\"/library/node:23@sha256:$HEX64"
   assert_image_refused "'docker.io/library/node:23@sha256:$HEX64'"
 }
@@ -357,6 +358,7 @@ assert_image_refused() {
 }
 
 @test "an image with a host from an ARG is refused" {
+  assert_image_refused "\${R}.io/library/node@sha256:$HEX64"
   assert_image_refused "\${HUB}/library/node:23@sha256:$HEX64"
   assert_image_refused "\$HUB/library/node:23@sha256:$HEX64"
 }
