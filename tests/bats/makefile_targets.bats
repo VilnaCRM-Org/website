@@ -1838,6 +1838,14 @@ JSON
   ! grep -qE 'docker compose .* build( |$)' "$COMMAND_LOG"
 }
 
+@test "START_PROD_SERVICES narrows start-prod to the named services, and is empty by default" {
+  run make -C "$PROJECT_ROOT" -n start-prod START_PROD_SERVICES="prod apollo mockoon"
+  [[ "$output" == *'docker-compose.test.yml up -d prod apollo mockoon && make wait-for-prod-health'* ]]
+
+  run make -C "$PROJECT_ROOT" -n start-prod
+  [[ "$output" == *'docker-compose.test.yml up -d && make wait-for-prod-health'* ]]
+}
+
 @test "the default suite stack still builds the checkout under test" {
   run_make_target start-suite-image
   assert_success

@@ -930,9 +930,9 @@ tiered off, weakened, or removed.
   action — which builds or restores the `base` image through the BuildKit layer cache and
   brings the dev service up idle via `make ci-setup` — and then runs the identical
   `make <target>` a developer runs. No `~/.bun/install/cache` restore and no host
-  `bun install` remain in any of them. Six keep `actions/setup-node` — `static-testing`,
-  `dependency-cruiser`, `storybook-build` and the `mutation-testing` `shard`, `changed` and
-  `census` legs — because their target reaches the host-only `generate-localization`; that
+  `bun install` remain in any of them. Three keep `actions/setup-node` — `static-testing`,
+  `dependency-cruiser` and `storybook-build` (the `mutation-testing` legs that used to be the
+  other three no longer run on GitHub) — because their target reaches the host-only `generate-localization`; that
   step pins a Node version and nothing else, which is not what the issue's acceptance
   criterion forbids.
   `contract-parity-testing` is the one test job still on the host toolchain: its layer

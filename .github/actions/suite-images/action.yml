@@ -12,6 +12,11 @@ inputs:
 runs:
   using: composite
   steps:
+    # The Playwright image goes through the BuildKit layer cache (its apt layer is the
+    # slowest and least reliable step of the stack); compose builds the other four.
+    - name: Build or restore the Playwright image
+      uses: ./.github/actions/playwright-image
+
     # Bringing the images up is the one step that pulls from public registries
     # (ECR Public, MCR, the npm and Go mirrors), so it keeps the retry the shard
     # jobs used to carry: only the build is retried, never a test. The first
@@ -26,7 +31,7 @@ runs:
         for attempt in 1 2 3 4 5; do
           mode=probe
           [ "$attempt" -eq 1 ] || mode=always
-          if make build-suite-images ECR_MIRROR="$mode"; then
+          if make build-suite-images SUITE_BUILD_SERVICES="prod web apollo mockoon" ECR_MIRROR="$mode"; then
             exit 0
           fi
           echo "::warning::build-suite-images attempt $attempt failed; retrying after a pause"
@@ -46,5 +51,6 @@ runs:
         name: ${{ inputs.artifact }}
         path: ${{ runner.temp }}/suite-images.tar.zst
         compression-level: 0
-        retention-days: 1
+        # Long enough for "Re-run failed jobs" the next day, short enough not to eat the quota.
+        retention-days: 3
         if-no-files-found: error

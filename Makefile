@@ -494,13 +494,16 @@ HOST_STACK_CMD              = env PORT=$(NEXT_PUBLIC_PROD_PORT) \
 SUITE_PREBUILT              ?= 0
 SUITE_UP_NO_BUILD           = $(if $(filter 1,$(SUITE_PREBUILT)), --no-build)
 SUITE_WEB_BUILD             = $(if $(filter 1,$(SUITE_PREBUILT)), --no-build, --build)
+# SUITE_UP_SERVICES narrows `start-prod` to the named services (the nightly load run needs prod and
+# its mocks, not the Playwright image, whose apt layer once took 22 minutes on a slow mirror).
+SUITE_UP_SERVICES           = $(if $(strip $(START_PROD_SERVICES)), $(strip $(START_PROD_SERVICES)))
 SUITE_IMAGES_ARCHIVE        ?= $(or $(RUNNER_TEMP),/tmp)/suite-images.tar.zst
 
 # Docker stays the default in every mode; only HOST_STACK=1 swaps these out.
 START_PROD_DEPS             = create-network $(ECR_MIRROR_PREREQ)
 define START_PROD_CMD
 node scripts/generateLocalization.mjs
-$(DOCKER_COMPOSE) $(COMMON_HEALTHCHECKS_FILE) $(DOCKER_COMPOSE_TEST_FILE) up -d$(SUITE_UP_NO_BUILD) && make wait-for-prod-health
+$(DOCKER_COMPOSE) $(COMMON_HEALTHCHECKS_FILE) $(DOCKER_COMPOSE_TEST_FILE) up -d$(SUITE_UP_NO_BUILD)$(SUITE_UP_SERVICES) && make wait-for-prod-health
 endef
 # `--build` keeps the image at the checkout under test: `up` alone would reuse an older one. The
 # build shares its stages with `prod`, so it adds only the last two.
@@ -1431,7 +1434,7 @@ wait-for-suite-image: ## Wait until the published image serves its mounted runti
 # (prod, web, playwright, apollo, mockoon) are built here once, instead of once per shard.
 build-suite-images: create-network $(ECR_MIRROR_PREREQ) ## Build every image of the e2e/visual stack once, for save-suite-images (CI)
 	node scripts/generateLocalization.mjs
-	$(DOCKER_COMPOSE) $(COMMON_HEALTHCHECKS_FILE) $(DOCKER_COMPOSE_TEST_FILE) --profile suite-image build
+	$(DOCKER_COMPOSE) $(COMMON_HEALTHCHECKS_FILE) $(DOCKER_COMPOSE_TEST_FILE) --profile suite-image build$(if $(strip $(SUITE_BUILD_SERVICES)), $(strip $(SUITE_BUILD_SERVICES)))
 
 save-suite-images: ## Write the built suite images to SUITE_IMAGES_ARCHIVE (zstd), for load-suite-images on another runner (CI)
 	@# No pipe into docker save: this recipe runs under sh, which has no pipefail, so a failed

@@ -1,0 +1,63 @@
+name: playwright image
+description: >-
+  Build (or restore from the BuildKit layer cache) the Playwright test image
+  from Playwright.Dockerfile and tag it website-playwright, the name the
+  playwright service of docker-compose.test.yml runs. The Dockerfile's apt layer
+  downloads from the Ubuntu mirror, which stalled jobs for 20 to 34 minutes on
+  2026-12-22; with the cache that layer is downloaded only when its inputs
+  change, not in every job.
+
+inputs:
+  cache-write:
+    description: >-
+      Write layers back to the GitHub Actions cache. Only the default branch
+      should do this (see dev-image-cache.yml): a cache written on a PR branch
+      is readable by that PR alone, one written on main by every branch.
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
+
+    # The base image stays the pinned MCR digest in Playwright.Dockerfile; this
+    # only caches the layers built on top of it. A `uses:` step cannot be retried
+    # in place, so a failed first attempt (a stalled mirror, a registry error) is
+    # tolerated and the build runs once more; the second attempt is not tolerated.
+    - name: Build or restore the Playwright image
+      id: build-image
+      continue-on-error: true
+      uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+      with:
+        context: .
+        file: Playwright.Dockerfile
+        # Must match `image:` on the playwright service in docker-compose.test.yml, which
+        # is what makes `docker compose up` reuse this build instead of running its own.
+        tags: website-playwright:latest
+        load: true
+        push: false
+        # `load` exports into the classic image store, which cannot hold the
+        # attestation manifests buildx attaches by default.
+        provenance: false
+        sbom: false
+        # A stable scope: BuildKit invalidates per layer by content, so a pull request
+        # that only touches bun.lock still reuses the apt and Node layers beneath it.
+        # Every layer of this single-stage image is in the result, so mode=min is complete.
+        cache-from: type=gha,scope=playwright-image
+        cache-to: ${{ inputs.cache-write == 'true' && 'type=gha,mode=min,scope=playwright-image' || '' }}
+
+    - name: Build or restore the Playwright image (second attempt)
+      if: steps.build-image.outcome == 'failure'
+      uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+      with:
+        context: .
+        file: Playwright.Dockerfile
+        tags: website-playwright:latest
+        load: true
+        push: false
+        provenance: false
+        sbom: false
+        cache-from: type=gha,scope=playwright-image
+        cache-to: ${{ inputs.cache-write == 'true' && 'type=gha,mode=min,scope=playwright-image' || '' }}

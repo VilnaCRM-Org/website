@@ -23,6 +23,9 @@ on:
       # CI-health tracking issue and the next green one closes it.
       - load testing
       - memory leak testing
+      # The nightly e2e flake census brings the same Docker stack up through the
+      # local playwright-image composite, so it is alert-listed like the others.
+      - e2e flake census
       # The Storybook GitHub Pages publish (#523). It runs only on push to main
       # and workflow_dispatch, through the same dev-container composite, so a
       # broken publish would otherwise leave the catalogue stale with nobody told.
@@ -139,12 +142,19 @@ jobs:
       # Every event value reaches the script through env:, never interpolated
       # with ${{ }} inside a run: block -- a workflow name is repository data,
       # but the discipline is the same one every other alerting workflow keeps.
+      # A job that reaches its timeout-minutes ends the run as `cancelled`, not
+      # `timed_out`, so a nightly load or leak run that hit its limit would
+      # otherwise alert nobody. A scheduled run of those two is only ever cancelled
+      # by its limit (their concurrency never cancels a run), so it counts as red.
       - name: Alert on a failed or timed-out monitored run
         if: >-
           github.event_name == 'workflow_run' &&
           github.event.workflow_run.event != 'pull_request' &&
           (github.event.workflow_run.conclusion == 'failure' ||
-          github.event.workflow_run.conclusion == 'timed_out')
+          github.event.workflow_run.conclusion == 'timed_out' ||
+          (github.event.workflow_run.conclusion == 'cancelled' &&
+          github.event.workflow_run.event == 'schedule' &&
+          contains(fromJSON('["load testing","memory leak testing"]'), github.event.workflow_run.name)))
         env:
           ALERT_EVENT: failure
           WORKFLOW_NAME: ${{ github.event.workflow_run.name }}

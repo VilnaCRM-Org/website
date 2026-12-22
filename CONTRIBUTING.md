@@ -129,9 +129,8 @@ removed.
   container (`ci-test-contract` is correspondingly the only `CI_TEST_TARGETS` entry
   that skips `$(CI_TESTS)`). Otherwise the image is the single source of truth for the
   runtime, so a CI failure reproduces locally with the identical command.
-  `dev-image-cache.yml` warms the shared layer cache on `main`. Four of them keep
-  `actions/setup-node` (`static-testing`, `dependency-cruiser`, `storybook-build`,
-  the `mutation-testing` shard) purely to pin the Node that runs the host-only
+  `dev-image-cache.yml` warms the shared layer cache on `main`. Three of them keep
+  `actions/setup-node` (`static-testing`, `dependency-cruiser`, `storybook-build`) purely to pin the Node that runs the host-only
   `generate-localization` prerequisite.
 
   Staying on the host entirely: `bats-testing` and `commitlint`, which need
@@ -148,20 +147,23 @@ removed.
 
 - **Matrices instead of serial steps.** The Playwright e2e suite splits across a
   Playwright `--shard` matrix (one balanced slice of the ~340 test runs per
-  runner), Lighthouse runs `desktop` and `mobile` as parallel cells, the K6 load
-  suites (homepage, Swagger) run as parallel cells, and mutation testing runs as
-  a shard matrix (see below).
+  runner; `browser-suites.yml` builds the Docker stack once and every shard loads
+  it, see [docs/ci.md](docs/ci.md)) and Lighthouse runs `desktop` and `mobile` as
+  parallel cells. The K6 load suites (homepage, Swagger) and the Memlab leak
+  suite run nightly and on dispatch, not on pull requests. Mutation testing does
+  not run on GitHub at all (see below).
 
-#### Mutation testing runs sharded
+#### Mutation testing: local only, sharded
 
-Mutation testing runs as a deterministic shard matrix plus a merge gate:
+No GitHub workflow runs mutation testing. Locally it is a deterministic shard
+matrix plus a merge step, driven by the Make targets:
 
-- Each `shard` cell runs `make test-mutation-shard` (with `MUTATION_SHARD_INDEX`
+- Each shard runs `make test-mutation-shard` (with `MUTATION_SHARD_INDEX`
   and `MUTATION_SHARD_TOTAL`), which slices the scope's mutate list via
   `stryker.shard.config.mjs` — the fixed list in `stryker.config.mjs` for the
   `curated` scope, `reports/mutation/mutate-list.txt` for `changed` and `full` —
   and writes `reports/mutation/mutation-shard-<i>.json` with `break` disabled.
-- The `merge` job runs `make merge-mutation-reports` (with `MUTATION_SHARD_TOTAL`),
+- The merge step runs `make merge-mutation-reports` (with `MUTATION_SHARD_TOTAL`),
   which unions the per-shard reports and re-enforces the **exact** `break`
   threshold for the scope, resolved from
   [`config/mutation-policy.json`](config/mutation-policy.json) — the single source
@@ -173,8 +175,8 @@ Mutation testing runs as a deterministic shard matrix plus a merge gate:
 
 The round-robin split is a total partition of the scope's mutate list, so the
 union equals the full list and the sharded score is identical to an unsharded
-run — the gate is preserved, never relaxed. The merge job runs even when a shard
-fails, so the gate fails closed rather than passing vacuously.
+run — the gate is preserved, never relaxed. The merge step fails when a shard
+report is missing, so the gate fails closed rather than passing vacuously.
 
 **Mutation testing runs only locally.** No GitHub workflow runs it — not on pull
 requests and not nightly — because it cost about 35 runner minutes per pull

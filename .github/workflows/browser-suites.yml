@@ -34,6 +34,10 @@ jobs:
       browser: ${{ steps.scope.outputs.browser }}
       specs: ${{ steps.diff.outputs.specs }}
       any: ${{ steps.diff.outputs.any }}
+      # The archive's name is an output so that "Re-run failed jobs" finds it: a re-run
+      # of only the failed shards starts a new run attempt, but this job is not re-run
+      # and its output (the name from attempt 1, where the archive was uploaded) stays.
+      artifact: ${{ steps.archive.outputs.artifact }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -94,6 +98,10 @@ jobs:
             echo "No e2e specs changed; the burn-in leg will be skipped."
           fi
 
+      - name: Name the image archive
+        id: archive
+        run: echo "artifact=suite-images-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+
       # The Playwright image is built from the same Playwright.Dockerfile, with the
       # same pinned base and apt packages, as before: only WHERE it is built moved,
       # so browsers, fonts and the rendering of every baseline are byte-identical.
@@ -101,7 +109,7 @@ jobs:
         if: steps.scope.outputs.browser == 'true'
         uses: ./.github/actions/suite-images
         with:
-          artifact: suite-images-${{ github.run_id }}-${{ github.run_attempt }}
+          artifact: ${{ steps.archive.outputs.artifact }}
 
   e2e:
     # The Playwright config pins workers: 1 in CI (Docker cross-container
@@ -136,7 +144,7 @@ jobs:
       - name: Start the production stack from the shared images
         uses: ./.github/actions/suite-stack
         with:
-          artifact: suite-images-${{ github.run_id }}-${{ github.run_attempt }}
+          artifact: ${{ needs.images.outputs.artifact }}
 
       # src/test/e2e/runtime-config.spec.ts (docs/runtime-config.md, T19.1.7) renders
       # the one build the "prod" container above was just built from TWICE, through
@@ -308,7 +316,7 @@ jobs:
       - name: Start the production stack from the shared images
         uses: ./.github/actions/suite-stack
         with:
-          artifact: suite-images-${{ github.run_id }}-${{ github.run_attempt }}
+          artifact: ${{ needs.images.outputs.artifact }}
 
       # Without this, src/test/e2e/runtime-config.spec.ts sees no host-side ./out and
       # skips itself — silently dropping it from burn-in on the one run where a change to
@@ -380,7 +388,7 @@ jobs:
       - name: Start the production stack from the shared images
         uses: ./.github/actions/suite-stack
         with:
-          artifact: suite-images-${{ github.run_id }}-${{ github.run_attempt }}
+          artifact: ${{ needs.images.outputs.artifact }}
 
       - name: Run visual shard
         env:

@@ -109,6 +109,9 @@ services:
 
   playwright:
     container_name: website-playwright
+    # Named explicitly so that the playwright-image action (.github/actions/playwright-image),
+    # which builds this image through the BuildKit layer cache, and `compose up` agree on it.
+    image: website-playwright
     build:
       context: .
       dockerfile: Playwright.Dockerfile

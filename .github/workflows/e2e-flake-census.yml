@@ -59,6 +59,9 @@ jobs:
           npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
           bun install --frozen-lockfile
 
+      - name: Build or restore the Playwright image
+        uses: ./.github/actions/playwright-image
+
       - name: Repeat the whole e2e suite with retries off
         continue-on-error: true
         # Inside the job's 90: a hung burn-in must leave time for the tracker step to report

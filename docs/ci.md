@@ -67,6 +67,38 @@ What changed:
 6. Every workflow already cancels a superseded run of the same pull request
    (`concurrency.cancel-in-progress`); the nightly workflows deliberately do not.
 
+### The Ubuntu mirror stall, and the layer cache
+
+On 2026-12-22 the `[playwright 2/7] apt-get install curl g++ make python3` step of
+`Playwright.Dockerfile` downloaded from `azure.archive.ubuntu.com` at as little as 20 KB/s: 22
+minutes in the homepage load job (runs 51127079933 and 51088753647 were cancelled at their 30 minute
+limit with k6 only four minutes in), 34 of 40 minutes in an a11y job, and visual shards 7/8 and 8/8.
+Building the image once per run makes that rare; the layer cache makes one slow download not stop a
+run:
+
+- `.github/actions/playwright-image` builds `Playwright.Dockerfile` through BuildKit with
+  `cache-from: type=gha,scope=playwright-image` and tags it `website-playwright`, the name the
+  `playwright` service runs (`image:` in `docker-compose.test.yml`). The base stays the pinned MCR
+  digest; no third-party mirror.
+- `suite images`, `a11y` and the nightly `e2e flake census` call it; `make build-suite-images` then
+  builds only the other four images.
+- `dev-image-cache.yml` (push to `main` on the Dockerfile, `.nvmrc`, `.npmrc`, `package.json` or
+  `bun.lock`, weekly, dispatch) is the only writer, so every pull request reads a warm cache. A
+  cache written by a pull request would be readable by that pull request alone.
+- Quota: the repository shares 10 GB between the dev image, CodeQL, lychee and this entry. The
+  Playwright layers above the base (apt, Node 24, `bun install`) are an estimated 1 to 2 GB; check
+  `gh cache list` after the first warm run. Until main has warmed it a pull request builds cold, as
+  before.
+- The nightly load run starts only `prod apollo mockoon` (`START_PROD_SERVICES`): k6 never used the
+  Playwright image, and building it was what ate the 30 minute limit. The limit is right, the run was
+  wrong.
+- Are `g++`, `make` and `python3` still needed? Probably not: `bun` runs no install scripts for
+  packages outside its trusted list (`package.json` has none), and the native packages in the lockfile
+  (`sharp`, `esbuild`, `tree-sitter`) ship prebuilt binaries; `python3` is already in the base image
+  and `make` is used by the Makefile inside the container. They are kept because dropping them cannot
+  be proved without building the image and diffing the `bun install` result, which this change does
+  not do. With the cache they are downloaded rarely.
+
 ### Options measured and not taken
 
 | Option                                                       | Why not                                                                                      |

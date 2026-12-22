@@ -21,6 +21,12 @@ on:
       - 'checkNodeVersion.js'
       - 'scripts/*.mjs'
       - '.github/actions/dev-container/**'
+      # The Playwright test image shares this cache quota and this warm-up: its apt
+      # layer downloads from the Ubuntu mirror, which stalled whole jobs on 2026-12-22.
+      - 'Playwright.Dockerfile'
+      - '.nvmrc'
+      - '.npmrc'
+      - '.github/actions/playwright-image/**'
       - 'scripts/ci/ecr-mirror.sh'
       - '.github/workflows/dev-image-cache.yml'
   # GitHub evicts a cache entry that has not been read for 7 days. The weekly run
@@ -51,5 +57,10 @@ jobs:
 
       - name: Build the dev image and write the layer cache
         uses: ./.github/actions/dev-container
+        with:
+          cache-write: 'true'
+
+      - name: Build the Playwright image and write its layer cache
+        uses: ./.github/actions/playwright-image
         with:
           cache-write: 'true'
