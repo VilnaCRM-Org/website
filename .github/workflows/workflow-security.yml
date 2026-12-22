@@ -42,11 +42,13 @@ jobs:
     #     is a hash-pinned setup-bun step, which rewrites that block in 12
     #     workflows at once and would put every CI job's dependency install in a
     #     security PR's blast radius. Its own PR.
-    #   * dangerous-triggers (High severity, MEDIUM confidence) x1 —
+    #   * dangerous-triggers (High severity, MEDIUM confidence) x2 —
     #     ci-health-alerts.yml's `workflow_run`. Reviewed and not applicable
     #     here: it never checks out the triggering ref and reads only
     #     workflow_run.name / html_url through `env:`, so the privilege-crossing
-    #     pattern the audit warns about is absent.
+    #     pattern the audit warns about is absent. service-ci.yml's
+    #     `pull_request_target` (#586) is the second: it has read rights only,
+    #     passes no secret and checks out nothing of the pull request.
     # Raise the floor in the Makefile (ZIZMOR_MIN_SEVERITY / _CONFIDENCE) as
     # those are cleared; never lower it to make a finding go away.
     runs-on: ubuntu-latest

@@ -202,13 +202,9 @@ a failing uptime check files an alert.
 - **Raw-path refusal** (T19.5.12): a Cloudflare rule, together with S36.9.
 - **Rollout test and hostile requests through the gateway** (T19.5.2, T19.5.13): in S19.6 on the
   test cluster, before the first serve. They need the running edge.
-- **Publishing the chart**: `publish.yml` passes no `chart` yet, because the pinned org workflow
-  packages a chart without its dependency, which fails for this one. bootstrap-infrastructure#868
-  fixes that, and the change of the pin adds the input ([`serving.md`](serving.md), "Switching
-  publishing on").
-- **The check of the release pull request**: a small workflow that calls `service-ci.yml` of
-  bootstrap-infrastructure, which lets only the org App change `release.yaml`. It follows when
-  bootstrap-infrastructure#866 is merged, because it must be pinned to a commit of `main`.
+- **Requiring the check of the release pull request**: `service-ci.yml` runs it
+  ([`serving.md`](serving.md), "Who may change `release.yaml`"). The owner makes it a required check
+  in the rules of `main`.
 
 ### Scripts of the previous release
 

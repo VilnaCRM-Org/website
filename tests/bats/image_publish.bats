@@ -333,15 +333,33 @@ run_version_writer() {
   jq -e 'index("--predecessor") == null and index("--predecessor-aborted") == null' "$BATS_TEST_TMPDIR/app/builder-args.json"
 }
 
-@test "publish.yml is off until WEBSITE_PUBLISH_ENABLED is true, for both jobs" {
+@test "publish.yml runs only while WEBSITE_PUBLISH_ENABLED is true, for both jobs" {
   [ "$(jq -r '.jobs.publish.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
   [ "$(jq -r '.jobs.smoke.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
 }
 
-@test "ci-health-alerts does not watch publish while it is switched off" {
-  run jq -e '.triggers.workflow_run.workflows | index("publish")' \
+@test "ci-health-alerts watches publish by its workflow name" {
+  local name
+  name="$(jq -r '.name' "$PUBLISH_DOC")"
+  run jq -e --arg name "$name" '.triggers.workflow_run.workflows | index($name)' \
     <(workflow_json "$PROJECT_ROOT/.github/workflows/ci-health-alerts.yml")
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 0 ]
+}
+
+# The check judges the pull request, so it must come from main and hold nothing worth stealing.
+@test "service-ci.yml only calls the pinned org check, with read rights and no secret" {
+  local doc="$BATS_TEST_TMPDIR/service-ci.json"
+  workflow_json "$PROJECT_ROOT/.github/workflows/service-ci.yml" > "$doc"
+  [ "$(jq -c '.triggers | keys' "$doc")" = '["pull_request_target"]' ]
+  [ "$(jq -c '.triggers.pull_request_target' "$doc")" = \
+    '{"branches":["main"],"types":["opened","synchronize","reopened","edited"]}' ]
+  [ "$(jq -c '.permissions' "$doc")" = '{}' ]
+  # The job id is half of the required check name `release / Release shape`; a display name would
+  # replace it, and any other key could carry a secret, an input or a condition.
+  [ "$(jq -c '.jobs | map_values(keys)' "$doc")" = '{"release":["permissions","uses"]}' ]
+  [ "$(jq -c '.jobs.release.permissions' "$doc")" = '{"contents":"read","pull-requests":"read"}' ]
+  [[ "$(jq -r '.jobs.release.uses' "$doc")" =~ \
+    ^VilnaCRM-Org/bootstrap-infrastructure/\.github/workflows/service-ci\.yml@[0-9a-f]{40}$ ]]
 }
 
 @test "image-testing builds without a predecessor, on a pinned runner image" {

@@ -37,6 +37,10 @@ on:
       # that case, so without an entry here the break would reach nobody. The
       # offline pull_request leg is excluded by the branches filter below.
       - link check
+      # The image and chart publish (#586). It runs only on push to main, so a
+      # failed build, signature, push or smoke test would leave main without a
+      # release candidate and nobody told.
+      - publish
     types:
       - completed
     # `security testing` also runs on every pull request; without this filter

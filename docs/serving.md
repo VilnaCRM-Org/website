@@ -370,29 +370,41 @@ pinned workflow identity, pulls the digest and runs `scripts/ci/test-image.sh` o
 bytes (read-only, uid 65532, route probes). There is **no website promote workflow**: the
 release PR (`release-pr.yml`) and `promote.yml` are org workflows (S6.3, S37.2).
 
-### Switching publishing on
+### The publishing switch
 
-`publish.yml` is **off by default**: both jobs carry `if: vars.WEBSITE_PUBLISH_ENABLED ==
-'true'`, so on a push to `main` they are skipped, not failed, and `publish` is not in the
-`ci-health-alerts.yml` watch list (a skipped run is not a failure, and an always-red run would
-only teach people to ignore the alert). To switch it on:
+Both jobs of `publish.yml` carry `if: vars.WEBSITE_PUBLISH_ENABLED == 'true'`. The repository
+variable is `true` since 2026-12-23, so every push to `main` publishes, except one that changes only
+`deploy/chart/release.yaml`. `ci-health-alerts.yml` watches `publish`: a failed build, signature,
+push or smoke test files a `ci-alert` issue. To stop publishing, set the variable to another value;
+the jobs are then skipped, not failed. What publishing needs:
 
-1. Done: the library `vilna-service` 0.8.0 is published, and its digest is in
+1. The library `vilna-service` 0.8.0 is published, and its digest is in
    `deploy/chart/vilna-service.digest`. The workflow packages the chart with exactly that library.
-2. Check that `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` are in the environment `publish` of this
+2. `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` are in the environment `publish` of this
    repository. Never create them as
    repository or organisation secrets: any workflow of a branch could read them
    (bootstrap-infrastructure `docs/service-publish.md`, "Owner key set-up").
-3. Done: `publish.yml` pins `v0.47.0`, whose file holds the cosign public key as a constant. For a
+3. `publish.yml` pins `v0.47.0`, whose file holds the cosign public key as a constant. For a
    new key or a newer workflow, move the `service-publish.yml@<sha>` pin and `SIGNER_REF` in the
    smoke job together. Keep the two lines under `secrets:`. GitHub hands a called workflow an
    environment secret only if the caller names it
    ([GitHub docs](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)).
-4. Set the repository variable `WEBSITE_PUBLISH_ENABLED=true`. Not earlier.
-5. Add `publish` to the `workflow_run.workflows` list of `ci-health-alerts.yml`, so a failed
-   sign, push or smoke test reaches someone.
-6. Re-run the workflow on `main` and check the smoke job (`cosign verify`, then
-   `scripts/ci/test-image.sh` on the digest).
+4. After a change of the pin or the key, check the smoke job of the next run on `main`
+   (`cosign verify`, then `scripts/ci/test-image.sh` on the digest).
+
+### Who may change `release.yaml`
+
+`service-ci.yml` calls the org workflow of the same name for every pull request to `main`. Its check
+`release / Release shape` passes a pull request that leaves `deploy/chart/release.yaml` alone. It
+passes a change of that file only when the App `vilna-release` opened the pull request and the
+change is one newer release whose artifacts are signed for exactly the commit it names. Every other
+change of the file fails, a rollback by hand too.
+
+The workflow runs on `pull_request_target`, so its version on `main` judges a pull request, never the
+one in the pull request. It has read rights only, no secret, and checks out nothing of the pull
+request. `config/main-ruleset.json` does not list the check, because `pr-check-names.mjs` reads
+`pull_request` workflows only. The owner requires it in the ruleset `main: checks`
+(bootstrap-infrastructure `docs/service-release.md`, "Proposed rules for `main`").
 
 ### Gaps against the org workflows
 
@@ -425,7 +437,8 @@ with `Cache-Control: no-store`, because the promotion to prod reads the running 
   corrected. The planner and the rollout pipeline have to agree on both before CI passes a
   predecessor (T19.7.3); until then CI passes none.
 - **Signing key.** The pinned workflow holds the public key and stops before it builds anything when
-  the environment `publish` lacks the private key or its password. No real publish has run yet.
+  the environment `publish` lacks the private key or its password. The first real publish started on
+  2026-12-23.
 - **Test-only bases on ECR.** See the registry policy above. The Traefik edge that
   `scripts/ci/test-image.sh` and `docker-compose.serving.yml` start is a further test-only image
   pulled from `public.ecr.aws` (digest-pinned; `ECR_MIRROR` swaps in its `mirror.gcr.io` copy),
