@@ -85,6 +85,11 @@ source = "/_next/static/**"
 Cache-Control = "public, max-age=31536000, immutable"
 
 [[advanced.headers]]
+source = "/version.json"
+[advanced.headers.headers]
+Cache-Control = "no-store"
+
+[[advanced.headers]]
 source = "/__errors/404-page"
 [advanced.headers.headers]
 Cache-Control = "public, max-age=60"

@@ -54,7 +54,11 @@ export interface ServingPolicyInstance {
   readonly directories: readonly string[];
   readonly files: readonly string[];
   readonly extensions: readonly string[];
-  readonly cacheClasses: { readonly revalidate: CacheClass; readonly immutable: CacheClass };
+  readonly cacheClasses: {
+    readonly revalidate: CacheClass;
+    readonly immutable: CacheClass;
+    readonly uncached: CacheClass;
+  };
   readonly notFound: NotFoundPolicy;
   readonly server: ServerPolicy;
   isAllowedFile(requestPath: string): boolean;

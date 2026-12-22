@@ -99,6 +99,9 @@ status() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$direct$1"; }
 for route in / /en /robots.txt /sitemap.xml /version.json /sw.js /favicon.svg /.well-known/security.txt; do
   check "GET $route is 200" "200" "$(status "$route")"
 done
+# The release flow of bootstrap-infrastructure reads the running commit here, so no copy may answer.
+check "/version.json is not stored by a cache" "no-store" \
+  "$(curl -fsS --max-time 10 -o /dev/null -w '%header{cache-control}' "$direct/version.json")"
 check "GET /nope is 404" "404" "$(status /nope)"
 check "a missing hashed chunk is 404" "404" "$(status /_next/static/chunks/nope.js)"
 
