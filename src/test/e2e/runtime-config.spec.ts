@@ -1,8 +1,5 @@
-import { ChildProcess, spawn } from 'node:child_process';
+import { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
-import os from 'node:os';
-import path from 'node:path';
 
 import { test, expect, Page } from '@playwright/test';
 
@@ -10,6 +7,15 @@ import { userData, policyText, signUpButton } from './register-form/constants';
 import { getFormFields } from './register-form/utils';
 import { checkCheckbox } from './utils/checkCheckbox';
 import { fillInput } from './utils/fillInput';
+import {
+  BUILD_OUTPUT_DIR,
+  hasBuildOutput,
+  RenderedSite,
+  resolveSite,
+  runRenderStep,
+  startServer,
+  stopServer,
+} from './utils/rendered-site';
 
 /**
  * One build, two runtime configurations, same journey (S19.1 T19.1.7,
@@ -44,20 +50,12 @@ import { fillInput } from './utils/fillInput';
  * share that `beforeAll` state, from being reordered or parallelized within one worker.
  */
 
-const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
-const BUILD_OUTPUT_DIR = path.join(REPO_ROOT, 'out');
-const RENDER_SCRIPT = path.join(REPO_ROOT, 'scripts', 'render-runtime-config.mjs');
-const SERVE_BIN = path.join(REPO_ROOT, 'node_modules', '.bin', 'serve');
-
 interface EnvironmentSpec {
   name: string;
   graphqlApiUrl: string;
 }
 
-interface RenderedEnvironment extends EnvironmentSpec {
-  targetDir: string;
-  port: number;
-}
+interface RenderedEnvironment extends EnvironmentSpec, RenderedSite {}
 
 const ENVIRONMENT_SPECS: EnvironmentSpec[] = [
   {
@@ -70,105 +68,12 @@ const ENVIRONMENT_SPECS: EnvironmentSpec[] = [
   },
 ];
 
-function getFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.on('error', reject);
-    server.listen(0, () => {
-      const address = server.address();
-      if (address === null || typeof address === 'string') {
-        server.close(() => reject(new Error('could not determine a free port')));
-        return;
-      }
-      const { port } = address;
-      server.close(() => resolve(port));
-    });
-  });
-}
-
 async function resolveEnvironment(spec: EnvironmentSpec): Promise<RenderedEnvironment> {
-  return {
-    ...spec,
-    targetDir: fs.mkdtempSync(path.join(os.tmpdir(), `runtime-config-e2e-${spec.name}-`)),
-    port: await getFreePort(),
-  };
-}
-
-function runRenderStep(environment: RenderedEnvironment): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn('node', [RENDER_SCRIPT, BUILD_OUTPUT_DIR, environment.targetDir], {
-      env: { ...process.env, RUNTIME_GRAPHQL_API_URL: environment.graphqlApiUrl },
-      stdio: 'inherit',
-    });
-    child.on('error', reject);
-    child.on('exit', code => {
-      if (code === 0) resolve();
-      else reject(new Error(`render-runtime-config.mjs exited with code ${String(code)}`));
-    });
+  const site = await resolveSite(spec.name, {
+    RUNTIME_GRAPHQL_API_URL: spec.graphqlApiUrl,
+    RUNTIME_SIGN_UP_ENABLED: 'true',
   });
-}
-
-function pollUntilAnswering(port: number, deadline: number): Promise<void> {
-  return fetch(`http://localhost:${port}/`)
-    .then(() => undefined)
-    .catch(error => {
-      if (Date.now() > deadline) throw error;
-      return new Promise<void>(resolve => {
-        setTimeout(() => resolve(pollUntilAnswering(port, deadline)), 250);
-      });
-    });
-}
-
-// A successful fetch against `port` only proves SOMETHING answers there — not that it is
-// the `serve` process this test just spawned on the port `getFreePort` confirmed free a
-// moment earlier. Racing the poll against the child's own `exit` event means a `serve`
-// that dies immediately (its port stolen in that window, the binary missing, ...) fails
-// fast with a clear cause instead of silently polling for the full timeout and throwing a
-// generic "could not connect" once it expires.
-//
-// A missing or non-executable `serve` binary never reaches `exit` at all: Node reports
-// that as an `error` event on the child instead (ENOENT/EACCES), so without a listener
-// here the process would hang until the 15s poll timeout and fail with an unrelated
-// "could not connect" message rather than naming the real cause (#550 pass 7 item 4).
-function waitForExit(child: ChildProcess): Promise<never> {
-  return new Promise((_resolve, reject) => {
-    child.once('error', error => {
-      reject(new Error(`serve failed to start: ${error.message}`));
-    });
-    child.once('exit', (code, signal) => {
-      reject(
-        new Error(
-          `serve exited before it started answering requests (code=${String(code)}, signal=${String(signal)})`
-        )
-      );
-    });
-  });
-}
-
-async function startServer(environment: RenderedEnvironment): Promise<ChildProcess> {
-  const server = spawn(SERVE_BIN, ['-l', String(environment.port), environment.targetDir], {
-    stdio: 'inherit',
-  });
-  const exited = waitForExit(server);
-  // Marks the rejection handled unconditionally: when the poll wins the race below (the
-  // common case), `exited` stays pending until `stopServer` kills the process in
-  // `afterAll`, long after nothing is still awaiting this specific promise — without this,
-  // that later, expected exit would surface as an unhandled rejection.
-  exited.catch(() => undefined);
-  try {
-    await Promise.race([pollUntilAnswering(environment.port, Date.now() + 15000), exited]);
-  } catch (error) {
-    // `exited` winning the race already means there is nothing left to kill; a `serve`
-    // that is merely slow to answer is still running, though, and without this the
-    // caller never receives the handle it would need to stop it (#571 pass 19 item 5).
-    server.kill();
-    throw error;
-  }
-  return server;
-}
-
-function stopServer(server: ChildProcess | undefined): void {
-  server?.kill();
+  return { ...spec, ...site };
 }
 
 async function runSignUpJourney(page: Page, baseUrl: string): Promise<string> {
@@ -189,8 +94,6 @@ async function runSignUpJourney(page: Page, baseUrl: string): Promise<string> {
   const request = await graphqlRequest;
   return request.url();
 }
-
-const hasBuildOutput: boolean = fs.existsSync(BUILD_OUTPUT_DIR);
 
 const servers = new Map<string, ChildProcess>();
 let environments: RenderedEnvironment[] = [];

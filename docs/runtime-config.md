@@ -655,14 +655,21 @@ does: a form that can only fail must not be shown.
   place of the heading, social buttons and form. The form component is never rendered, so no
   mutation and no request to the API can start. The notice keeps the `id="signUp"` heading, so
   the "Try it out" and similar `#signUp` links still lead to it.
-- **First paint.** The static export always contains the closed notice, so a visitor without
-  JavaScript, and any visitor while the setting is closed, sees it from the first paint. The page
-  reads the value with `useSyncExternalStore` (server value `false`), so hydration matches the
-  HTML. When the setting is open, `public/layout/sign-up-switch.js` runs right after
-  `runtime-config.js` and marks `<html data-sign-up="on">`; the stylesheet then hides the notice
-  and reserves the form's space until hydration replaces it, so the form does not push the page
-  down. Both scripts are deferred like every `beforeInteractive` script; the notice can show for a
-  moment on a very slow first paint, never the other way round (never a form that is meant to
-  be closed).
+- **First paint.** The static export cannot know the setting, so it always contains the closed
+  notice, plus a hidden preview of the real section (the heading, social buttons and an empty box
+  with the form's size). A visitor without JavaScript, and any visitor while the setting is
+  closed, sees the notice. The page reads the value with `useSyncExternalStore` (server value
+  `false`), so hydration matches the HTML. When the setting is open,
+  `public/layout/sign-up-switch.js` runs right after `runtime-config.js` and marks
+  `<html data-sign-up="on">`; the stylesheet then hides the notice and shows the preview
+  (`visibility: hidden`, `display: contents`) with the same layout as the real section at every
+  width, so hydrating it into the form moves nothing. The script also hands the `#signUp` id to
+  the preview's heading.
+- **Known limit (open state).** Without JavaScript the open state shows the notice, not the form
+  (the form cannot work without JavaScript anyway: it submits through a script). Both scripts are
+  deferred like every `beforeInteractive` script, so on a very slow first paint the notice can show
+  for a moment before it is hidden; never the other way round.
+- **Swagger.** `/swagger` offers "Try it out" only while sign-up is open
+  (`supportedSubmitMethods` is empty otherwise), because the example requests go to the same API.
 - **Opening it later.** Set `runtimeConfig.signUpEnabled: true` in `values-<environment>.yaml`,
   review and apply it: the ConfigMap changes and the pods restart, no new image.

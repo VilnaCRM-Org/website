@@ -1314,12 +1314,12 @@ STUB
 # `make render-runtime-config` with no override today, confirmed against a real `make -n`
 # run of this exact target; docker-compose.test.yml's "prod" service deliberately does
 # NOT rely on this Make-resolved value for exactly this reason (see that file's comment).
-@test "render-runtime-config forwards the six RUNTIME_* vars through env in the default container executor" {
+@test "render-runtime-config forwards the seven RUNTIME_* vars through env in the default container executor" {
   reset_command_log
 
   run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
   [ "$status" -eq 0 ]
-  assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
+  assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_SIGN_UP_ENABLED=true RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
 }
 
 # Issue #571 pass 19 item 1: before the fix above, a shell `export RUNTIME_*=...` had no
@@ -1336,6 +1336,17 @@ STUB
   [ "$status" -eq 0 ]
   assert_log_contains 'RUNTIME_GRAPHQL_API_URL=https://staging.example/graphql'
   run grep -F 'RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "a shell-exported RUNTIME_SIGN_UP_ENABLED beats the .env default and reaches the container" {
+  reset_command_log
+  export RUNTIME_SIGN_UP_ENABLED='false'
+
+  run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
+  [ "$status" -eq 0 ]
+  assert_log_contains 'RUNTIME_SIGN_UP_ENABLED=false'
+  run grep -F 'RUNTIME_SIGN_UP_ENABLED=true' "$COMMAND_LOG"
   [ "$status" -ne 0 ]
 }
 

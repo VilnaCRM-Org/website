@@ -69,7 +69,8 @@ describe('AuthSection with sign-up closed', () => {
     expect(screen.queryByRole('form')).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    expect(screen.queryByText(signupHeading)).not.toBeInTheDocument();
+    expect(screen.getByText(signupHeading)).not.toBeVisible();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(mutationResult).not.toHaveBeenCalled();
   }

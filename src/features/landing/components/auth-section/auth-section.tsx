@@ -18,7 +18,7 @@ function AuthSection(): React.ReactElement {
         <Stack sx={styles.content}>
           {signUpEnabled ? (
             <>
-              <SignUpText socialLinks={socialLinks} />
+              <SignUpText socialLinks={socialLinks} headingId="signUp" />
               <AuthLayout />
             </>
           ) : (

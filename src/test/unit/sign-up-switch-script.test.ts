@@ -18,6 +18,7 @@ function runWithBlock(content: string | null): string | null {
     content === null
       ? ''
       : `<script type="application/json" id="${RUNTIME_CONFIG_ELEMENT_ID}"></script>`;
+  document.body.innerHTML = '<h2 id="signUp">notice</h2><h2 id="signUp-pending">preview</h2>';
   if (content !== null) {
     (document.getElementById(RUNTIME_CONFIG_ELEMENT_ID) as HTMLElement).textContent = content;
   }
@@ -30,12 +31,26 @@ function runWithBlock(content: string | null): string | null {
 
 afterEach(() => {
   document.head.innerHTML = '';
+  document.body.innerHTML = '';
   document.documentElement.removeAttribute(SIGN_UP_ATTRIBUTE);
 });
 
 describe('public/layout/sign-up-switch.js', () => {
   it('marks the page when sign-up is open (positive)', () => {
     expect(runWithBlock('{"signUpEnabled":true}')).toBe(SIGN_UP_ATTRIBUTE_ON);
+  });
+
+  it('hands the #signUp anchor to the form preview (positive)', () => {
+    runWithBlock('{"signUpEnabled":true}');
+
+    expect(document.getElementById('signUp')?.textContent).toBe('preview');
+    expect(document.getElementById('signUp-closed')?.textContent).toBe('notice');
+  });
+
+  it('keeps the #signUp anchor on the notice when sign-up is closed (fail safe)', () => {
+    runWithBlock('{"signUpEnabled":false}');
+
+    expect(document.getElementById('signUp')?.textContent).toBe('notice');
   });
 
   it.each([

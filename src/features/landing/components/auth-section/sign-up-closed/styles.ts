@@ -4,19 +4,12 @@ import { SIGN_UP_ATTRIBUTE, SIGN_UP_ATTRIBUTE_ON } from '@/config/runtime/consta
 const SIGN_UP_OPEN = `html[${SIGN_UP_ATTRIBUTE}="${SIGN_UP_ATTRIBUTE_ON}"] &`;
 
 export default {
-  wrapper: {
+  notice: {
     width: '100%',
     pt: '8.5rem',
     pb: '6rem',
     [SIGN_UP_OPEN]: {
-      visibility: 'hidden',
-      minHeight: '41.563rem',
-      [`@media (max-width: 1130px)`]: {
-        minHeight: '41.375rem',
-      },
-      [`@media (max-width: ${breakpointsTheme.breakpoints.values.sm}px)`]: {
-        minHeight: '39.625rem',
-      },
+      display: 'none',
     },
     [`@media (max-width: 1130px)`]: {
       pt: '3.5rem',
@@ -29,6 +22,14 @@ export default {
     },
     [`@media (max-width: ${breakpointsTheme.breakpoints.values.xs}px)`]: {
       textAlign: 'left',
+    },
+  },
+
+  preview: {
+    display: 'none',
+    [SIGN_UP_OPEN]: {
+      display: 'contents',
+      visibility: 'hidden',
     },
   },
 
