@@ -76,11 +76,8 @@ function waitForExit(child: ChildProcess): Promise<never> {
       reject(new Error(`serve failed to start: ${error.message}`));
     });
     child.once('exit', (code, signal) => {
-      reject(
-        new Error(
-          `serve exited before it started answering requests (code=${String(code)}, signal=${String(signal)})`
-        )
-      );
+      const cause = `code=${String(code)}, signal=${String(signal)}`;
+      reject(new Error(`serve exited before it started answering requests (${cause})`));
     });
   });
 }

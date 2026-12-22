@@ -162,11 +162,9 @@ describe('ApiDocumentation', () => {
     };
 
     function hidingPlugin(): HidingPlugin | undefined {
-      const plugins = (mockSwaggerUi.props[mockSwaggerUi.props.length - 1]?.plugins ??
-        []) as Partial<HidingPlugin>[];
-      return plugins.find(plugin => plugin.wrapComponents?.authorizeBtn) as
-        | HidingPlugin
-        | undefined;
+      const lastProps = mockSwaggerUi.props[mockSwaggerUi.props.length - 1];
+      const plugins = (lastProps?.plugins ?? []) as HidingPlugin[];
+      return plugins.find(plugin => plugin.wrapComponents?.authorizeBtn);
     }
 
     it('hides the Authorize buttons while sign-up is closed', () => {

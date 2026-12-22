@@ -12,8 +12,8 @@ import { renderToString } from 'react-dom/server';
 
 import { RUNTIME_CONFIG_ELEMENT_ID, SIGN_UP_SWITCH_SCRIPT_SRC } from '@/config/runtime/constants';
 import { readRuntimeConfig } from '@/config/runtime/source';
-import authSection from '@landing/auth-section';
 
+import authSection from '../../../../src/features/landing/components/auth-section';
 import ApiDocumentation from '../../../../src/features/swagger/components/api-documentation';
 import useSwagger from '../../../../src/features/swagger/hooks/useSwagger';
 

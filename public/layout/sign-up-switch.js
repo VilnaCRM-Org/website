@@ -6,24 +6,22 @@
 (function markSignUp() {
   // The same shape check as readRuntimeConfig (src/config/runtime/source.ts): if the page would
   // fall back to the closed notice, this must not hide it.
-  function isOpen(config) {
-    return (
-      config !== null &&
-      typeof config === 'object' &&
-      config.signUpEnabled === true &&
-      typeof config.graphqlApiUrl === 'string' &&
-      typeof config.sentryDsn === 'string' &&
-      (config.sentryTracesSampleRate === '' || typeof config.sentryTracesSampleRate === 'number') &&
-      typeof config.analyticsId === 'string' &&
-      Array.isArray(config.tracePropagationTargets) &&
-      config.tracePropagationTargets.every(entry => typeof entry === 'string')
-    );
+  function isText(value) {
+    return typeof value === 'string';
+  }
+
+  function isWellFormed(config) {
+    const texts = [config.graphqlApiUrl, config.sentryDsn, config.analyticsId];
+    const rate = config.sentryTracesSampleRate;
+    const targets = config.tracePropagationTargets;
+    const hasRate = rate === '' || typeof rate === 'number';
+    return texts.every(isText) && hasRate && Array.isArray(targets) && targets.every(isText);
   }
 
   try {
     const block = document.getElementById('runtime-config');
-    const config = block && JSON.parse(block.textContent);
-    if (!isOpen(config)) {
+    const config = (block && JSON.parse(block.textContent)) || {};
+    if (config.signUpEnabled !== true || !isWellFormed(config)) {
       return;
     }
     document.documentElement.setAttribute('data-sign-up', 'on');
