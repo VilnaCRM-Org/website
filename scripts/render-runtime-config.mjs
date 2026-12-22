@@ -131,6 +131,7 @@ const CONFIG_FILE_DEFAULTS = {
   sentryTracesSampleRate: '',
   analyticsId: '',
   tracePropagationTargets: [],
+  signUpEnabled: false,
 };
 
 // Reads a runtime-config JSON file (the init container's mounted ConfigMap, #580). Only

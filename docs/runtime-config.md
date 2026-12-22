@@ -79,7 +79,7 @@ Modelled on the crm `app-config-source` / `app-config-schema` split: one depende
 reader on the paint path, one schema-validated layer used off that path.
 
 - `types.ts` — the `RuntimeConfig` shape: `graphqlApiUrl`, `sentryDsn`,
-  `sentryTracesSampleRate`, `analyticsId`, `tracePropagationTargets`.
+  `sentryTracesSampleRate`, `analyticsId`, `tracePropagationTargets`, `signUpEnabled`.
 - `constants.ts` — `RUNTIME_CONFIG_ELEMENT_ID`, the id of the inline data block.
 - `defaults.ts` — `NEUTRAL_RUNTIME_CONFIG`, the non-production placeholder values the build
   embeds (`graphqlApiUrl` points at `runtime-config-not-rendered.invalid`, everything else
@@ -408,6 +408,7 @@ carries; only `graphqlApiUrl` is required, the rest default as the env path does
 | `sentryTracesSampleRate`  | number 0-1 or `""` | `RUNTIME_SENTRY_TRACES_SAMPLE_RATE` | `""`    |
 | `analyticsId`             | string             | `RUNTIME_ANALYTICS_ID`              | `""`    |
 | `tracePropagationTargets` | array of URLs      | `RUNTIME_TRACE_PROPAGATION_TARGETS` | `[]`    |
+| `signUpEnabled`           | boolean            | `RUNTIME_SIGN_UP_ENABLED`           | `false` |
 | `environment`             | string             | `RUNTIME_ENVIRONMENT`               | unset   |
 
 `environment` only feeds the production-loopback guard (`production` refuses a loopback
@@ -731,3 +732,37 @@ the real script; and the one existing assertion that depended on the Make-resolv
 `RUNTIME_GRAPHQL_API_URL` defaulting to the local Apollo mock
 (`tests/bats/makefile_targets.bats`) was updated to the new, confirmed-against-a-real-`make`
 value instead.
+
+## Sign-up switch
+
+`signUpEnabled` (`RUNTIME_SIGN_UP_ENABLED`, or the key in a mounted config file) says whether the
+sign-up form is offered. It exists because the site can launch before the user API
+does: a form that can only fail must not be shown.
+
+- **Fail safe.** Only the boolean `true` in the data block opens sign-up. A missing, mistyped
+  (`"true"`, `1`, `null`) or unparsable value keeps it closed, and the other settings are still
+  read (`readRuntimeConfig`). `RUNTIME_SIGN_UP_ENABLED` opens it only as the word `true`
+  (case and surrounding spaces ignored). The image default is closed; `.env`, the host stack and
+  the compose `prod` stack open it so the e2e and visual suites keep exercising the form.
+- **Closed.** The landing page shows a notice (`sign_up.closed.*` in the landing i18n files) in
+  place of the heading, social buttons and form. The form component is never rendered, so no
+  mutation and no request to the API can start. The notice keeps the `id="signUp"` heading, so
+  the "Try it out" and similar `#signUp` links still lead to it.
+- **First paint.** The static export cannot know the setting, so it always contains the closed
+  notice, plus a hidden preview of the real section (the heading, social buttons and an empty box
+  with the form's size). A visitor without JavaScript, and any visitor while the setting is
+  closed, sees the notice. The page reads the value with `useSyncExternalStore` (server value
+  `false`), so hydration matches the HTML. When the setting is open,
+  `public/layout/sign-up-switch.js` runs after the config is filled in and marks
+  `<html data-sign-up="on">`; the stylesheet then hides the notice and shows the preview
+  (`visibility: hidden`, `display: contents`) with the same layout as the real section at every
+  width, so hydrating it into the form moves nothing. The script also hands the `#signUp` id to
+  the preview's heading.
+- **Known limit (open state).** Without JavaScript the open state shows the notice, not the form
+  (the form cannot work without JavaScript anyway: it submits through a script). The script is
+  deferred like every `beforeInteractive` script, so on a very slow first paint the notice can show
+  for a moment before it is hidden; never the other way round.
+- **Swagger.** `/swagger` offers "Try it out" only while sign-up is open
+  (`supportedSubmitMethods` is empty otherwise), because the example requests go to the same API.
+- **Opening it later.** Set `RUNTIME_SIGN_UP_ENABLED=true`, or `signUpEnabled: true` in the mounted
+  config file, review and apply it: the container restarts with the new setting, no new image.

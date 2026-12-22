@@ -6,4 +6,5 @@ export const NEUTRAL_RUNTIME_CONFIG: RuntimeConfig = {
   sentryTracesSampleRate: '',
   analyticsId: '',
   tracePropagationTargets: [],
+  signUpEnabled: false,
 };

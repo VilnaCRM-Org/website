@@ -4,4 +4,5 @@ export interface RuntimeConfig {
   readonly sentryTracesSampleRate: number | '';
   readonly analyticsId: string;
   readonly tracePropagationTargets: readonly string[];
+  readonly signUpEnabled: boolean;
 }

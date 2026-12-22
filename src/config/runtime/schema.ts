@@ -29,6 +29,7 @@ export const runtimeConfigSchema = z.object({
     message: 'must contain only letters, digits, "_" or "-"',
   }),
   tracePropagationTargets: z.array(credentialEndpoint()),
+  signUpEnabled: z.boolean(),
 });
 
 export function validateRuntimeConfig(value: unknown): RuntimeConfig {
