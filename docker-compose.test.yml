@@ -38,6 +38,9 @@ services:
       # — and the endpoint above is loopback. Override to anything other than
       # "production" so this service's render step keeps accepting it.
       RUNTIME_ENVIRONMENT: test
+      # The e2e and visual suites exercise the sign-up form, so this stack opens sign-up. The
+      # image's own default keeps it closed (docs/runtime-config.md, "Sign-up switch").
+      RUNTIME_SIGN_UP_ENABLED: 'true'
     healthcheck:
       test: ['CMD', 'curl', '-f', 'http://${WEBSITE_DOMAIN}:${NEXT_PUBLIC_PROD_PORT}']
     networks:

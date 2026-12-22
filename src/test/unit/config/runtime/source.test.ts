@@ -9,6 +9,7 @@ const REAL_CONFIG: RuntimeConfig = {
   sentryTracesSampleRate: 0.3,
   analyticsId: 'G-ABC123',
   tracePropagationTargets: ['https://api.example.com'],
+  signUpEnabled: true,
 };
 
 function installBlock(content: string): void {
@@ -20,6 +21,38 @@ afterEach(() => {
 });
 
 describe('readRuntimeConfig', () => {
+  it('reads sign-up as open only for the boolean true (positive)', () => {
+    installBlock(JSON.stringify({ ...REAL_CONFIG, signUpEnabled: true }));
+
+    expect(readRuntimeConfig().signUpEnabled).toBe(true);
+  });
+
+  it('reads sign-up as closed when the block says false (boundary)', () => {
+    installBlock(JSON.stringify({ ...REAL_CONFIG, signUpEnabled: false }));
+
+    expect(readRuntimeConfig().signUpEnabled).toBe(false);
+  });
+
+  it('keeps sign-up closed and the other settings when the switch is missing (fail safe)', () => {
+    const withoutSwitch: Record<string, unknown> = { ...REAL_CONFIG };
+    delete withoutSwitch.signUpEnabled;
+    installBlock(JSON.stringify(withoutSwitch));
+
+    expect(readRuntimeConfig()).toEqual({ ...REAL_CONFIG, signUpEnabled: false });
+  });
+
+  it.each([
+    ['the string "true"', 'true'],
+    ['the number 1', 1],
+    ['null', null],
+    ['an object', { enabled: true }],
+    ['an array', [true]],
+  ])('keeps sign-up closed when the switch is %s (malformed)', (_label, value) => {
+    installBlock(JSON.stringify({ ...REAL_CONFIG, signUpEnabled: value }));
+
+    expect(readRuntimeConfig()).toEqual({ ...REAL_CONFIG, signUpEnabled: false });
+  });
+
   it('reads a valid embedded config (positive)', () => {
     installBlock(JSON.stringify(REAL_CONFIG));
 
