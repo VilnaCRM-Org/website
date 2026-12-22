@@ -303,6 +303,9 @@ the image on the default bridge with `--read-only --user 65532:65532 --cap-drop 
 `/health` and the routes, starts the same pinned Traefik edge in the server's network
 namespace, and runs `src/test/serving/serving.spec.ts` against both layers
 (`SERVING_DIRECT_URL`, `SERVING_EDGE_URL`) with the served root extracted from the image.
+It publishes them on host ports 18082 and 18083, and the container with a mounted runtime
+config on 18084; set `SERVING_DIRECT_PORT`, `SERVING_EDGE_PORT` and `SERVING_MOUNTED_PORT` to use
+others, and `SERVING_IMAGE_SPEC=0` to skip the edge and the spec.
 `.github/workflows/image-testing.yml` runs both on every pull request to `main` (no path
 filter: the Dockerfile's build context is the whole repository). With `ECR_MIRROR=probe|always`
 the Traefik edge is pulled from its digest-identical `mirror.gcr.io` copy as the build stage's

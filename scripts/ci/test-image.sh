@@ -48,14 +48,16 @@ check() { # check <description> <expected> <actual>
   echo "ok  $1"
 }
 
-# The edge image is the one the compose file pins, read from it so the two cannot drift.
+# The edge image is the one the compose file pins, read from it so the two cannot drift. Only
+# the serving spec needs it, so nothing is pulled when the spec is off.
+run_spec="${SERVING_IMAGE_SPEC:-1}"
 edge_image="$(awk '/^[[:space:]]+image:[[:space:]]+.*traefik/ {print $2; exit}' "$root_dir/docker-compose.serving.yml")"
 [ -n "$edge_image" ] || fail "no traefik image pin found in docker-compose.serving.yml"
 
 # ECR Public caps anonymous pulls per runner IP (ADR 0014), so with ECR_MIRROR=probe|always the
 # edge comes from mirror.gcr.io, the same digest: public.ecr.aws/docker/library/<name>[:tag]@sha256:<d>
 # -> mirror.gcr.io/library/<name>@sha256:<d>. Anything else is pulled as pinned.
-if [ "${ECR_MIRROR:-off}" != off ]; then
+if [ "$run_spec" = 1 ] && [ "${ECR_MIRROR:-off}" != off ]; then
   if [[ "$edge_image" =~ ^public\.ecr\.aws/docker/library/([a-z0-9._-]+)(:[A-Za-z0-9._-]+)?@(sha256:[0-9a-f]{64})$ ]]; then
     mirror_image="mirror.gcr.io/library/${BASH_REMATCH[1]}@${BASH_REMATCH[3]}"
     if [ "$ECR_MIRROR" = always ] || ! docker pull "$edge_image" >/dev/null 2>&1; then
@@ -138,7 +140,7 @@ grep -qi '^cache-control: public, max-age=0, must-revalidate' "$workdir/runtime-
   fail "the runtime config must be revalidated on every page load"
 echo "ok  the mounted runtime config is served, with and without Accept-Encoding"
 
-if [ "${SERVING_IMAGE_SPEC:-1}" = 1 ]; then
+if [ "$run_spec" = 1 ]; then
   docker run -d --name "$edge" --network "container:$server" --read-only --cap-drop ALL \
     --security-opt no-new-privileges:true \
     -v "$root_dir/docker/serving-edge/traefik.yml:/etc/traefik/traefik.yml:ro" \
