@@ -190,10 +190,11 @@ repository, and to add per-commit signature and authorship detail the audit log 
 surface. Job summaries are effectively immutable but expire with the workflow run, which
 is why they are a mirror rather than the store.
 
-**Unsigned is the norm here, not an anomaly.** The release bot pushes over Git with an App
-token rather than through the contents API, so its commits are unsigned (`verified=false`,
-`reason=unsigned`). The signature field is recorded so a _change_ in that pattern is
-visible; it is not a pass/fail gate.
+**Older release commits are unsigned.** The release bot used to push the commit of the runner
+(`verified=false`, `reason=unsigned`). Since
+[ADR 0019](adr/0019-github-signs-the-release-commit.md) GitHub signs it, and its author is the
+App. The signature field is recorded so a _change_ in that pattern
+is visible; it is not a pass/fail gate.
 
 ## Setup
 

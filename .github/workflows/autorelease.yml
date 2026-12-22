@@ -18,8 +18,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Every write goes through the App token below; no step uses the default token to write.
     permissions:
-      contents: write
+      contents: read
 
     steps:
       # tibdex/github-app-token was archived by its author in favour of this
@@ -116,16 +117,27 @@ jobs:
           version-file: "package.json"
           git-push: 'false'
 
+      # The action pulls main first, so it can release a newer commit than the one that this
+      # run checked out and that the SBOM describes. With another bun.lock the inventory would
+      # be wrong: stop before anything is pushed. The run for the newer commit releases it.
+      - name: Check the SBOM describes the released dependencies
+        if: ${{ steps.changelog.outputs.skipped == 'false' }}
+        run: |
+          git diff --exit-code --stat "$GITHUB_SHA" HEAD -- bun.lock ||
+            { echo "::error::main moved to another bun.lock after the SBOM was built; the run for its new head makes the release"; exit 1; }
+
       # The changelog action above commits and tags but does not push
       # (`git-push: 'false'`): its own `git push --follow-tags` is not atomic, so
       # a refused branch update still landed the tag -- how v1.7.0 was stranded
       # (issue #481, ADR 0011). This step checks that HEAD is exactly the release
-      # commit and the tag names it, then pushes both with `git push --atomic`, so
-      # the remote takes both refs or neither. The tag and branch reach the script
+      # commit and the tag names it, creates the same commit through the API so that
+      # GitHub signs it (ADR 0019), then pushes it and the tag with `git push --atomic`,
+      # so the remote takes both refs or neither. The tag and branch reach the script
       # through `env:`, never through `${{ }}` inside `run:`.
       - name: Push the release commit and tag atomically
         if: ${{ steps.changelog.outputs.skipped == 'false' }}
         env:
+          GH_TOKEN: ${{ steps.generate_token.outputs.token }}
           RELEASE_TAG: ${{ steps.changelog.outputs.tag }}
           RELEASE_BRANCH: ${{ github.ref_name }}
         run: bash scripts/ci/push-release.sh "$RELEASE_TAG" "$RELEASE_BRANCH"

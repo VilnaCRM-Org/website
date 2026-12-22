@@ -63,81 +63,46 @@ it, starting with `-----BEGIN RSA PRIVATE KEY-----`.
 
 #### 3) Let the App's release commit reach `main`
 
-The changelog action used to end with `git push origin main --follow-tags`,
-pushing the `chore(release): vX.Y.Z [skip ci]` commit to `main` and the new tag
-in one command. It now only commits and tags (`git-push: 'false'`), and the
-workflow's next step pushes both atomically (see "What each release produces"
-below). Either way, `main` is under **classic branch protection** that
-(a) requires pull requests and (b) requires signed commits, and the release
-commit is created by plain `git commit` on the runner, unsigned. So the push is
-rejected. Verified
-on run [33113478799](https://github.com/VilnaCRM-Org/website/actions/runs/33113478799)
-(2026-08-27), the first release attempt after the #366 repair:
+`main` accepts a commit only if it is signed and comes through a pull request.
 
-```text
-remote: error: GH006: Protected branch update failed for refs/heads/main.
-remote: - Commits must have verified signatures.
-remote:   Found 1 violation: 711bbae59187174b61b98729847112d5999db617
-remote: - Changes must be made through a pull request.
- * [new tag]           v1.7.0 -> v1.7.0
- ! [remote rejected]   main -> main (protected branch hook declined)
+- **Signature: solved in the workflow.** `scripts/ci/push-release.sh` creates the release commit
+  through the GitHub API, and GitHub signs it
+  ([ADR 0019](../docs/adr/0019-github-signs-the-release-commit.md)).
+- **Pull request: needs one setting.** The release App must be on the bypass list of the ruleset
+  `main: PR only, no direct push (S0.2)` (id 29735634). Until then every release run
+  fails in the step `Push the release commit and tag atomically`, because "changes must be made
+  through a pull request", and writes nothing. Classic branch protection already exempts the App from this rule.
+
+A repository admin does it once:
+
+1. Open **Settings → Rules → Rulesets → main: PR only, no direct push (S0.2)**.
+2. Under **Bypass list** choose **Add bypass**, select **VilnaCRM-app** (App ID 941231) and keep
+   the mode **Always allow**. The mode "For pull requests only" does not help, because the
+   workflow pushes to `main`.
+3. Choose **Save changes**.
+
+Or with an admin `gh` session, which keeps the other entries and rules:
+
+```bash
+RULESET=repos/VilnaCRM-Org/website/rulesets/29735634
+gh api "$RULESET" |
+  jq '{name, target, enforcement, conditions, rules,
+       bypass_actors: (.bypass_actors + [{actor_id: 941231, actor_type: "Integration", bypass_mode: "always"}])}' |
+  gh api --method PUT "$RULESET" --input -
 ```
 
-Note the two lines together: the **branch** push was refused, but the **tag**
-push in the same command succeeded. That push was not atomic, so every rejected
-release stranded a tag with no release behind it — see "The version and tag
-invariant" below for what that did next. The workflow now pushes through
-`scripts/ci/push-release.sh` with `git push --atomic`
-([ADR 0011](../docs/adr/0011-atomic-release-push.md)), so the remote takes the
-branch and the tag together or refuses both: a rejected release fails the
-`Push the release commit and tag atomically` step and writes nothing.
+Check it, then watch the next push to `main`:
 
-"Allow force pushes", which this step used to prescribe, is the wrong knob: it
-does not bypass the pull-request rule, and classic protection's signed-commit
-rule has **no bypass actor at all** — nothing you can grant the App under
-_Settings → Branches_ lets an unsigned commit through. A repository admin has
-two workable options; either one changes live repository settings, which a
-merge alone never does:
+```bash
+gh api repos/VilnaCRM-Org/website/rulesets/29735634 --jq '.bypass_actors'
+```
 
-1. **Migrate `main` from classic protection to the committed ruleset.** The
-   ruleset is already written and reviewed:
-   [`config/main-ruleset.json`](../config/main-ruleset.json) keeps "Require a
-   pull request before merging" and "Require signed commits" (alongside the
-   required status checks and code-owner review of issues #343 and #344), and
-   lists the release App as its only bypass actor with the bypass mode
-   **Always allow** (`"bypass_mode": "always"`). The other mode, "For pull
-   requests only", lets the actor merge a pull request past the rules but not
-   push to the branch, and this workflow pushes to `main` directly. Ruleset
-   bypass covers every rule in the ruleset, including the signature
-   requirement, which is what makes this the option that works without
-   touching the workflow. An admin applies it with
-   [`scripts/ci/apply-branch-ruleset.sh`](../scripts/ci/apply-branch-ruleset.sh)
-   (`--release-app-id <id>` is required; it is a dry run until `--apply`) by
-   following steps 1–5 of CONTRIBUTING.md's "The `main` ruleset (issue #343)"
-   runbook in order — that runbook is the single source for the procedure, and
-   is not repeated here. Two of its steps matter most for the release: the
-   ruleset must be proven to block (step 4) before classic protection is
-   retired (step 5), and classic protection's signed-commit rule has no bypass,
-   so until it is retired the release App's push is still rejected, whatever
-   the ruleset allows.
+**What this allows:** whoever holds the key of the App can push to `main` without a pull request.
+So keep `VILNACRM_APP_PRIVATE_KEY` readable for as few workflows as possible, and give no other App
+and no person this bypass for releases. Do not switch off a rule for everyone instead.
 
-   As of 2026-09-29 the only ruleset on the repository is the tag-targeted
-   "Protect release tags" (created 2026-09-13), which stops release tags —
-   those matching `v*` or `[0-9]*` — from being deleted, updated or
-   force-pushed. It targets tags, not branches, so it does not conflict with
-   the `main` ruleset; it does not block the release either, because creating
-   a new tag is not one of its rules.
-
-2. **Keep classic protection and make the commit verifiable**: provision a
-   signing key for the workflow (an S/MIME or GPG key whose public half is
-   registered to the App's bot identity, imported before the changelog action
-   runs) _and_ add the App to the pull-request rule's bypass list. Two changes
-   instead of one, and the private key becomes a repository secret — prefer
-   option 1.
-
-Do **not** relax either rule for everyone: the point of the bypass is that
-only the release App's own commit goes around review, and that commit is
-generated, not authored.
+If `main` later moves to the committed ruleset [`config/main-ruleset.json`](../config/main-ruleset.json)
+(CONTRIBUTING.md, "The `main` ruleset (issue #343)"), the same App must be on the bypass list there.
 
 ---
 
@@ -154,14 +119,31 @@ Every push to `main` whose commits are release-eligible runs
    `chore(release): vX.Y.Z [skip ci]` and tags it `vX.Y.Z` — locally only; the
    changelog action no longer pushes. The SBOM and the release notes are
    gitignored, so the action's `git add .` cannot sweep them into the commit.
-4. Pushes the commit and the tag to `main` in one `git push --atomic`
-   (`scripts/ci/push-release.sh`), after checking that the tag names the
-   commit, that `package.json` carries the tag's version, and that the commit
-   changes only `package.json` and `CHANGELOG.md`. If branch protection refuses
-   the commit, the tag is refused with it (see setup step 3, "Let the App's
-   release commit reach `main`").
+4. Checks the release commit, lets GitHub sign it and pushes it and the tag to
+   `main` in one `git push --atomic` (`scripts/ci/push-release.sh`). The tag must
+   name the commit, `package.json` must carry the tag's version, the commit may
+   change only `CHANGELOG.md` and the version line of `package.json`, and its
+   parent must be the current head of `main`. If `main` refuses the commit, the
+   tag is refused with it (see setup step 3).
 5. Publishes the GitHub release with `gh release create` and attaches the SBOM
    as `website-sbom.cdx.json`.
+
+If a run stops:
+
+- **Before the push**, also between the creation of the signed commit and the push: there is no
+  commit on `main` and no tag. Re-run the job, or wait for the next push to `main`.
+- **`main` moved while the release ran, or a re-run finds a newer `bun.lock` on `main`:** nothing was
+  written. The run for the new head makes the release; if that run failed too, re-run that one.
+- **In the push:** both refs were written or none, because the push is atomic.
+- **After the push, in `Create Release`:** the commit and the tag exist, the release page does not.
+  A re-run cannot help, because the version check refuses the existing tag. Create the page by hand:
+
+```bash
+gh run download <run id> --name website-sbom.cdx.json
+gh release create vX.Y.Z website-sbom.cdx.json --verify-tag --title vX.Y.Z --notes-file <notes>
+```
+
+The notes are the section of the version in `CHANGELOG.md`.
 
 To answer "did release X ship the vulnerable package?":
 
@@ -234,14 +216,12 @@ every release (it keeps five releases), so the `v1.8.0` entry lists every change
 since `v0.3.0` and replaces today's 1.7.0 section, which describes a release
 that never shipped.
 
-What remains is the admin change. Until the bypass is in effect, every run
+What remains is the admin change of setup step 3. Until it is in effect, every run
 passes the preflight, computes `v1.8.0`, and fails on the `Push the release
-commit and tag atomically` step with GH006. The atomic push writes neither ref,
+commit and tag atomically` step. The atomic push writes neither ref,
 so no new orphan appears, and the step's error points back to setup step 3.
 
-1. A repository admin grants the release App a bypass over both protection
-   rules (step 3, option 1), proving the ruleset blocks before classic
-   protection is retired.
+1. A repository admin adds the release App to the bypass list (step 3).
 2. Watch the next push to `main`: the run should end with a green `Create
    Release` step and a `v1.8.0` release carrying the SBOM. If the push is
    rejected again, the bypass is not in effect. The run fails on the push step

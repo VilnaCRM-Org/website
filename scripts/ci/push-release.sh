@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Push the release commit and its tag in ONE atomic push (issue #481, ADR 0011).
+# Let GitHub sign the release commit, then push it and its tag in ONE atomic push
+# (issues #481 and #525, ADR 0011 and ADR 0019).
 #
 # `.github/workflows/autorelease.yml` used to let TriPSs/conventional-changelog-action
 # finish a release with `git push origin <branch> --follow-tags`. That push is not
@@ -17,16 +18,25 @@
 # because another merge reached the branch first. A server without atomic-push
 # support makes git abort client-side and push nothing, which also fails closed.
 #
+# main accepts only signed commits and the runner has no signing key, so the commit
+# that the action made is never pushed. The script creates it again through the Git
+# database API with the token of the release App: GitHub signs a commit that an App
+# creates without naming an author. The new commit must have the same tree, the same
+# parent and the same message, or the script stops. Creating it moves no ref. So if the
+# run stops before the push, nothing is visible, and a re-run starts over.
+#
 # Before any network call it checks what is about to be published: the tag is a
 # plain vMAJOR.MINOR.PATCH, it names HEAD, package.json at HEAD carries the tag's
-# version, and the release commit has one parent and changes package.json plus, at
-# most, CHANGELOG.md. The v1.7.0 commit also swept the freshly generated
+# version, and the release commit has one parent and changes the version line of
+# package.json plus, at most, CHANGELOG.md. The release flow of bootstrap-infrastructure
+# accepts a commit of the App only in exactly this form. The v1.7.0 commit also swept the freshly generated
 # website-sbom.cdx.json in through the action's `git add .`; .gitignore now keeps
 # that file out, and the scope check refuses any other stray workspace file the
 # same way. If the version file or the changelog output ever changes what a
 # release commit touches, the allow-list in release_files_ok() has to move with it.
 #
 # Usage: push-release.sh <tag> <branch>
+# Environment: GH_TOKEN (token of the release App), GITHUB_REPOSITORY (owner/name)
 set -euo pipefail
 
 usage() {
@@ -55,6 +65,9 @@ fi
 if [[ "${branch}" == -* ]] || ! git check-ref-format "refs/heads/${branch}"; then
   fail "branch '${branch}' is not a valid branch name"
 fi
+
+workdir="$(mktemp -d)"
+trap 'rm -rf "${workdir}"' EXIT
 
 head="$(git rev-parse --verify --quiet 'HEAD^{commit}')" ||
   fail "HEAD does not resolve to a commit"
@@ -103,19 +116,93 @@ release_files_ok() {
 
 release_files_ok
 
-echo "push-release: pushing ${head} to refs/heads/${branch} and tag ${tag} atomically"
+while IFS= read -r path; do
+  [ "$(git ls-tree --format='%(objectmode)' "${head}" -- "${path}")" = 100644 ] ||
+    fail "release commit ${head} deletes '${path}' or changes the kind of the file"
+done <<<"${changed}"
+
+# The texts are compared, not the parsed documents, so no other edit can hide in the file.
+git show "${head}^:package.json" >"${workdir}/before.json"
+git show "${head}:package.json" >"${workdir}/after.json"
+node -e '
+  const [before, after] = process.argv.slice(1).map(file => require("fs").readFileSync(file, "utf8"));
+  const line = /^  "version": "\d+\.\d+\.\d+"/gm;
+  const [old, bumped] = [before, after].map(text => text.match(line) ?? []);
+  const ok = old.length === 1 && bumped.length === 1 && before.replace(line, bumped[0]) === after;
+  process.exit(ok ? 0 : 1);
+' "${workdir}/before.json" "${workdir}/after.json" ||
+  fail "release commit ${head} changes more of package.json than the version line"
+
+[ -n "${GH_TOKEN:-}" ] || fail "GH_TOKEN is not set; GitHub signs the commit only for the release App"
+[[ "${GITHUB_REPOSITORY:-}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] ||
+  fail "GITHUB_REPOSITORY is not set to owner/name"
+
+remote_ref() {
+  git ls-remote origin "$1" | cut -f1
+}
+
+parent="$(git rev-parse "${head}^")"
+remote_head="$(remote_ref "refs/heads/${branch}")" || fail "could not read ${branch} from the remote"
+[ "${remote_head}" = "${parent}" ] ||
+  fail "${branch} is at ${remote_head:-no commit}, not at the parent ${parent} of the release; it moved while the release ran, and the run for its new head makes the release"
+
+# create <kind> <request body>: prints the object that GitHub created.
+create() {
+  gh api --method POST "repos/${GITHUB_REPOSITORY}/git/$1" --input - <<<"$2"
+}
+
+entries='[]'
+while IFS= read -r path; do
+  git show "${head}:${path}" >"${workdir}/content"
+  entries="$(
+    jq --arg path "${path}" --rawfile content "${workdir}/content" \
+      '. + [{path: $path, mode: "100644", type: "blob", content: $content}]' <<<"${entries}"
+  )"
+done <<<"${changed}"
+
+tree="$(git rev-parse "${head}^{tree}")"
+request="$(jq --arg base "$(git rev-parse "${parent}^{tree}")" '{base_tree: $base, tree: .}' <<<"${entries}")"
+created="$(create trees "${request}")" || fail "GitHub did not create the tree of the release"
+[ "$(jq -r '.sha' <<<"${created}")" = "${tree}" ] ||
+  fail "GitHub created another tree than the one of release commit ${head}"
+
+# No author and no committer: with either of them GitHub does not sign.
+message="$(git log -1 --format=%B "${head}")"
+request="$(
+  jq -n --arg message "${message}" --arg tree "${tree}" --arg parent "${parent}" \
+    '{message: $message, tree: $tree, parents: [$parent]}'
+)"
+created="$(create commits "${request}")" || fail "GitHub did not create the release commit"
+signed="$(jq -r '.sha' <<<"${created}")"
+[[ "${signed}" =~ ^[0-9a-f]{40}$ ]] || fail "GitHub returned no commit"
+[ "$(jq -r '.verification.verified' <<<"${created}")" = true ] ||
+  fail "GitHub did not sign ${signed}: $(jq -r '.verification.reason' <<<"${created}")"
+
+# No ref names the commit yet; GitHub serves it by its hash. The hash of a commit covers its
+# tree, parent and message, so this checks the very object that is pushed below.
+git fetch --quiet --no-tags origin "${signed}" || fail "could not fetch the signed commit ${signed}"
+[ "$(git log -1 --format='%T %P' "${signed}")" = "${tree} ${parent}" ] &&
+  [ "$(git log -1 --format=%B "${signed}")" = "${message}" ] ||
+  fail "the signed commit ${signed} is not the release commit"
+
+# The action's tag names its own unsigned commit.
+git tag --annotate --force --message "${tag}" "${tag}" "${signed}" >/dev/null
+
+echo "push-release: pushing ${signed} to refs/heads/${branch} and tag ${tag} atomically"
 
 # The refusal names its most likely cause, because it is the failure the lane shows
 # until an admin grants the release App its bypass (ADR 0013): git's own output
-# above carries GH006, but not where the fix is written down.
+# above carries GH013, but not where the fix is written down.
 refused="the remote refused the atomic push; neither refs/heads/${branch} nor ${tag} was written."
-refused+=" A GH006 'Protected branch update failed' above means the release App has no"
+refused+=" 'Changes must be made through a pull request' above means the release App has no"
 refused+=" bypass over ${branch}'s protection yet: see .github/AUTORELEASE.md, setup step 3."
 
 # --no-follow-tags keeps the refspec list exactly the two refs named here, whatever
-# push.followTags a runner or developer config sets.
+# push.followTags a runner or developer config sets. A push that lost its answer may still
+# have landed, so the remote decides, not the exit code.
 git push --atomic --no-follow-tags origin \
-  "HEAD:refs/heads/${branch}" "refs/tags/${tag}:refs/tags/${tag}" ||
+  "${signed}:refs/heads/${branch}" "refs/tags/${tag}:refs/tags/${tag}" ||
+  [ "$(remote_ref "refs/tags/${tag}^{}")" = "${signed}" ] ||
   fail "${refused}"
 
-echo "push-release: OK (${tag} -> ${head} on ${branch})"
+echo "push-release: OK (${tag} -> ${signed} on ${branch})"

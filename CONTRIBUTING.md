@@ -410,8 +410,8 @@ weaken the gate.
 payload: the required status checks, one approving review with code-owner review
 and stale-review dismissal (#344), signed commits, no deletion or force push, the
 CodeQL `code_scanning` rule, and the release GitHub App as the only bypass actor
-("Always allow"), which is what lets `autorelease.yml` push its unsigned release
-commit ([ADR 0007](docs/adr/0007-release-automation-and-tag-invariant.md),
+("Always allow"), which is what lets `autorelease.yml` push its release commit
+without a pull request ([ADR 0007](docs/adr/0007-release-automation-and-tag-invariant.md),
 [`.github/AUTORELEASE.md`](.github/AUTORELEASE.md)). Its `excluded_checks` map
 records why every other pull-request check is not required.
 
@@ -448,9 +448,7 @@ Merging the config changes nothing on GitHub. A repository admin applies it:
    _Required_; then close it without merging.
 5. **Retire classic protection.** Once the ruleset is proven, compare the classic
    branch protection on `main` with it, carry over anything it lacks through a
-   reviewed change to the config, then remove the classic protection. Its
-   signed-commit rule has no bypass, so until it is gone the release App's push is
-   still rejected. Re-run the next release as `.github/AUTORELEASE.md` describes.
+   reviewed change to the config, then remove the classic protection.
 
 To roll back, set the ruleset's enforcement to _Disabled_ under
 **Settings → Rules → Rulesets** (or delete it); re-running the script re-creates
