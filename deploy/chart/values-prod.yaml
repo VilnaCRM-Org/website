@@ -1,0 +1,27 @@
+# What the pages read in the browser (docs/helm-chart.md). Public, and all five are required.
+runtimeConfig:
+  graphqlApiUrl: https://api.vilnacrm.com/graphql
+  sentryDsn: ''
+  sentryTracesSampleRate: ''
+  analyticsId: ''
+  tracePropagationTargets: []
+
+vilna-service:
+  replicas: 2
+  priorityClassName: vilna-prod
+  canary:
+    # At most 80 % and under 40 minutes in total (docs/helm-chart.md, Rollout).
+    steps:
+      - setWeight: 25
+      - analysis: &measured
+          templates:
+            - templateName: error-rate
+            - templateName: latency-p95
+            - templateName: restarts
+      - setWeight: 50
+      - analysis: *measured
+  # Same content on both hosts, no redirect (WEB-FR-50).
+  httpRoute:
+    hostnames:
+      - vilnacrm.com
+      - www.vilnacrm.com

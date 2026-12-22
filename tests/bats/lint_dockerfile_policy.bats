@@ -146,7 +146,7 @@ lint_fixture() {
   write_fixture 'FROM ghcr.io/example/node:24@sha256:${DIGEST}'
   lint_fixture
   [ "$status" -eq 1 ]
-  [[ "$output" == *"64 lowercase hex"* ]]
+  [[ "$output" == *"an image reference must be spelled out"* ]]
 }
 
 @test "a short/malformed @sha256 digest is rejected" {
@@ -182,6 +182,199 @@ lint_fixture() {
   run bash "$LINTER" "$BATS_TEST_TMPDIR/does-not-exist.Dockerfile"
   [ "$status" -eq 1 ]
   [[ "$output" == *"file not found"* ]]
+}
+
+# --- images outside FROM: COPY --from, RUN --mount and the syntax frontend -----------------
+
+# The finding must name the rule ($1) and the instruction ($2).
+assert_violation() {
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"$1"*"'$2"* ]]
+}
+
+GOOD="FROM ghcr.io/example/node:24@sha256:deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef AS build"
+
+@test "stage names, stage numbers and scratch are allowed outside FROM" {
+  write_fixture "$GOOD" "FROM scratch AS out" \
+    "COPY --from=build /a /a" "COPY --chown=1:1 --from=BUILD /a /b" \
+    "COPY --from=0 /a /d" "copy --from=scratch / /e" "COPY --chown=1:1 node:23 /f" \
+    "RUN --mount=type=bind,from=build,target=/x --mount=type=cache,target=/y true" \
+    "RUN echo --mount=type=bind,from=node:23" "ONBUILD COPY --from=build /a /g"
+  lint_fixture
+  [ "$status" -eq 0 ]
+}
+
+@test "a pinned image from an accepted registry is allowed outside FROM" {
+  local image="ghcr.io/example/tool:1@sha256:$HEX64"
+  write_fixture "# syntax=$image" "$GOOD" "COPY --from=$image /a /a" \
+    "RUN --mount=type=bind,from=$image,target=/x true"
+  lint_fixture
+  [ "$status" -eq 0 ]
+}
+
+@test "COPY --from an external image follows the rules" {
+  write_fixture "$GOOD" "COPY --from=node:23 /a /a"
+  lint_fixture
+  assert_violation "Docker Hub is forbidden" "COPY --from=node:23"
+  assert_violation "must be digest-pinned" "COPY --from=node:23"
+
+  write_fixture "$GOOD" "COPY --from=ghcr.io/example/tool:1 /a /a"
+  lint_fixture
+  assert_violation "must be digest-pinned" "COPY --from=ghcr.io/example/tool:1"
+
+  write_fixture "$GOOD" "copy --link --from=public.ecr.aws/x/y@sha256:$HEX64 /a /a"
+  write_exceptions "# none"
+  lint_fixture
+  assert_violation "Amazon ECR is forbidden" "COPY --from=public.ecr.aws/x/y"
+
+  write_fixture "$GOOD" "ONBUILD COPY --from=node:23 /a /a"
+  lint_fixture
+  assert_violation "Docker Hub is forbidden" "COPY --from=node:23"
+}
+
+@test "a stage of a later line, or one held in a variable, is not taken for a stage" {
+  write_fixture "$GOOD" "COPY --from=later /a /a" "FROM build AS later"
+  lint_fixture
+  assert_violation "Docker Hub is forbidden" "COPY --from=later"
+  write_fixture "$GOOD" 'RUN --mount=type=bind,from=${TOOL},target=/x true'
+  lint_fixture
+  assert_violation "an image reference must be spelled out" 'RUN --mount from=${TOOL}'
+}
+
+@test "RUN --mount from an external image follows the rules, in every mount" {
+  write_fixture "$GOOD" "RUN --mount=type=cache,target=/c --mount=target=/x,FROM=node:23 true"
+  lint_fixture
+  assert_violation "Docker Hub is forbidden" "RUN --mount from=node:23"
+
+  write_fixture "$GOOD" "RUN --network=none --mount=type=bind,from=ghcr.io/example/tool:1,target=/x true"
+  lint_fixture
+  assert_violation "must be digest-pinned" "RUN --mount from=ghcr.io/example/tool:1"
+
+  # Docker reads a number here as an image name.
+  write_fixture "$GOOD" "RUN --mount=type=bind,from=0,target=/x true"
+  lint_fixture
+  assert_violation "Docker Hub is forbidden" "RUN --mount from=0"
+}
+
+@test "a wrapped COPY or RUN is folded as Docker folds it" {
+  write_fixture "$GOOD" "COPY --link \\  " "  # a comment" "" "  --from=node:23 /a /a"
+  lint_fixture
+  assert_violation "Docker Hub is forbidden" "COPY --from=node:23"
+
+  write_fixture "$GOOD" "RUN --mount=type=cache,target=/c \\" "  --mount=type=bind,from=node:23,target=/x \\" "  true"
+  lint_fixture
+  assert_violation "Docker Hub is forbidden" "RUN --mount from=node:23"
+
+  # A doubled escape character ends the instruction.
+  write_fixture "$GOOD" 'RUN echo a\\\\' "FROM node:23"
+  lint_fixture
+  assert_violation "Docker Hub is forbidden" "FROM node:23"
+}
+
+@test "the syntax frontend follows the rules" {
+  write_fixture "# syntax=docker/dockerfile:1" "$GOOD"
+  lint_fixture
+  assert_violation "Docker Hub is forbidden" "# syntax=docker/dockerfile:1"
+
+  write_fixture "#!/usr/bin/env docker" "#Syntax = ghcr.io/example/frontend:1" "$GOOD"
+  lint_fixture
+  assert_violation "must be digest-pinned" "# syntax=ghcr.io/example/frontend:1"
+
+  # An ordinary comment is no directive.
+  write_fixture "$GOOD" "# syntax=docker/dockerfile:1"
+  lint_fixture
+  [ "$status" -eq 0 ]
+}
+
+# --- forms that BuildKit could read differently are refused, not interpreted ---------------
+
+# The fixture (each arg is one line, with printf escapes) must fail for the reason $1.
+assert_refused() {
+  local reason="$1"
+  shift
+  printf '%b\n' "$@" > "$FIXTURE"
+  lint_fixture
+  [ "$status" -eq 1 ] || { echo "accepted: $*"; return 1; }
+  [[ "$output" == *"$reason"* ]] || { echo "$output"; return 1; }
+}
+
+@test "a byte order mark, carriage return, vertical tab or form feed is refused" {
+  local reason="a byte order mark, carriage return, vertical tab or form feed is not allowed" blank
+  assert_refused "$reason" "\xef\xbb\xbf$GOOD"
+  for blank in '\r' '\v' '\f'; do
+    assert_refused "$reason" "$GOOD" "COPY${blank}--from=build /a /a"
+  done
+}
+
+@test "other text than printable ASCII is refused outside comments" {
+  assert_refused "only printable ASCII is allowed" "$GOOD" "\xc2\xa0COPY --from=build /a /a"
+  write_fixture "# a comment – with a dash" "$GOOD"
+  lint_fixture
+  [ "$status" -eq 0 ]
+}
+
+@test "a syntax directive in another form and an escape directive are refused" {
+  local reason="the content must start with an instruction"
+  assert_refused "$reason" '{"syntax": "docker/dockerfile:1"}' "$GOOD"
+  assert_refused "$reason" "#!/usr/bin/env x" "// syntax=docker/dockerfile:1" "$GOOD"
+  assert_refused "an escape directive is not allowed" '# Escape = `' "$GOOD"
+}
+
+@test "a quote, backslash or backtick in a leading flag is refused" {
+  local reason="a flag must not hold a quote, a backslash or a backtick" flag instruction
+  for flag in '--from="build"' "--from='build'" '--chown="1 --from=node:23"' '--fr\\\\om=build' '--from=`build'; do
+    for instruction in COPY ADD RUN "ONBUILD COPY" "onbuild run"; do
+      assert_refused "$reason" "$GOOD" "$instruction $flag /a /a"
+    done
+  done
+  assert_refused "$reason" "FROM --platform=\"a scratch \" node:23"
+  # A quote behind the flags is ordinary text.
+  write_fixture "$GOOD" "RUN --network=none echo \"--from='x'\""
+  lint_fixture
+  [ "$status" -eq 0 ]
+}
+
+# The image $1 must be refused in every place that can name one.
+assert_image_refused() {
+  local reason="an image reference must be spelled out"
+  write_fixture "# syntax=$1" "ARG R=docker" "ARG HUB=docker.io" "$GOOD" "FROM $1" "FROM --platform=linux/amd64 $1 AS other" \
+    "COPY --from=$1 /a /a" "RUN --mount=type=bind,from=$1,target=/x true"
+  lint_fixture
+  assert_violation "$reason" "# syntax=$1"
+  assert_violation "$reason" "FROM $1"
+  assert_violation "$reason" "COPY --from=$1"
+  assert_violation "$reason" "RUN --mount from=$1"
+  [ "$(grep -c "$reason" <<<"$output")" -eq 5 ]
+}
+
+@test "an image with a quoted host is refused" {
+  assert_image_refused "docker\".io\"/library/node@sha256:$HEX64"
+  assert_image_refused "\"docker.io\"/library/node:23@sha256:$HEX64"
+  assert_image_refused "'docker.io/library/node:23@sha256:$HEX64'"
+}
+
+@test "an image with an escaped host is refused" {
+  assert_image_refused "docker\\.io/library/node:23@sha256:$HEX64"
+}
+
+@test "an image with a host from an ARG is refused" {
+  assert_image_refused "\${R}.io/library/node@sha256:$HEX64"
+  assert_image_refused "\${HUB}/library/node:23@sha256:$HEX64"
+  assert_image_refused "\$HUB/library/node:23@sha256:$HEX64"
+}
+
+@test "a here-document is refused, because its body can look like instructions" {
+  local reason="a here-document is not allowed"
+  assert_refused "$reason" "$GOOD" "RUN <<EOF" "FROM scratch AS tool" "EOF" "COPY --from=tool /a /a"
+  assert_refused "$reason" "$GOOD" "COPY <<-'EOF' /a" "x" "EOF"
+  assert_refused "$reason" "$GOOD" "ONBUILD RUN cat <\\\\" "<EOF" "x" "EOF"
+}
+
+@test "a stage name that Docker does not accept is refused" {
+  local name
+  for name in Build 0 1tool a/b 'a:b' ''; do
+    assert_refused "a stage name must be" "FROM scratch AS $name"
+  done
 }
 
 # --- Amazon ECR is forbidden unless a maintainer excepts a test-only image (S19.7) --------
@@ -312,12 +505,12 @@ write_exceptions() {
   [[ "$output" == *"the reason is mandatory"* ]]
 }
 
-@test "the repository run fails on an exception no FROM uses" {
+@test "the repository run fails on an exception no Dockerfile uses" {
   cp "$PROJECT_ROOT/config/docker-policy-exceptions.txt" "$BATS_TEST_TMPDIR/exceptions.txt"
   echo "Gone.Dockerfile public.ecr.aws/docker/library/node:24 test-only removed image" >> "$BATS_TEST_TMPDIR/exceptions.txt"
   DOCKER_POLICY_EXCEPTIONS="$BATS_TEST_TMPDIR/exceptions.txt" run bash "$LINTER"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"matches no FROM; remove it"* ]]
+  [[ "$output" == *"is used by no Dockerfile; remove it"* ]]
 }
 
 @test "the shipped Dockerfile ends on the GHCR static-web-server stage with the compose pin" {

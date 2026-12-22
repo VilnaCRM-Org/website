@@ -11,7 +11,8 @@
 # extracted from the image itself, so the image's own bytes are what is tested.
 #
 # Usage: scripts/ci/test-image.sh [IMAGE]       (default: website-sws:local; build it with `make build-image`)
-# Environment: SERVING_DIRECT_PORT (18082), SERVING_EDGE_PORT (18083), SERVING_IMAGE_SPEC=0 skips the spec,
+# Environment: SERVING_DIRECT_PORT (18082), SERVING_EDGE_PORT (18083), SERVING_MOUNTED_PORT (18084),
+# SERVING_IMAGE_SPEC=0 skips the spec,
 # ECR_MIRROR=off|probe|always (as the Makefile; ADR 0014) pulls the Traefik edge from its digest-identical
 # mirror.gcr.io copy when ECR Public refuses it (probe) or always.
 #
@@ -22,14 +23,16 @@ set -euo pipefail
 image="${1:-${SERVING_IMAGE:-website-sws:local}}"
 direct_port="${SERVING_DIRECT_PORT:-18082}"
 edge_port="${SERVING_EDGE_PORT:-18083}"
+mounted_port="${SERVING_MOUNTED_PORT:-18084}"
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 suffix="$$"
 server="website-image-test-${suffix}"
 edge="website-image-test-edge-${suffix}"
+mounted="website-image-test-mounted-${suffix}"
 workdir="$(mktemp -d)"
 
 cleanup() {
-  docker rm -f "$edge" "$server" >/dev/null 2>&1 || true
+  docker rm -f "$edge" "$mounted" "$server" >/dev/null 2>&1 || true
   rm -rf "$workdir"
 }
 trap cleanup EXIT
@@ -96,6 +99,9 @@ status() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$direct$1"; }
 for route in / /en /robots.txt /sitemap.xml /version.json /sw.js /favicon.svg /.well-known/security.txt; do
   check "GET $route is 200" "200" "$(status "$route")"
 done
+# The release flow of bootstrap-infrastructure reads the running commit here, so no copy may answer.
+check "/version.json is not stored by a cache" "no-store" \
+  "$(curl -fsS --max-time 10 -o /dev/null -w '%header{cache-control}' "$direct/version.json")"
 check "GET /nope is 404" "404" "$(status /nope)"
 check "a missing hashed chunk is 404" "404" "$(status /_next/static/chunks/nope.js)"
 
@@ -104,6 +110,42 @@ docker cp "$server:/srv/website" "$workdir/website" >/dev/null
 [ -f "$workdir/website/retention-manifest.json" ] || fail "retention-manifest.json is missing from /srv/website"
 check "the manifest is not served" "404" "$(status /retention-manifest.json)"
 echo "ok  retention-manifest.json is baked beside the root"
+
+# /swagger names the public API and nothing that only a test stack can resolve.
+check "/swagger names the public API" "https://api.vilnacrm.com" \
+  "$(curl -fsS --max-time 10 "$direct/swagger-schema.json" | jq -r '[.servers[].url] | join(" ")')"
+
+# The chart mounts the environment's runtime config as one file of the root (docs/helm-chart.md).
+# The image holds none, so the readiness probe fails without the mount, and no compressed copy
+# that the server would prefer over the mounted file.
+runtime_config=/layout/runtime-config.js
+check "without a mount the runtime config is 404" "404" "$(status "$runtime_config")"
+baked="$(find "$workdir/website/site/layout" -name 'runtime-config.js*')"
+check "no copy of the runtime config is baked" "" "$baked"
+# The e2e and visual suites mount their own copy of this file (docker-compose.test.yml). The server
+# would prefer a compressed copy, so those suites would silently read the published one.
+baked="$(find "$workdir/website/site" -maxdepth 1 -name 'swagger-schema.json.*')"
+check "no compressed copy of swagger-schema.json hides the mount of the suites" "" "$baked"
+printf '/* mounted runtime config */\n' > "$workdir/runtime-config.js"
+chmod 0644 "$workdir/runtime-config.js"
+docker run -d --name "$mounted" \
+  --read-only --user 65532:65532 --cap-drop ALL --security-opt no-new-privileges:true \
+  --network bridge -p "127.0.0.1:${mounted_port}:8080" \
+  -v "$workdir/runtime-config.js:/srv/website/site${runtime_config}:ro" \
+  "$image" >/dev/null
+mounted_url="http://127.0.0.1:${mounted_port}${runtime_config}"
+for encoding in identity 'gzip, br, zstd'; do
+  curl -fsS --retry 20 --retry-delay 1 --retry-all-errors --max-time 60 -H "Accept-Encoding: $encoding" \
+    -D "$workdir/runtime-config.headers" -o "$workdir/runtime-config.served" "$mounted_url" ||
+    fail "$mounted_url did not answer 200"
+  cmp -s "$workdir/runtime-config.js" "$workdir/runtime-config.served" ||
+    fail "the mounted runtime config is not what the server sends for Accept-Encoding: $encoding"
+  ! grep -qi '^content-encoding:' "$workdir/runtime-config.headers" ||
+    fail "the runtime config came from a compressed copy for Accept-Encoding: $encoding"
+done
+grep -qi '^cache-control: public, max-age=0, must-revalidate' "$workdir/runtime-config.headers" ||
+  fail "the runtime config must be revalidated on every page load"
+echo "ok  the mounted runtime config is served, with and without Accept-Encoding"
 
 if [ "$run_spec" = 1 ]; then
   docker run -d --name "$edge" --network "container:$server" --read-only --cap-drop ALL \

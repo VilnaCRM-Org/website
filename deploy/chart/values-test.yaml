@@ -1,0 +1,45 @@
+# What the pages read in the browser (docs/helm-chart.md). Public, and all five are required.
+runtimeConfig:
+  graphqlApiUrl: https://api.vilnacrmtest.com/graphql
+  sentryDsn: ''
+  sentryTracesSampleRate: ''
+  analyticsId: ''
+  tracePropagationTargets: []
+
+vilna-service:
+  replicas: 1
+  priorityClassName: vilna-test
+  canary:
+    # At most 80 % and under 40 minutes in total (docs/helm-chart.md, Rollout).
+    steps:
+      - setWeight: 50
+      - analysis:
+          templates:
+            - templateName: error-rate
+            - templateName: latency-p95
+            - templateName: restarts
+  # Same content on both hosts, no redirect (WEB-FR-50).
+  httpRoute:
+    hostnames:
+      - vilnacrmtest.com
+      - www.vilnacrmtest.com
+    # Helm replaces lists, so this repeats the shared headers and adds noindex.
+    rules:
+      - port: http
+        responseHeaders:
+          remove: [Last-Modified]
+          set:
+            - name: content-security-policy
+              value: "frame-ancestors 'none'"
+            - name: x-frame-options
+              value: 'DENY'
+            - name: x-content-type-options
+              value: 'nosniff'
+            - name: referrer-policy
+              value: 'strict-origin-when-cross-origin'
+            - name: strict-transport-security
+              value: 'max-age=63072000; includeSubDomains; preload'
+            - name: permissions-policy
+              value: 'accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-get=(), screen-wake-lock=(), usb=(), xr-spatial-tracking=()'
+            - name: X-Robots-Tag
+              value: 'noindex'

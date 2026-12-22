@@ -5,7 +5,8 @@ and in-process Apollo mocks for unit tests. Match the layer to the test.
 
 ## E2E backend: Mockoon
 
-`make test-e2e` builds and starts the prod stack via `docker-compose.test.yml`,
+`make test-e2e` builds and starts the prod stack and the published image via
+`docker-compose.test.yml`,
 which includes a **Mockoon** service (`website-mockoon`) that answers the app's
 GraphQL and REST calls. Tests hit the running app, not a mocked module, so the
 data flows through the real network boundary.

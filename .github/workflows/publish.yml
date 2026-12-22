@@ -5,14 +5,13 @@
 # full commit SHA. This file adds only what that workflow does not do for the website: a smoke
 # test of the signed digest. The website has NO promote workflow: `release.yaml` is written by
 # the org `release-pr.yml` and `deploy/prod` is moved by the org `promote.yml` (ADR W-2, T19.7.3).
-# Neither exists in bootstrap-infrastructure yet, so nothing here dispatches them (docs/serving.md,
-# "Gaps against the org workflows").
+# `release-pr.yml` finds a published commit by itself, so nothing here dispatches it
+# (docs/serving.md, "Gaps against the org workflows").
 #
-# OFF until the repository variable WEBSITE_PUBLISH_ENABLED is `true`: the pinned org workflow
-# hard-codes an empty cosign public key and fails on GHCR until the org pin carries the key and
-# the secrets are provisioned (O1/S6.3). Both jobs are skipped, not failed, until then, and
-# `publish` is not in ci-health-alerts.yml for the same reason (docs/serving.md, "Switching
-# publishing on").
+# OFF until the repository variable WEBSITE_PUBLISH_ENABLED is `true`. The pinned commit carries the
+# cosign public key; the private one is only in the environment `publish` (O1/S6.3). Both jobs are
+# skipped, not failed, until then, and `publish` is not in ci-health-alerts.yml for the same reason
+# (docs/serving.md, "Switching publishing on").
 name: publish
 
 on:
@@ -40,12 +39,19 @@ jobs:
       contents: read
       packages: write
       id-token: write
-    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml@0b733310f0338f1f66b9a387535cb57425dd1121 # v0.26.0
+    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml@00b52820a374c253bdd2f6f7be67a42ae9b40fd6 # v0.47.0
     with:
       context: .
       dockerfile: Dockerfile
-    # Until the org S6.3 moves the key into the protected `publish` environment, the secrets are
-    # passed explicitly; with no key the org workflow fails closed before building anything.
+      chart: deploy/chart
+      # Reported by /version.json, which the promotion to prod reads.
+      build-args: |
+        COMMIT_SHA=${{ github.sha }}
+    # The key exists only in this repository's environment `publish`, which admits only `main` and
+    # which the org workflow's job enters. Never create these two as repository or organisation
+    # secrets: a workflow of any branch could read them. Both lines stay, because GitHub gives a
+    # called workflow an environment secret only if the caller names it; without them the value is
+    # empty and the org workflow stops before it builds anything.
     secrets:
       COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
       COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
@@ -67,7 +73,7 @@ jobs:
       COSIGN_SHA256: 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
       # The keyless certificate names the REUSABLE workflow at the SHA pinned above, and this
       # repository's push to main as the calling run (docs/service-publish.md, "Verifying as a client").
-      SIGNER_REF: 0b733310f0338f1f66b9a387535cb57425dd1121
+      SIGNER_REF: 00b52820a374c253bdd2f6f7be67a42ae9b40fd6
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

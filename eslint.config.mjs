@@ -612,6 +612,7 @@ export default [
       'test-results/**',
       'out/**',
       '.serving/**',
+      '.suite-image/**',
       '*.config.*',
       '*rc.*',
       'checkNodeVersion.js',

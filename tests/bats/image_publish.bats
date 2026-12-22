@@ -68,6 +68,16 @@ setup() {
   [ "$output" = "COSIGN_PASSWORD,COSIGN_PRIVATE_KEY" ]
 }
 
+@test "publish.yml passes the signing key by name, because GitHub gives the environment's value only then" {
+  [ "$(jq -r '.jobs.publish.secrets.COSIGN_PRIVATE_KEY' "$PUBLISH_DOC")" = '${{ secrets.COSIGN_PRIVATE_KEY }}' ]
+  [ "$(jq -r '.jobs.publish.secrets.COSIGN_PASSWORD' "$PUBLISH_DOC")" = '${{ secrets.COSIGN_PASSWORD }}' ]
+  [ "$(jq -r '.jobs.publish.with["build-args"]' "$PUBLISH_DOC")" = 'COMMIT_SHA=${{ github.sha }}' ]
+  [ "$(jq -r '.jobs.publish.with.chart' "$PUBLISH_DOC")" = 'deploy/chart' ]
+  # No other workflow may read the key: it would have to exist outside the environment.
+  run grep -rlE 'COSIGN_(PRIVATE_KEY|PASSWORD)' "$PROJECT_ROOT/.github"
+  [ "$output" = "$PUBLISH" ]
+}
+
 @test "the website carries no promote or release-PR workflow (org-owned)" {
   [ ! -e "$PROJECT_ROOT/.github/workflows/promote.yml" ]
   [ ! -e "$PROJECT_ROOT/.github/workflows/release-pr.yml" ]
@@ -248,6 +258,8 @@ run_version_writer() {
   echo '{"version":"1.2.3"}' > "$work/package.json"
   printf '%s\n' "import {writeFileSync} from 'node:fs'; writeFileSync('$work/builder-args.json', JSON.stringify(process.argv.slice(2)));" \
     > "$work/scripts/ci/build-served-root.mjs"
+  # The export step has its own tests (src/test/unit/deploy/public-export.test.ts).
+  : > "$work/scripts/ci/prepare-public-export.mjs"
   mkdir -p "$work/predecessor"
   if [ -n "${PREDECESSOR_FIXTURE:-}" ]; then
     mkdir -p "$work/predecessor/srv/website/site"

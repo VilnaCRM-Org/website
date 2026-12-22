@@ -110,6 +110,8 @@ jobs:
       # ADR 0014 a retry fetches every ECR base from its digest-identical mirror,
       # so the pause only still matters for what has no mirror (the Playwright
       # image on MCR, the npm and Go module downloads inside the builds).
+      # `start-suite-image` also starts the image that is published; Playwright opens that one
+      # (docs/serving.md, "The e2e and visual suites").
       - name: Start the production stack
         run: |
           set -uo pipefail
@@ -119,13 +121,13 @@ jobs:
             # blob part-way through a build whose manifest probe it answered.
             mode=probe
             [ "$attempt" -eq 1 ] || mode=always
-            if make start-prod ECR_MIRROR="$mode"; then
+            if make start-suite-image ECR_MIRROR="$mode"; then
               exit 0
             fi
-            echo "::warning::start-prod attempt $attempt failed; retrying after a pause"
+            echo "::warning::start-suite-image attempt $attempt failed; retrying after a pause"
             sleep $((attempt * 30))
           done
-          echo "::error::start-prod failed five times"
+          echo "::error::start-suite-image failed five times"
           exit 1
 
       # src/test/e2e/runtime-config.spec.ts (docs/runtime-config.md, T19.1.7) renders
@@ -280,7 +282,7 @@ jobs:
       # with the same retry-on-pull-failure loop, so the export below runs against a
       # container that is actually up. The burn-in step further down calls
       # `ci-test-e2e-burnin` rather than `test-e2e-burnin` precisely so it does not carry
-      # `start-prod` as a Make prerequisite — that target is phony, so Make would
+      # `start-suite-image` as a Make prerequisite — that target is phony, so Make would
       # otherwise re-run its full recipe (regenerating localization, re-invoking `docker
       # compose up`/`wait-for-prod-health`) a second, unretried time between this step
       # and Playwright, same as `ci-test-e2e-shard` already avoids for the shard job.
@@ -290,15 +292,15 @@ jobs:
           for attempt in 1 2 3 4 5; do
             mode=probe
             [ "$attempt" -eq 1 ] || mode=always
-            if make start-prod ECR_MIRROR="$mode"; then
+            if make start-suite-image ECR_MIRROR="$mode"; then
               exit 0
             fi
             if [ "$attempt" -lt 5 ]; then
-              echo "::warning::start-prod attempt $attempt failed; retrying after a pause"
+              echo "::warning::start-suite-image attempt $attempt failed; retrying after a pause"
               sleep $((attempt * 30))
             fi
           done
-          echo "::error::start-prod failed five times"
+          echo "::error::start-suite-image failed five times"
           exit 1
 
       # Without this, src/test/e2e/runtime-config.spec.ts sees no host-side ./out and

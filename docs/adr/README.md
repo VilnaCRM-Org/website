@@ -63,6 +63,8 @@ justified a decision still holds.
   _Accepted (operational for the `production` Dockerfile image's own `CMD` since issue
   #571 item 1; the Kubernetes init-container + `emptyDir` wiring, S19.3/S7.8, remains
   deferred)._
+- [ADR 0018](0018-runtime-config-mounted-script.md) — in Kubernetes the runtime config is a
+  script mounted over one file of the image; no init container. _Proposed._
 - [ADR 0019](0019-github-signs-the-release-commit.md) — the release lane creates its commit
   through the GitHub API, so GitHub signs it, and still pushes it with the tag in one atomic
   push. _Accepted._

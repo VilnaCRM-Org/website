@@ -232,8 +232,10 @@ from the lineage head (next section).
 `Dockerfile` ends in three stages that make the published image; **the last stage is the
 published one** (the org `service-publish.yml` builds the default target and has no Docker
 build-stage input: its `target` input selects the registry), so the serve-based `production`
-stage, which the e2e, visual, a11y, memory-leak, load and Lighthouse stacks still boot
-(`--target production`), stays above them until those stacks move to this image (T19.7.2).
+stage, which the a11y, memory-leak, load and Lighthouse stacks still boot
+(`--target production`), stays above them until those stacks move to this image (T19.7.2). The
+e2e and visual suites open this image already
+([The e2e and visual suites](#the-e2e-and-visual-suites)).
 
 - `predecessor` (from `scratch`): the previous release's image, replaced by
   `--build-context predecessor=docker-image://<ref>@sha256:<digest>`; empty otherwise.
@@ -243,8 +245,7 @@ stage, which the e2e, visual, a11y, memory-leak, load and Lighthouse stacks stil
 - `serving` (from `ghcr.io/static-web-server/static-web-server:2.44.4@sha256:9816c723...`):
   the shipped image.
 
-The shipped image contract (the chart of S19.5 and the init container of the S19.1 follow-up
-rely on it):
+The shipped image contract (the chart of S19.5 relies on it):
 
 - **User and port.** uid/gid `65532`, port `8080`, no shell, no package manager, no `serve`,
   no `curl`. The server writes nothing, so it must be run with a read-only root filesystem and
@@ -262,14 +263,14 @@ rely on it):
      built, with the neutral `.invalid` placeholder where the runtime-config data block goes
      (docs/runtime-config.md). Right for the local container test and any deploy that needs no
      per-environment values.
-  2. _Rendered root._ The Pod mounts an `emptyDir` at `/srv/website/site` in the server
-     container; an init container populates it from the same image's baked root
-     (`/srv/website/site` is its source) plus the rendered data block. The init container
-     image, and the render step it runs, are the S19.1 follow-up (separate PR), not this one:
-     this image has no Node, so the renderer cannot run inside it. The path, the mount point
-     and the uid above are the whole interface. The Pod keeps `readOnlyRootFilesystem: true`;
-     only the `emptyDir` is writable, and it must be owned by or writable to uid 65532
-     (`fsGroup: 65532`).
+  2. _Mounted config._ The chart mounts one file, `/srv/website/site/layout/runtime-config.js`,
+     which the image leaves out. It fills the data block in the browser, so the root stays
+     read-only and no init container is needed ([`helm-chart.md`](helm-chart.md), ADR 0018).
+- **Public addresses.** The build stage makes the export for the test stacks, where `/swagger` calls
+  the API mock. For this image `scripts/ci/prepare-public-export.mjs` points `/swagger` at the
+  public API of the contract, `https://api.vilnacrm.com`, for requests and for sign-in. Before the
+  API is live the page is documentation and "Try it out" fails. The build fails when a file of the
+  export still names a host that only an internal network can resolve.
 - **Retention.** `COMMIT_SHA` names the release (a bare build derives one from the home page),
   `SOURCE_DATE` is its date. The build copies the hashed chunks named in the **own manifests
   of the previous two builds** from the predecessor (the manifest of the predecessor image
@@ -304,12 +305,48 @@ the image on the default bridge with `--read-only --user 65532:65532 --cap-drop 
 `/health` and the routes, starts the same pinned Traefik edge in the server's network
 namespace, and runs `src/test/serving/serving.spec.ts` against both layers
 (`SERVING_DIRECT_URL`, `SERVING_EDGE_URL`) with the served root extracted from the image.
-It publishes them on host ports 18082 and 18083; set `SERVING_DIRECT_PORT` and
-`SERVING_EDGE_PORT` to use others, and `SERVING_IMAGE_SPEC=0` to skip the edge and the spec.
+It publishes them on host ports 18082 and 18083, and the container with a mounted runtime
+config on 18084; set `SERVING_DIRECT_PORT`, `SERVING_EDGE_PORT` and `SERVING_MOUNTED_PORT` to use
+others, and `SERVING_IMAGE_SPEC=0` to skip the edge and the spec.
 `.github/workflows/image-testing.yml` runs both on every pull request to `main` (no path
 filter: the Dockerfile's build context is the whole repository). With `ECR_MIRROR=probe|always`
 the Traefik edge is pulled from its digest-identical `mirror.gcr.io` copy as the build stage's
 base is (ADR 0014).
+
+### The e2e and visual suites
+
+`make test-e2e`, `make test-visual` and their shard, burn-in, UI and update variants open the
+published image, not `serve`. `make start-suite-image` starts it: first the stack of
+`make start-prod` (Playwright, the API mocks and the `prod` container), then the `web` service of
+`docker-compose.test.yml`, which is the Dockerfile's last stage run as the cluster runs it
+(read-only root, uid 65532, no capabilities). Playwright reaches it as `http://web:8080`, the
+host as `http://127.0.0.1:3002`.
+
+Two files of the image are replaced by read-only mounts, both read from the running `prod`
+container by `scripts/ci/write-suite-image-mounts.sh`, so a suite sees the same settings on
+either server and the visual baselines stay valid:
+
+- `/layout/runtime-config.js` holds the settings of the test stack in the form that the chart
+  mounts. The image has no such file, so the wait on that address proves the mount.
+- `/swagger-schema.json` names the API mock. The image's own copy names the public API;
+  `make test-image` checks that copy. It also fails when the image holds a compressed copy of
+  this file, because the server would send that copy instead of the mounted file (Q8).
+
+A second container of the same image, `web-launch` (`http://web-launch:8080`, on the host
+`http://127.0.0.1:3003`), runs with the settings that prod starts with, so with sign-up closed.
+`src/test/e2e/sign-up-closed.spec.ts` opens it. The settings are in
+`src/test/e2e/fixtures/launch-runtime-config.json`; a unit test compares them with
+`deploy/chart/values-prod.yaml`, and a bats case compares the mounted script with the one that the
+chart tests expect from the template. `src/test/e2e/runtime-config.spec.ts` still renders its two
+environments from `out/` itself.
+
+Everything else that the browser loads is the image. The one visible difference is the answer to
+an unknown path: the image sends the generated 404 document (Q5), and `serve` sends the exported
+page in the main language. WEB-FR-12 asks for a branded page with `Page not found - VilnaCRM`;
+that the document is in English only is a choice of `config/serving-policy.json`, not of the
+requirement. `src/test/e2e/not-found.spec.ts` checks both and learns the
+server from `SITE_SERVER`. The accessibility scans stay on `prod`; under `HOST_STACK=1` the
+suites stay on the host-served export, because the image needs Docker.
 
 ### Registry policy
 
@@ -338,68 +375,57 @@ release PR (`release-pr.yml`) and `promote.yml` are org workflows (S6.3, S37.2).
 `publish.yml` is **off by default**: both jobs carry `if: vars.WEBSITE_PUBLISH_ENABLED ==
 'true'`, so on a push to `main` they are skipped, not failed, and `publish` is not in the
 `ci-health-alerts.yml` watch list (a skipped run is not a failure, and an always-red run would
-only teach people to ignore the alert). The pinned org workflow cannot publish yet: it
-hard-codes an empty cosign public key and fails closed on GHCR until the org owner provisions
-it (O1/S6.3). To switch it on:
+only teach people to ignore the alert). To switch it on:
 
-1. Land the org change that carries the cosign public key and gives the publishing job its
-   protected, main-only `environment` (S6.3), and store `COSIGN_PRIVATE_KEY` and
-   `COSIGN_PASSWORD` in that environment of this repository. Never create them earlier as
+1. Done: the library `vilna-service` 0.8.0 is published, and its digest is in
+   `deploy/chart/vilna-service.digest`. The workflow packages the chart with exactly that library.
+2. Check that `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` are in the environment `publish` of this
+   repository. Never create them as
    repository or organisation secrets: any workflow of a branch could read them
-   (bootstrap-infrastructure `docs/service-publish.md`, "Owner key set-up"). Then bump the
-   `service-publish.yml@<sha>` pin in `publish.yml` together with `SIGNER_REF` in the smoke job
-   to that commit.
-2. Set the repository variable `WEBSITE_PUBLISH_ENABLED=true`.
-3. Add `publish` to the `workflow_run.workflows` list of `ci-health-alerts.yml`, so a failed
+   (bootstrap-infrastructure `docs/service-publish.md`, "Owner key set-up").
+3. Done: `publish.yml` pins `v0.47.0`, whose file holds the cosign public key as a constant. For a
+   new key or a newer workflow, move the `service-publish.yml@<sha>` pin and `SIGNER_REF` in the
+   smoke job together. Keep the two lines under `secrets:`. GitHub hands a called workflow an
+   environment secret only if the caller names it
+   ([GitHub docs](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)).
+4. Set the repository variable `WEBSITE_PUBLISH_ENABLED=true`. Not earlier.
+5. Add `publish` to the `workflow_run.workflows` list of `ci-health-alerts.yml`, so a failed
    sign, push or smoke test reaches someone.
-4. Re-run the workflow on `main` and check the smoke job (`cosign verify`, then
+6. Re-run the workflow on `main` and check the smoke job (`cosign verify`, then
    `scripts/ci/test-image.sh` on the digest).
 
 ### Gaps against the org workflows
 
-Recorded rather than papered over; each needs an org change, not a website one. Checked on
-2026-12-22 against bootstrap-infrastructure `main` (`91935fe`): `service-publish.yml` is
-byte-identical to the pinned `0b733310`, so the pin is current and every item below still holds.
+Recorded rather than papered over. Checked on 2026-12-23 against the pinned `v0.47.0` of
+bootstrap-infrastructure. The caller passes `chart: deploy/chart`, which the org workflow packages
+with the library `vilna-service` at the digest in `deploy/chart/vilna-service.digest`, and
+`build-args: COMMIT_SHA`, which the published `/version.json` reports. The server answers that file
+with `Cache-Control: no-store`, because the promotion to prod reads the running commit there.
 
-- **The library chart cannot render this image's runtime config** (blocks S19.5). The
-  `runtime-config` init container of `vilna-service` 0.3.0 (S7.8) always runs the main image and
-  passes the values through `runtimeConfig.env`; its website example runs
-  `node scripts/render-runtime-config.mjs`. This image has no Node, and the chart has neither a
-  second image key nor a ConfigMap mount for `--config-file`. Serving the baked root instead
-  leaves the `.invalid` placeholder in the page. Needed, one of: an init image (repository and
-  digest) in the library chart plus a published, signed renderer image; or a renderer that runs
-  in this image without Node. The first changes the chart's "one digest runs everywhere" rule
-  (its decision D1), so it is an owner decision.
+- **The library chart is checked before the build.** If `vilna-service.digest` names no published and
+  signed library, the org workflow stops while it packages the chart, before it builds anything.
 - **arm64 is built although M-WEB does not need it** (not a blocker). `service-publish.yml`
   builds `linux/amd64,linux/arm64` in one solve and has no `platforms` input. Contabo is x86 and
   arm64 follows in S24.2, so nothing here waits for it: the arm64 half runs through BuildKit's
   emulator on the amd64 runner and needs no arm64 builder. The cost is an emulated `next build`,
   not measured yet; if it does not fit the job's timeout, the org workflow needs a `platforms`
   input or this Dockerfile has to pin its build stages to `$BUILDPLATFORM`.
-- **No predecessor context.** The reusable workflow has no `build-contexts` or `build-args`
-  input, so a CI publish builds with the empty `predecessor` stage and the image carries only
-  its own chunks (the safe degrade, never a failure). `make build-image` already feeds the
-  lineage head; the org workflow needs `build-contexts` and `build-args` inputs, and the
-  caller then passes `predecessor=docker-image://ghcr.io/vilnacrm-org/website@<digest from
-deploy/chart/release.yaml>`. Until then retention runs only for local and manually staged
-  builds.
-- **No commit provenance in published images.** The same missing `build-args` input means the
-  CI publish builds with `COMMIT_SHA=unknown`, so the published `/version.json` reports
-  `"commit":"unknown"` and the release id falls back to a digest of the home page. The commit is
-  still recorded outside the image (the `org.opencontainers.image.revision` label and the SLSA
-  provenance of the org workflow). Needed: the `build-args` input, then the caller passes
-  `COMMIT_SHA=${{ github.sha }}`. `build-served-root-image.sh` accepts only `unknown` or a
-  40-character lowercase SHA, and writes `version.json` JSON-encoded.
-- **No release trigger or promote.** `release-pr.yml` and `promote.yml` do not exist in
-  bootstrap-infrastructure, so the release-trigger job of T19.7.10 is not written (it would
-  dispatch a workflow that is not there) and nothing writes `deploy/chart/release.yaml`.
+- **No predecessor context yet.** A CI publish builds with the empty `predecessor` stage, so the
+  image carries only its own chunks (the safe degrade, never a failure). The org workflow accepts
+  the predecessor through `build-contexts` and `build-args`; the caller passes it once its end of
+  service is known at build time (next but one item). Until then retention runs only for local and
+  manually staged builds.
+- **No promote yet.** `release-pr.yml` exists, but it is off until the org switches it on, so
+  nothing writes `deploy/chart/release.yaml` before that. It looks for published commits by
+  itself, so this repository has no release-trigger job (T19.7.10). `promote.yml` is on the org's
+  `main` too and has not promoted a release of the website yet.
 - **No end of service at build time.** The builder closes the predecessor's open entry only with
   its recorded rollout completion, but in the ordinary sequence the predecessor is still serving
   when its successor is built, and after a rollback the entry it closed earlier has to be
   corrected. The planner and the rollout pipeline have to agree on both before CI passes a
   predecessor (T19.7.3); until then CI passes none.
-- **Signing key.** The key pin is empty and the secrets are not provisioned (org O1/S6.3): the
-  GHCR path fails closed until the owner creates them.
+- **Signing key.** The pinned workflow holds the public key and stops before it builds anything when
+  the environment `publish` lacks the private key or its password. No real publish has run yet.
 - **Test-only bases on ECR.** See the registry policy above. The Traefik edge that
   `scripts/ci/test-image.sh` and `docker-compose.serving.yml` start is a further test-only image
   pulled from `public.ecr.aws` (digest-pinned; `ECR_MIRROR` swaps in its `mirror.gcr.io` copy),
@@ -410,13 +436,13 @@ deploy/chart/release.yaml>`. Until then retention runs only for local and manual
 S19.7 (issue #586) is delivered in part. Each task below is **not done** here, with the owner
 or dependency that blocks it.
 
-- **T19.7.1.** The compose `prod` healthcheck; all six Dockerfiles off ECR with no exception
-  (`make lint-docker-policy` passes today only through recorded `test-only` exceptions); ADR 0014
-  amendment. _Owner or dependency:_ Healthcheck moves with T19.7.2; the registry needs an accepted
-  base that carries Node and Go (maintainer decision).
-- **T19.7.2.** Moving the e2e, visual, a11y, memory-leak, load and Lighthouse stacks onto this
-  image, with before and after numbers. _Owner or dependency:_ An init image that can render: #576
-  adds the renderer, the library chart cannot run it yet (first gap above).
+- **T19.7.1.** The compose `prod` healthcheck (it goes when no suite needs `prod`); all six
+  Dockerfiles off ECR with no exception (`make lint-docker-policy` passes today only through
+  recorded `test-only` exceptions); ADR 0014 amendment. _Owner or dependency:_ T19.7.2 for the
+  healthcheck; the registry needs an accepted base that carries Node and Go (maintainer decision).
+- **T19.7.2.** Moving the a11y, memory-leak, load and Lighthouse stacks onto this image, with
+  before and after numbers; the e2e and visual suites are done. _Owner or dependency:_ A
+  follow-up of S19.7: Memlab, K6 and Lighthouse run inside or beside the `prod` container.
 - **T19.7.3.** The promotion compare-and-swap, the rollout watcher that records the end of
   service, and the fake-registry fixture test (current, stale-predecessor, concurrent release
   PRs). _Owner or dependency:_ Org `release-pr.yml` and `promote.yml` (bootstrap-infrastructure),
@@ -435,9 +461,9 @@ or dependency that blocks it.
 - **T19.7.9.** Rollback on the org path (WEB-FR-55): the maintainer dispatch of the org
   `service-rollback.yml`, and the check that it leaves `release.yaml` untouched. _Owner or
   dependency:_ Org `service-rollback.yml` (S8.8, S37.2).
-- **T19.7.10.** The release-trigger job of `publish.yml` (no checkout, `vilna-release-trigger`
-  key, dispatches `release-pr.yml` only). _Owner or dependency:_ Org `release-pr.yml` and the
-  `vilna-release-trigger` App (S37.2, S6.3).
+- **T19.7.10.** The release-trigger job of `publish.yml`: not needed, because the org
+  `release-pr.yml` looks for published commits by itself; the epic and the PRD say so since
+  2026-12-22. _Owner or dependency:_ None.
 - **T19.7.11.** Void in the greenfield build; not planned. _Owner or dependency:_ None.
 
 Also open: switching publishing on and the gaps against the org workflows (both above).

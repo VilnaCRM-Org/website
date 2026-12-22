@@ -54,6 +54,10 @@ canonical origin `https://vilnacrm.com` — the one
 since the AWS-triggered deploy workflow was retired on 2026-12-11 (see below) — it is
 now the only automated probe of production this repository runs.
 
+It is the external check that the platform plan asks for (FR-54), so it stays on GitHub and never
+moves into the cluster it watches. `tests/bats/uptime_alert.bats` runs the workflow's own steps
+against a failing site and proves that the alert is filed.
+
 Two scripts run, and both always report:
 
 - **Positive path** — [`scripts/ci/uptime-check.sh`](../../scripts/ci/uptime-check.sh).

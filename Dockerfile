@@ -104,9 +104,9 @@ CMD ["sh", "-c", "if [ -z \"$RUNTIME_GRAPHQL_API_URL\" ]; then echo 'RUNTIME_GRA
 # The static-web-server image (S19.7, ADR W-2/W-23, docs/serving.md "The image"). It MUST stay
 # the LAST stage: the org `service-publish.yml` builds the Dockerfile's default (last) target
 # and has no Docker build-stage input (its `target` input selects the registry), so everything
-# above (`production`, the serve-based stack the e2e/visual/memory/load/Lighthouse suites boot
-# until the S19.1 init-container follow-up moves them) is reached only through an explicit
-# `--target production`.
+# above (`production`, the serve-based stack that the a11y, memory, load and Lighthouse suites
+# still boot) is reached only through an explicit `--target production`. The e2e and visual suites
+# open this image (docs/serving.md, "The e2e and visual suites").
 # ---------------------------------------------------------------------------------------
 
 # The previous release's image root, supplied by `--build-context
@@ -122,9 +122,8 @@ FROM base AS served-root
 
 WORKDIR /app
 
-# `unknown` for a bare `docker build` and for the CI publish: the org reusable workflow has no
-# build-args input yet, so the published image's version.json reads "unknown" until it gains one
-# (docs/serving.md, "Gaps against the org workflows"). The release id then falls back to a digest
+# `unknown` for a bare `docker build`; the CI publish passes the commit. Without a commit
+# version.json reads "unknown" and the release id falls back to a digest
 # of the home page so two builds never share a retention entry. `make build-image` passes the
 # commit; any other value than `unknown` or a 40-hex SHA fails the build. SOURCE_DATE is an ISO-8601 UTC instant, defaulting to build time.
 ARG COMMIT_SHA=unknown
@@ -141,8 +140,9 @@ ARG PREDECESSOR_ABORTED=
 
 COPY --from=build /app/out ./out
 COPY package.json ./package.json
-COPY scripts/ci/served-root.mjs scripts/ci/serving-config.mjs scripts/ci/build-served-root.mjs scripts/ci/build-served-root-image.sh ./scripts/ci/
+COPY scripts/ci/served-root.mjs scripts/ci/serving-config.mjs scripts/ci/build-served-root.mjs scripts/ci/build-served-root-image.sh scripts/ci/public-export.mjs scripts/ci/prepare-public-export.mjs ./scripts/ci/
 COPY config/serving-policy.json config/routes.json ./config/
+COPY contracts/user-service/openapi.json ./contracts/user-service/
 COPY --from=predecessor / /predecessor/
 
 RUN bash scripts/ci/build-served-root-image.sh
@@ -150,8 +150,8 @@ RUN bash scripts/ci/build-served-root-image.sh
 # The shipped image. static-web-server from GHCR (same pin as docker-compose.serving.yml),
 # digest-pinned, no shell, no package manager, no `serve`, no `curl`. Non-root (65532) and
 # runnable with a read-only root filesystem: the server writes nothing. The baked root at
-# /srv/website/site is served directly; a Pod that renders runtime config instead mounts an
-# emptyDir over that path, populated by an init container (docs/serving.md "The image").
+# /srv/website/site is served directly; the chart mounts the runtime config over one of its files
+# (docs/helm-chart.md).
 FROM ghcr.io/static-web-server/static-web-server:2.44.4@sha256:9816c7236b4ff2b591f0866870943efd56887803bf6fd4e7d7195790933b58d9 AS serving
 
 COPY --from=served-root /srv/website /srv/website

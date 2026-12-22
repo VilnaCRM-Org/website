@@ -10,15 +10,17 @@ is not yet) proved.
 
 ## Owner in the container build (S19.3)
 
-For a container that serves the export, the three classes below are emitted by the
+For a container that serves the export, the classes below are emitted by the
 generator, not requested from infrastructure: `config/serving-policy.json` holds the
 `cache-control` of class 1 (`/_next/static/**`, `public, max-age=31536000, immutable`)
 and class 2 (everything else, `public, max-age=0, must-revalidate`), and
 `scripts/ci/generate-serving-config.mjs` writes them as `[[advanced.headers]]` rules of
 `config/serving/static-web-server.toml`, class 1 after class 2 because the later entry
-wins (spike Q10). The built-in cache headers are off. The synthetic 404 (class 3) is
-`public, max-age=60`, and `no-store` under `/_next/static/`, served by the gateway's
-`errors` middleware from two internal paths of the server, so a chunk miss during a
+wins (spike Q10). One file, `/version.json`, is `no-store`: the promotion to prod reads the
+running commit there, so a stored copy would name the wrong release. The built-in cache headers
+are off. The synthetic 404 (class 3) is `public, max-age=60`, and `no-store` under
+`/_next/static/`, served by the gateway's `errors` middleware from two internal paths of the
+server, so a chunk miss during a
 rollout is never cached.
 
 Validators are `Last-Modified` based: the server sends no ETag, and answers

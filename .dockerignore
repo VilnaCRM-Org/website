@@ -30,3 +30,4 @@ storybook-static
 base/
 # Generated static-server root (make build-served-root) must not bloat the build context.
 .serving
+.suite-image

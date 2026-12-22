@@ -138,6 +138,7 @@ Linting & Formatting
   make lint-ui-toolkit: verifies the installed @vilnacrm/ui-toolkit build against its committed digests
   make lint-docker-policy: Dockerfile registry (ECR/Hub only as test-only exceptions) + digest pins
   make build-image / test-image: build and container-test the static-web-server image
+  make test-chart: lints, tests and renders the Helm chart (see docs/helm-chart.md)
   make lint-pins: fails when the Node, Bun, or Playwright pins drift between pin sites
   make lint-workflow-pins: fails when a workflow stops resolving Node through .nvmrc
   make lint-headers: verifies the edge security-header policy reaches every response
@@ -175,12 +176,12 @@ Testing
   make test-bats: runs the Bats shell regression suite for Makefile targets and CI helper scripts
   make test-memory-leak: runs memory leak tests using Memlab and fails on unaccounted leak clusters
   make load-tests: executes load tests using the K6 library
-  make test-e2e: runs end-to-end tests (with the interaction-state a11y scans) inside the prod container
+  make test-e2e: runs end-to-end tests (and interaction-state a11y scans) on the published image
   make test-e2e-burnin: repeats E2E_BURNIN_SPECS with retries off to expose flaky specs
   make check-e2e-flakes: grades a Playwright JSON report for retry-passes and burn-in flakes
-  make test-e2e-ui: runs end-to-end tests with UI inside the prod container
-  make test-visual: runs visual tests inside the prod container
-  make test-visual-ui: runs visual tests with UI inside the prod container
+  make test-e2e-ui: runs end-to-end tests with UI on the published image
+  make test-visual: runs visual tests on the published image
+  make test-visual-ui: runs visual tests with UI on the published image
   make test-a11y: runs the component and route WCAG 2.1 AA gates (jest-axe + axe/keyboard routes)
   make test-a11y-components: runs the jest-axe component scans only
   make test-a11y-routes: runs the axe route scans inside the prod container
@@ -273,6 +274,7 @@ Docker
   make down: stops the Docker containers and removes orphaned containers
   make stop: stops Docker
   make start-prod: builds image and starts the container in production mode
+  make start-suite-image: the same, plus the published image that the e2e and visual suites open
   make ps: logs into the Docker container
   make sh: logs into the Docker container
   make logs: shows all logs
@@ -286,10 +288,10 @@ itself, the prod/test compose stack, or the host toolchain directly, so they ign
 [Host mode](#host-mode-running-without-docker)):
 
 ```bash
-  make test-e2e: starts production and runs end-to-end tests inside the prod container
-  make test-visual: runs visual tests inside the prod container
-  make test-e2e-ui: runs end-to-end tests with UI inside the prod container
-  make test-visual-ui: runs visual tests with UI inside the prod container
+  make test-e2e: starts production and runs end-to-end tests on the published image
+  make test-visual: runs visual tests on the published image
+  make test-e2e-ui: runs end-to-end tests with UI on the published image
+  make test-visual-ui: runs visual tests with UI on the published image
   make test-memory-leak: runs memory leak tests using Memlab inside the prod container
 ```
 

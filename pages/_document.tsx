@@ -4,7 +4,11 @@ import Script from 'next/script';
 import { getNodeEnv, getRuntimeEnv } from '@/config/env';
 import { GOLOS_PRELOAD_HREFS } from '@/config/Fonts/preload';
 import { resolveRouteLocale } from '@/config/locales';
-import { RUNTIME_CONFIG_ELEMENT_ID, SIGN_UP_SWITCH_SCRIPT_SRC } from '@/config/runtime/constants';
+import {
+  RUNTIME_CONFIG_ELEMENT_ID,
+  RUNTIME_CONFIG_SCRIPT_SRC,
+  SIGN_UP_SWITCH_SCRIPT_SRC,
+} from '@/config/runtime/constants';
 import { resolveDocumentRuntimeConfig } from '@/config/runtime/document-runtime-config';
 import { serializeRuntimeConfig } from '@/config/runtime/serialize';
 
@@ -16,6 +20,7 @@ export default function Document({ __NEXT_DATA__ }: DocumentProps): React.ReactE
         <Script type="application/json" id={RUNTIME_CONFIG_ELEMENT_ID} strategy="beforeInteractive">
           {serializeRuntimeConfig(resolveDocumentRuntimeConfig(getNodeEnv(), getRuntimeEnv()))}
         </Script>
+        <Script src={RUNTIME_CONFIG_SCRIPT_SRC} strategy="beforeInteractive" />
         <Script src={SIGN_UP_SWITCH_SCRIPT_SRC} strategy="beforeInteractive" />
         {GOLOS_PRELOAD_HREFS.map(href => (
           <link

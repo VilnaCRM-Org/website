@@ -6,6 +6,9 @@ in both test and production, by reading the GraphQL endpoint, Sentry DSN/sample-
 analytics id and Sentry trace-propagation targets **when the container starts** instead of
 baking them into the static export at build time.
 
+In Kubernetes the settings arrive differently: a mounted script fills the block described below
+([`helm-chart.md`](helm-chart.md), [ADR 0018](adr/0018-runtime-config-mounted-script.md)).
+
 ## T19.1.1 — `NEXT_PUBLIC_*` inventory
 
 Every `NEXT_PUBLIC_*` variable the repository declares, and how it reaches the shipped
@@ -709,8 +712,9 @@ Three checked-in paths now keep a working endpoint with no manual step:
   must export `RUNTIME_GRAPHQL_API_URL` (and supply the target directory argument) itself,
   or the render step fails fast — see the T19.1.5 section above.
 - **`docker-compose.test.yml`'s `prod` service** — the one every e2e, visual, memory-leak
-  and load-testing CI job boots — now sets `RUNTIME_GRAPHQL_API_URL` explicitly to the
-  Apollo mock's address, spelled out from the same `WEBSITE_DOMAIN`/`GRAPHQL_PORT`/
+  and load-testing CI job boots, and the source of the settings that the e2e and visual jobs
+  mount into the published image ([`serving.md`](serving.md)) — now sets
+  `RUNTIME_GRAPHQL_API_URL` explicitly to the Apollo mock's address, spelled out from the same `WEBSITE_DOMAIN`/`GRAPHQL_PORT`/
   `GRAPHQL_API_PATH` variables the sibling `apollo` service's healthcheck already uses,
   rather than referencing the bare `${RUNTIME_GRAPHQL_API_URL}` Make variable — which, per
   the point above, now resolves to the production endpoint by default and would otherwise
@@ -747,7 +751,9 @@ does: a form that can only fail must not be shown.
 - **Closed.** The landing page shows a notice (`sign_up.closed.*` in the landing i18n files) in
   place of the heading, social buttons and form. The form component is never rendered, so no
   mutation and no request to the API can start. The notice keeps the `id="signUp"` heading, so
-  the "Try it out" and similar `#signUp` links still lead to it.
+  the "Try it out" and similar `#signUp` links still lead to it. `sign-up-closed.spec.ts` checks
+  this on a rendered export and on the published image with the settings of prod
+  (`docs/serving.md`, "The e2e and visual suites").
 - **First paint.** The static export cannot know the setting, so it always contains the closed
   notice, plus a hidden preview of the real section (the heading, social buttons and an empty box
   with the form's size). A visitor without JavaScript, and any visitor while the setting is

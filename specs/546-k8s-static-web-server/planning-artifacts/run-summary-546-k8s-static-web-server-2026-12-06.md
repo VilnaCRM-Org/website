@@ -797,3 +797,33 @@ Iteration-2 nits (not blocking): the switch-on steps must also flip the bats tes
 publish is off; the `build-image` error should say the aborted flag is needed in addition to the
 end-of-service time; the shared docker stub in `tests/bats/test_helper.bash` drains stdin and hangs
 under a held-open pipe (pre-existing; CI is unaffected).
+
+## S19.7 e2e and visual suites on the published image (2026-12-22, #586)
+
+- The suites run on the Dockerfile's last stage, started beside the serve-based `prod` container
+  of the same checkout. `prod` stays for the a11y, memory-leak, load and Lighthouse suites.
+- The settings are read from the page that `prod` serves, not built a second time, so both servers
+  give the suites the same settings and no baseline changes.
+- `/swagger-schema.json` is mounted too: the image names the public API, the suites need the mock.
+- Difference found: the image answers an unknown path with the generated 404 document, where `serve`
+  sends the localized page of the export. The not-found spec now states both. WEB-FR-12 asks for a
+  branded page with the marker `Page not found - VilnaCRM`; English only is a choice of the
+  implementation.
+- After the review: `sign-up-closed.spec.ts` also opens a second container of the image, with the
+  settings that the chart gives to prod. `make test-image` refuses a compressed copy of
+  `swagger-schema.json`, which would hide the mount. The epic and the PRD no longer ask for the
+  release-trigger job (T19.7.10).
+
+## Release flow (2026-12-22, website#583 and its follow-up)
+
+- The PRD has a sixth amendment: no 304 through the gateway, `no-store` on `/version.json`, a measured
+  canary. The epics file lists the tasks of S19.5 that moved, and why S19.7 stays open.
+- `minRequestRate` is 0.5, calculated and not measured, with synthetic load from library 0.8.0. The
+  canary test of bootstrap-infrastructure must confirm it. Prod still does not render before
+  `missingChunksNotCached` is set.
+- `publish.yml` keeps its two secrets by name. GitHub gives a called workflow an environment secret
+  only if the caller names it.
+- 2026-12-23: `service-publish.yml` is pinned to `v0.47.0` (`00b52820`), which holds the public
+  signing key, with `chart` and `build-args`. The digest of library 0.8.0 is recorded, and the
+  admission rules come from the same commit. Publishing is still off.
+- Not done here: the caller of `service-ci.yml` (bootstrap-infrastructure#873).

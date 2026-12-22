@@ -9,9 +9,8 @@
 set -euo pipefail
 
 release="${COMMIT_SHA:-unknown}"
-# The commit is either `unknown` (a build with no commit, or a CI publish: the org reusable
-# workflow passes no build args, docs/serving.md "Gaps against the org workflows") or a full
-# 40-character lowercase SHA. Anything else is refused rather than written into version.json.
+# The commit is either `unknown` (a build with no commit) or a full 40-character lowercase SHA.
+# Anything else is refused rather than written into version.json.
 if [ "$release" != unknown ] && ! [[ "$release" =~ ^[0-9a-f]{40}$ ]]; then
   echo "COMMIT_SHA must be 'unknown' or a 40-character lowercase hex commit SHA" >&2
   exit 1
@@ -27,6 +26,10 @@ version="$(node -p "require('./package.json').version")"
 # JSON-encoded by node, so no value can break the document.
 VERSION="$version" COMMIT="${COMMIT_SHA:-unknown}" BUILT_AT="$date" node -e \
   'process.stdout.write(JSON.stringify({version: process.env.VERSION, commit: process.env.COMMIT, builtAt: process.env.BUILT_AT}) + "\n")' > out/version.json
+
+# The build stage makes the export for the test stacks; this makes it the public one, and fails on
+# any internal host left in it.
+node scripts/ci/prepare-public-export.mjs out contracts/user-service/openapi.json
 
 mkdir -p /srv/website
 args=(out /srv/website/site --manifest /srv/website/retention-manifest.json

@@ -80,8 +80,9 @@ A single change often needs more than one layer. Match the change to the suite:
 ## E2E (Playwright + Mockoon)
 
 - Run with `make test-e2e` (or `make test-e2e-ui` for the inspector). The target
-  builds and starts the prod stack first; the GraphQL backend is the **Mockoon**
-  service from `docker-compose.test.yml`.
+  builds and starts the prod stack and the published image first
+  (`make start-suite-image`); the GraphQL backend is the **Mockoon** service from
+  `docker-compose.test.yml`.
 - Use accessible Playwright locators (`getByRole`, `getByLabel`,
   `getByPlaceholder`); reach for CSS/`locator()` only for structure with no
   accessible name.

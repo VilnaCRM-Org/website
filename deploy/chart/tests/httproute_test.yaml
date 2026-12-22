@@ -1,0 +1,75 @@
+suite: apex and www routes
+templates:
+  - templates/all.yaml
+set:
+  missingChunksNotCached: true
+  vilna-service.image.digest: sha256:abababababababababababababababababababababababababababababababab
+tests:
+  - it: serves the prod apex and www without a redirect and without noindex
+    values: [../values-prod.yaml]
+    release: { name: website, namespace: website }
+    documentSelector: { path: '$[?(@.kind == "HTTPRoute")].metadata.name', value: website }
+    asserts:
+      - equal:
+          path: spec.parentRefs
+          value: [{ group: gateway.networking.k8s.io, kind: Gateway, name: edge, namespace: edge }]
+      - lengthEqual: { path: spec.rules, count: 1 }
+      # Exactly this match: a longer one would take part of a host from the holding page.
+      - equal: { path: 'spec.rules[0].matches', value: [{ path: { type: PathPrefix, value: / } }] }
+      - lengthEqual: { path: 'spec.rules[0].filters', count: 1 }
+      - equal: { path: 'spec.rules[0].filters[0].type', value: ResponseHeaderModifier }
+      - equal: { path: spec.hostnames, value: [vilnacrm.com, www.vilnacrm.com] }
+      - equal:
+          path: spec.rules[0].filters[0].responseHeaderModifier.remove
+          value: [Last-Modified]
+      - notContains:
+          path: spec.rules[0].filters[0].responseHeaderModifier.set
+          content: { name: X-Robots-Tag }
+          any: true
+
+  - it: serves the test twins with noindex on every response
+    values: [../values-test.yaml]
+    release: { name: website, namespace: website-test }
+    documentSelector: { path: '$[?(@.kind == "HTTPRoute")].metadata.name', value: website }
+    asserts:
+      - equal: { path: metadata.namespace, value: website-test }
+      - equal:
+          path: spec.parentRefs
+          value: [{ group: gateway.networking.k8s.io, kind: Gateway, name: edge, namespace: edge }]
+      - lengthEqual: { path: spec.rules, count: 1 }
+      - equal: { path: 'spec.rules[0].matches', value: [{ path: { type: PathPrefix, value: / } }] }
+      - equal: { path: spec.hostnames, value: [vilnacrmtest.com, www.vilnacrmtest.com] }
+      - equal:
+          path: spec.rules[0].filters[0].responseHeaderModifier.remove
+          value: [Last-Modified]
+      - contains:
+          path: spec.rules[0].filters[0].responseHeaderModifier.set
+          content: { name: X-Robots-Tag, value: noindex }
+
+  - it: keeps the synthetic load on a gateway that visitors cannot reach
+    values: [../values-prod.yaml]
+    release: { name: website, namespace: website }
+    documentSelector:
+      { path: '$[?(@.kind == "HTTPRoute")].metadata.name', value: website-synthetic }
+    asserts:
+      - equal:
+          path: spec.parentRefs
+          value:
+            [{ group: gateway.networking.k8s.io, kind: Gateway, name: edge-load, namespace: edge }]
+      - equal: { path: spec.hostnames, value: [vilnacrm.com, www.vilnacrm.com] }
+
+  - it: sends the route to the two Services of this chart, and everything to the running version
+    values: [../values-prod.yaml]
+    release: { name: website, namespace: website }
+    asserts:
+      - equal:
+          path: spec.rules[0].backendRefs
+          value:
+            - { group: '', kind: Service, name: website, port: 8080, weight: 100 }
+            - { group: '', kind: Service, name: website-canary, port: 8080, weight: 0 }
+        documentSelector: { path: '$[?(@.kind == "HTTPRoute")].metadata.name', value: website }
+      - contains:
+          path: spec.ports
+          content: { name: http, port: 8080 }
+          any: true
+        documentSelector: { path: kind, value: Service, matchMany: true }

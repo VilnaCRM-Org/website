@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { expect, Locator, Page, Response, test } from '@playwright/test';
 import i18n from 'i18next';
 
@@ -7,19 +9,26 @@ import './utils/initializeLocalization';
 
 type FixedT = (key: string) => string;
 
-// Both e2e stacks serve the export with `serve`, which answers an unmatched path with
-// `out/404.html` and a real 404 status. Paths stay outside `/en`: the 404 document is
-// exported once, from the `/404` pathname, so it always renders in the main language.
+// Paths stay outside `/en`: the 404 document is exported once, from the `/404` pathname, so it
+// always renders in the main language.
 const UNKNOWN_PATH: string = '/this-page-does-not-exist';
 const UNKNOWN_NESTED_PATH: string = '/no/such/nested/page';
 
+// The published image answers an unknown path with the generated document, and serves the
+// exported page only under its own name (docs/serving.md, Q5). The host stack is `serve`, which
+// answers an unknown path with the exported page. Both answer with a real 404 status.
+const SERVED_BY_IMAGE: boolean = process.env.SITE_SERVER === 'image';
+const EXPORTED_PAGE_STATUS: number = SERVED_BY_IMAGE ? 200 : 404;
+const EXPORTED_PAGE_PATH: string = SERVED_BY_IMAGE ? '/404.html' : UNKNOWN_PATH;
+
 const t: FixedT = i18n.getFixedT(DEFAULT_LOCALE);
 
-async function openUnknownPath(page: Page, path: string): Promise<void> {
+async function openPath(page: Page, path: string, status: number): Promise<Response | null> {
   const response: Response | null = await page.goto(path);
 
-  expect(response?.status()).toBe(404);
+  expect(response?.status()).toBe(status);
   await expect(page).toHaveURL(new RegExp(`${path}$`));
+  return response;
 }
 
 async function expectBrandedNotFound(page: Page): Promise<void> {
@@ -35,31 +44,46 @@ async function expectBrandedNotFound(page: Page): Promise<void> {
   );
 }
 
+async function followHomeLink(page: Page, name: string): Promise<void> {
+  await page.getByRole('main').getByRole('link', { name }).click();
+
+  await expect(page).toHaveURL(url => url.pathname === '/');
+  await expect(page.locator('html')).toHaveAttribute('lang', DEFAULT_LOCALE);
+  await expect(page).toHaveTitle(t('seo.landing.title'));
+}
+
 test.describe('Not-found page', () => {
-  test('serves the localized, branded 404 document with a 404 status for an unknown path', async ({
-    page,
-  }) => {
-    await openUnknownPath(page, UNKNOWN_PATH);
-
-    await expectBrandedNotFound(page);
-  });
-
-  test('serves the same 404 document for an unknown nested path', async ({ page }) => {
-    await openUnknownPath(page, UNKNOWN_NESTED_PATH);
+  test('is the localized, branded 404 document', async ({ page }) => {
+    await openPath(page, EXPORTED_PAGE_PATH, EXPORTED_PAGE_STATUS);
 
     await expectBrandedNotFound(page);
   });
 
   test('takes the visitor back to the home page from the 404 link', async ({ page }) => {
-    await openUnknownPath(page, UNKNOWN_PATH);
+    await openPath(page, EXPORTED_PAGE_PATH, EXPORTED_PAGE_STATUS);
 
-    await page
-      .getByRole('main')
-      .getByRole('link', { name: t('not_found.home_link') })
-      .click();
+    await followHomeLink(page, t('not_found.home_link'));
+  });
 
-    await expect(page).toHaveURL(url => url.pathname === '/');
-    await expect(page.locator('html')).toHaveAttribute('lang', DEFAULT_LOCALE);
-    await expect(page).toHaveTitle(t('seo.landing.title'));
+  test('is what a `serve` stack answers for an unknown nested path', async ({ page }) => {
+    test.skip(SERVED_BY_IMAGE, 'the published image answers with the generated document');
+    await openPath(page, UNKNOWN_NESTED_PATH, 404);
+
+    await expectBrandedNotFound(page);
+  });
+});
+
+test.describe('Not-found answer of the published image', () => {
+  test.skip(!SERVED_BY_IMAGE, 'only the published image serves the generated document');
+
+  [UNKNOWN_PATH, UNKNOWN_NESTED_PATH].forEach(path => {
+    test(`is the generated document for ${path}, and its link leads home`, async ({ page }) => {
+      const response: Response | null = await openPath(page, path, 404);
+
+      // The server drops the final newline of the file.
+      const document: string = readFileSync('config/serving/404.html', 'utf8').trimEnd();
+      expect((await response?.text())?.trimEnd()).toBe(document);
+      await followHomeLink(page, 'Back to the home page');
+    });
   });
 });

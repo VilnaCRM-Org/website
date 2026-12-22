@@ -46,6 +46,67 @@ services:
     networks:
       - website-network
 
+  # The image that is published (the Dockerfile's last stage), run as the cluster runs it. The e2e
+  # and visual suites open it as http://web:8080; `make start-suite-image` writes the two mounted
+  # files first (docs/serving.md, "The e2e and visual suites"). The profile keeps it out of the
+  # runs that do not need it. The image has no shell, so there is no healthcheck: the target waits.
+  web:
+    container_name: website-web
+    image: website-suite-image
+    profiles: ['suite-image']
+    build:
+      context: .
+      dockerfile: Dockerfile
+    user: '65532:65532'
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - '127.0.0.1:3002:8080'
+    volumes:
+      - type: bind
+        source: ./.suite-image/runtime-config.js
+        target: /srv/website/site/layout/runtime-config.js
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.suite-image/swagger-schema.json
+        target: /srv/website/site/swagger-schema.json
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - website-network
+
+  # The same image with the settings that prod starts with: sign-up closed. Only
+  # sign-up-closed.spec.ts opens it, as http://web-launch:8080. It runs the image that `web` built,
+  # so it starts after that build and is never pulled.
+  web-launch:
+    container_name: website-web-launch
+    image: website-suite-image
+    pull_policy: never
+    profiles: ['suite-image']
+    user: '65532:65532'
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - '127.0.0.1:3003:8080'
+    volumes:
+      - type: bind
+        source: ./.suite-image/launch-runtime-config.js
+        target: /srv/website/site/layout/runtime-config.js
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - website-network
+
   playwright:
     container_name: website-playwright
     build:
