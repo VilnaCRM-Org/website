@@ -55,7 +55,7 @@ You can easily find ID here(Settings > Application > configure your github APP >
 
 #### 2) The GitHub repository configuration
 
-Go to Settings > Secrets and Variables > Actions to create new secrets. Add one secret for the private key(VILNACRM_APP_PRIVATE_KEY) and another for the app ID(VILNACRM_APP_ID).
+Go to Settings > Environments and create the environment `org-deploy-app`. Allow deployment from the `main` branch only and add no required reviewer, or every release waits for a person. Add one environment secret for the private key (VILNACRM_APP_PRIVATE_KEY) and another for the app ID (VILNACRM_APP_ID) there. The release job declares `environment: org-deploy-app`, so only a job on `main` can read them. An environment secret wins over a repository or organisation secret of the same name.
 
 `VILNACRM_APP_PRIVATE_KEY` must hold the **raw PEM** exactly as GitHub generated
 it, starting with `-----BEGIN RSA PRIVATE KEY-----`.

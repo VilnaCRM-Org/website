@@ -48,6 +48,12 @@ setup() {
   [ "$(jq -c '.triggers' "$DOC")" = '{"push":{"branches":["main"]}}' ]
 }
 
+@test "reads the App key from the main-only org-deploy-app environment" {
+  [ "$(jq -r '.jobs.build.environment' "$DOC")" = 'org-deploy-app' ]
+  [ "$(jq -r '.jobs.build.steps[] | select(.id == "generate_token") | .with["app-id"]' "$DOC")" = '${{ secrets.VILNACRM_APP_ID }}' ]
+  [ "$(jq -r '.jobs.build.steps[] | select(.id == "generate_token") | .with["private-key"]' "$DOC")" = '${{ secrets.VILNACRM_APP_PRIVATE_KEY }}' ]
+}
+
 @test "runs the preflight and the SBOM before the changelog action writes anything" {
   [[ "$PREFLIGHT" =~ ^[0-9]+$ ]]
   [[ "$SBOM" =~ ^[0-9]+$ ]]
