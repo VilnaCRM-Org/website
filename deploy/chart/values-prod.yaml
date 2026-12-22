@@ -1,10 +1,13 @@
-# What the pages read in the browser (docs/helm-chart.md). Public, and all five are required.
+# What the pages read in the browser (docs/helm-chart.md). Public, and all six are required.
 runtimeConfig:
   graphqlApiUrl: https://api.vilnacrm.com/graphql
   sentryDsn: ''
   sentryTracesSampleRate: ''
   analyticsId: ''
   tracePropagationTargets: []
+  # Whether the sign-up form is offered. Off until the API is live: the pages then show a notice
+  # instead of the form and send no request. A reviewed change to true opens it, no new image.
+  signUpEnabled: false
 
 vilna-service:
   replicas: 2

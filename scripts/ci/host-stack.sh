@@ -40,6 +40,10 @@ SWAGGER_SERVER_URL="${SWAGGER_SERVER_URL:-http://mockoon:8080}"
 # (issue #571 pass 20 item 1).
 export RUNTIME_GRAPHQL_API_URL="${RUNTIME_GRAPHQL_API_URL:-http://${WEBSITE_DOMAIN}:4000/graphql}"
 
+# The e2e and visual suites exercise the sign-up form, so the host stack opens sign-up unless
+# the caller says otherwise (docs/runtime-config.md, "Sign-up switch").
+export RUNTIME_SIGN_UP_ENABLED="${RUNTIME_SIGN_UP_ENABLED:-true}"
+
 SITE_URL="http://${WEBSITE_DOMAIN}:${PORT}"
 
 # Gitignored scratch dir: the pid lets `stop` be idempotent, the recorded start
