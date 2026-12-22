@@ -22,6 +22,7 @@ interface RuntimeConfig {
   sentryTracesSampleRate: number | '';
   analyticsId: string;
   tracePropagationTargets: string[];
+  signUpEnabled: boolean;
 }
 
 interface RunOptions {
@@ -64,6 +65,7 @@ const NEUTRAL_CONFIG: RuntimeConfig = {
   sentryTracesSampleRate: '',
   analyticsId: '',
   tracePropagationTargets: [],
+  signUpEnabled: false,
 };
 
 function htmlWithBlocks(blockCount: number, innerJson = '{}'): string {
@@ -149,6 +151,7 @@ describe('render-runtime-config script', () => {
           RUNTIME_SENTRY_TRACES_SAMPLE_RATE: '0.25',
           RUNTIME_ANALYTICS_ID: 'G-ABC123',
           RUNTIME_TRACE_PROPAGATION_TARGETS: 'https://a.example.com, https://b.example.com',
+          RUNTIME_SIGN_UP_ENABLED: 'true',
         })
       ).toEqual({
         graphqlApiUrl: 'https://api.example.com/graphql',
@@ -156,6 +159,7 @@ describe('render-runtime-config script', () => {
         sentryTracesSampleRate: 0.25,
         analyticsId: 'G-ABC123',
         tracePropagationTargets: ['https://a.example.com', 'https://b.example.com'],
+        signUpEnabled: true,
       });
     });
 
@@ -166,6 +170,7 @@ describe('render-runtime-config script', () => {
         sentryTracesSampleRate: '',
         analyticsId: '',
         tracePropagationTargets: [],
+        signUpEnabled: false,
       });
     });
   });
@@ -274,6 +279,7 @@ describe('render-runtime-config script', () => {
           sentryTracesSampleRate: '',
           analyticsId: '',
           tracePropagationTargets: [],
+          signUpEnabled: false,
         },
         environment: undefined,
       });
@@ -981,6 +987,7 @@ describe('render-runtime-config script', () => {
         sentryTracesSampleRate: 0.5,
         analyticsId: 'G-TEST',
         tracePropagationTargets: ['https://graphql.test.example.com'],
+        signUpEnabled: true,
       };
       const PROD_FILE = {
         graphqlApiUrl: 'https://graphql.prod.example.com/graphql',
@@ -988,6 +995,7 @@ describe('render-runtime-config script', () => {
         sentryTracesSampleRate: '',
         analyticsId: 'G-PROD',
         tracePropagationTargets: [],
+        signUpEnabled: false,
       };
 
       function writeConfigFile(content: unknown): string {
@@ -1042,6 +1050,7 @@ describe('render-runtime-config script', () => {
           sentryTracesSampleRate: '',
           analyticsId: '',
           tracePropagationTargets: [],
+          signUpEnabled: false,
         });
       });
 
@@ -1094,6 +1103,11 @@ describe('render-runtime-config script', () => {
           'a wrong-typed target list',
           { graphqlApiUrl: 'https://a.example.com/g', tracePropagationTargets: 'x' },
           /tracePropagationTargets/,
+        ],
+        [
+          'a wrong-typed sign-up switch',
+          { graphqlApiUrl: 'https://a.example.com/g', signUpEnabled: 'true' },
+          /signUpEnabled/,
         ],
         ['a cleartext non-loopback endpoint', { graphqlApiUrl: 'http://a.example.com/g' }, /https/],
       ])(

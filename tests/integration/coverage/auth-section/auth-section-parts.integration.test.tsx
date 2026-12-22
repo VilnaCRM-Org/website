@@ -67,7 +67,7 @@ describe('integration: SocialList', () => {
 
 describe('integration: SignUpText', () => {
   it('renders the heading, vilna text, socials heading and the social list', () => {
-    render(<SignUpText socialLinks={socialLinks} />);
+    render(<SignUpText socialLinks={socialLinks} headingId="signUp" />);
 
     expect(screen.getByText(t('sign_up.vilna_text'))).toBeInTheDocument();
     expect(screen.getByText(t('sign_up.socials_main_heading'))).toBeInTheDocument();
@@ -78,7 +78,7 @@ describe('integration: SignUpText', () => {
   });
 
   it('renders without crashing when there are no social links', () => {
-    render(<SignUpText socialLinks={[]} />);
+    render(<SignUpText socialLinks={[]} headingId="signUp" />);
 
     expect(screen.getByText(t('sign_up.socials_main_heading'))).toBeInTheDocument();
   });

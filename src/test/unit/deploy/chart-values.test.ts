@@ -16,6 +16,12 @@ import { serializeRuntimeConfig } from '@/config/runtime/serialize';
 import { readRuntimeConfig } from '@/config/runtime/source';
 import type { RuntimeConfig } from '@/config/runtime/types';
 
+/**
+ * The sign-up switch is no chart value: a page whose config has no such key keeps sign-up
+ * closed (docs/runtime-config.md, "Sign-up switch").
+ */
+const NOT_IN_CHART = { signUpEnabled: false };
+
 const REPO_ROOT: string = path.resolve(__dirname, '..', '..', '..', '..');
 
 interface Header {
@@ -34,7 +40,7 @@ function readText(file: string): string {
 }
 
 interface ChartValues {
-  runtimeConfig: RuntimeConfig;
+  runtimeConfig: Omit<RuntimeConfig, 'signUpEnabled'>;
   'vilna-service': ServiceValues;
 }
 
@@ -96,17 +102,20 @@ describe('the runtime config of the chart', () => {
 
     runInPage(expectedScript(environment));
 
-    expect(readRuntimeConfig()).toEqual(runtimeConfig);
-    expect(validateRuntimeConfig(runtimeConfig)).toEqual(runtimeConfig);
+    const settings: RuntimeConfig = { ...runtimeConfig, ...NOT_IN_CHART };
+    expect(readRuntimeConfig()).toEqual(settings);
+    expect(validateRuntimeConfig(settings)).toEqual(settings);
     expect(runtimeConfig.graphqlApiUrl).toBe(`https://api.${zone}/graphql`);
     expect(service.httpRoute.hostnames).toEqual([zone, `www.${zone}`]);
   });
 
-  it('offers exactly the settings that the site reads', () => {
+  it('offers exactly the settings that the site reads, without the sign-up switch', () => {
     const schema = JSON.parse(readText('deploy/chart/values.schema.json')) as {
       properties: { runtimeConfig: { required: string[]; properties: Record<string, unknown> } };
     };
-    const fields = Object.keys(NEUTRAL_RUNTIME_CONFIG).sort();
+    const fields = Object.keys(NEUTRAL_RUNTIME_CONFIG)
+      .filter(field => !(field in NOT_IN_CHART))
+      .sort();
 
     expect(Object.keys(schema.properties.runtimeConfig.properties).sort()).toEqual(fields);
     expect([...schema.properties.runtimeConfig.required].sort()).toEqual(fields);

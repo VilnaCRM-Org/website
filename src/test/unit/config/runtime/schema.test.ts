@@ -7,7 +7,22 @@ const VALID_CONFIG: RuntimeConfig = {
   sentryTracesSampleRate: 0.2,
   analyticsId: 'G-ABC123',
   tracePropagationTargets: ['https://api.example.com'],
+  signUpEnabled: true,
 };
+
+describe('runtimeConfigSchema sign-up switch', () => {
+  it.each([true, false])('accepts the boolean %p (positive)', signUpEnabled => {
+    expect(validateRuntimeConfig({ ...VALID_CONFIG, signUpEnabled }).signUpEnabled).toBe(
+      signUpEnabled
+    );
+  });
+
+  it.each(['true', 1, null, undefined])('rejects %p, naming the field (negative)', value => {
+    expect(() => validateRuntimeConfig({ ...VALID_CONFIG, signUpEnabled: value })).toThrow(
+      /signUpEnabled/
+    );
+  });
+});
 
 describe('runtimeConfigSchema', () => {
   it('accepts a fully populated config (positive)', () => {
@@ -21,6 +36,7 @@ describe('runtimeConfigSchema', () => {
       sentryTracesSampleRate: '',
       analyticsId: '',
       tracePropagationTargets: [],
+      signUpEnabled: false,
     };
     expect(validateRuntimeConfig(neutral)).toEqual(neutral);
   });
@@ -52,6 +68,7 @@ describe('runtimeConfigSchema', () => {
       validateRuntimeConfig({
         ...VALID_CONFIG,
         tracePropagationTargets: ['http://api.example.com'],
+        signUpEnabled: false,
       })
     ).toThrow(/tracePropagationTargets/);
   });

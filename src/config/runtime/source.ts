@@ -21,7 +21,9 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(entry => typeof entry === 'string');
 }
 
-function isRuntimeConfigShape(value: unknown): value is RuntimeConfig {
+type RuntimeConfigWithoutSwitch = Omit<RuntimeConfig, 'signUpEnabled'>;
+
+function isRuntimeConfigShape(value: unknown): value is RuntimeConfigWithoutSwitch {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
@@ -38,5 +40,9 @@ function isRuntimeConfigShape(value: unknown): value is RuntimeConfig {
 
 export function readRuntimeConfig(): RuntimeConfig {
   const parsed = readEmbeddedJson();
-  return isRuntimeConfigShape(parsed) ? parsed : NEUTRAL_RUNTIME_CONFIG;
+  if (!isRuntimeConfigShape(parsed)) {
+    return NEUTRAL_RUNTIME_CONFIG;
+  }
+  const { signUpEnabled } = parsed as { signUpEnabled?: unknown };
+  return { ...parsed, signUpEnabled: signUpEnabled === true };
 }
