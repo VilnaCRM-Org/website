@@ -186,8 +186,8 @@ After the library is published, or for a newer version:
 ## What is missing from S19.5
 
 Done here: the chart, its values for test and prod, the routes, `noindex` in test, the probes, the
-measured rollout (its request rate waits for a cluster test), the admission check and the proof that a
-failing uptime check files an alert.
+measured rollout (its request rate waits for a cluster test), the admission check and the proof that
+a failing uptime check files an alert.
 
 - **Values for a local cluster** (T19.5.1): with S19.2, because the site does not run on
   `*.localhost` yet and the local cluster (S10.1) does not exist.
