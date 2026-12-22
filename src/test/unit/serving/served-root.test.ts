@@ -1618,8 +1618,8 @@ describe('ServedRootBuilder', () => {
       test('keeps the directory of a running build and removes that of a finished one', () => {
         const base = tmp();
         const dest = path.join(base, 'site');
-        const running = stagingNamed(base, `site.staging-${process.pid}-live`);
-        const finished = stagingNamed(base, `site.staging-${deadPid()}-gone`);
+        const running = stagingNamed(base, `site.staging-${process.pid}-aliveX`);
+        const finished = stagingNamed(base, `site.staging-${deadPid()}-gone01`);
         expect(build({ out: makeOut('r1'), dest }).errors).toEqual([]);
         expect(fs.existsSync(running)).toBe(true);
         expect(fs.existsSync(finished)).toBe(false);
@@ -1628,7 +1628,7 @@ describe('ServedRootBuilder', () => {
       test('treats a process it may not signal as running', () => {
         const base = tmp();
         const dest = path.join(base, 'site');
-        const foreign = stagingNamed(base, 'site.staging-4242-other');
+        const foreign = stagingNamed(base, 'site.staging-4242-other1');
         const spy = jest.spyOn(process, 'kill').mockImplementation(() => {
           throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
         });
@@ -1644,7 +1644,7 @@ describe('ServedRootBuilder', () => {
       test('treats any other signalling failure as a finished build', () => {
         const base = tmp();
         const dest = path.join(base, 'site');
-        const gone = stagingNamed(base, 'site.staging-4242-gone');
+        const gone = stagingNamed(base, 'site.staging-4242-gone01');
         const spy = jest.spyOn(process, 'kill').mockImplementation(() => {
           throw Object.assign(new Error('no such process'), { code: 'ESRCH' });
         });
@@ -1657,39 +1657,77 @@ describe('ServedRootBuilder', () => {
       });
 
       test('ignores a stale directory that vanished before it was removed', () => {
-        const base = tmp();
+        const base = fs.realpathSync(tmp());
         const dest = path.join(base, 'site');
-        const real = fs.readdirSync;
-        const spy = jest.spyOn(fs, 'readdirSync').mockImplementation(((
+        const stale = stagingNamed(base, `site.staging-${deadPid()}-gone01`);
+        const real = fs.lstatSync;
+        // Another build sweeps it right after this one has looked at it.
+        const spy = jest.spyOn(fs, 'lstatSync').mockImplementation(((
           target: string,
           options?: unknown
         ) => {
-          const names = real(target, options as never) as unknown[];
-          return options === undefined && target === base
-            ? [...names, 'site.staging-abc-vanished']
-            : names;
-        }) as unknown as typeof fs.readdirSync);
+          const stat = real(target, options as never);
+          if (target === stale) {
+            fs.rmSync(stale, { recursive: true, force: true });
+          }
+          return stat;
+        }) as unknown as typeof fs.lstatSync);
         try {
           expect(build({ out: makeOut('r1'), dest }).errors).toEqual([]);
+          expect(spy).toHaveBeenCalledWith(stale, expect.anything());
         } finally {
           spy.mockRestore();
         }
       });
 
-      test('removes a directory whose name carries no usable pid', () => {
+      test('leaves everything that is not named exactly like a staging directory', () => {
         const base = tmp();
         const dest = path.join(base, 'site');
+        const dead = deadPid();
         const names = [
-          'site.staging-0-zero',
-          'site.staging-007-padded',
-          'site.staging-abc-text',
-          `site.staging-${process.pid}`,
+          'site.staging-0-abcdef',
+          `site.staging-0${dead}-abcdef`,
+          'site.staging-abandoned',
+          `site.staging-${dead}`,
           'site.staging-',
-          `site.staging-x${process.pid}-late`,
+          `site.staging-x${dead}-abcdef`,
+          `site.staging-${dead}-abcde`,
+          `site.staging-${dead}-abcdefg`,
+          `site.staging-${dead}-abc_ef`,
+          `other.staging-${dead}-abcdef`,
         ];
-        const stale = names.map(name => stagingNamed(base, name));
+        const kept = names.map(name => stagingNamed(base, name));
         expect(build({ out: makeOut('r1'), dest }).errors).toEqual([]);
-        expect(stale.map(item => fs.existsSync(item))).toEqual(names.map(() => false));
+        expect(kept.map(item => fs.existsSync(item))).toEqual(names.map(() => true));
+      });
+
+      test('leaves a file and a link that carry the name of a staging directory', () => {
+        const base = tmp();
+        const dest = path.join(base, 'site');
+        const file = path.join(base, `site.staging-${deadPid()}-afile1`);
+        fs.writeFileSync(file, 'x');
+        const link = path.join(base, `site.staging-${deadPid()}-alink1`);
+        fs.symlinkSync(tmp(), link);
+        expect(build({ out: makeOut('r1'), dest }).errors).toEqual([]);
+        expect(fs.existsSync(file)).toBe(true);
+        expect(fs.existsSync(link)).toBe(true);
+      });
+
+      test.each([
+        ['the export itself', '', false],
+        ['the export below it', 'out', false],
+        ['the export reached through a link to the parent', '', true],
+      ])('never deletes %s when it is named like a staging directory', (_, below, linked) => {
+        const base = tmp();
+        const directory = path.join(base, `site.staging-${deadPid()}-abcdef`);
+        fs.mkdirSync(directory);
+        const out = path.join(directory, below);
+        fs.cpSync(makeOut('r1'), out, { recursive: true });
+        const alias = path.join(tmp(), 'alias');
+        fs.symlinkSync(base, alias);
+        const dest = path.join(linked ? alias : base, 'site');
+        expect(build({ out, dest }).errors).toEqual([]);
+        expect(fs.existsSync(path.join(out, 'index.html'))).toBe(true);
       });
     });
 
@@ -1705,7 +1743,7 @@ describe('ServedRootBuilder', () => {
     test('sweeps the staging directories an interrupted build left, and only those', () => {
       const base = tmp();
       const dest = path.join(base, 'site');
-      const stale = path.join(base, 'site.staging-abandoned');
+      const stale = path.join(base, 'site.staging-999999999-abcdef');
       fs.mkdirSync(path.join(stale, 'deep'), { recursive: true });
       fs.writeFileSync(path.join(stale, 'deep', 'a.js'), 'x');
       const unrelated = path.join(base, 'other.staging-keep');
@@ -1833,6 +1871,78 @@ describe('ServedRootBuilder', () => {
       const result = second(previous);
       expect(result.errors).toContain('indexed path /_next/static/chunks/p1.js is missing');
       expect(result.listing).not.toContain('/_next/static/chunks/p1.js');
+    });
+
+    test('never follows a linked directory on the way to a retained chunk', () => {
+      const previous = seed();
+      const chunks = path.join(previous.dest, '_next/static/chunks');
+      const elsewhere = path.join(tmp(), 'chunks');
+      fs.renameSync(chunks, elsewhere);
+      fs.symlinkSync(elsewhere, chunks);
+      const result = second(previous);
+      expect(result.errors).toEqual(['indexed path /_next/static/chunks/p1.js is missing']);
+      expect(result.listing).not.toContain('/_next/static/chunks/p1.js');
+      expect(result.listing).not.toContain('/_next/static/chunks/p1.js.br');
+    });
+
+    test('reads a predecessor whose own parent is reached through a link', () => {
+      const previous = seed();
+      const alias = path.join(tmp(), 'alias');
+      fs.symlinkSync(path.dirname(previous.dest), alias);
+      const result = second(previous, { dir: path.join(alias, 'site') });
+      expect(result.errors).toEqual([]);
+      expect(result.listing).toContain('/_next/static/chunks/p1.js');
+    });
+
+    test('never sweeps a predecessor that is named like a staging directory', () => {
+      const previous = seed();
+      const base = tmp();
+      const dir = path.join(base, 'site.staging-999999999-abcdef');
+      fs.renameSync(previous.dest, dir);
+      expect(second(previous, { dir, dest: path.join(base, 'site') }).errors).toEqual([]);
+      expect(fs.existsSync(path.join(dir, 'index.html'))).toBe(true);
+    });
+
+    describe('a chunk both builds hold', () => {
+      const shared = '/_next/static/chunks/both.js';
+
+      function rebuild(current: string, before: Record<string, string>) {
+        const previous = seed();
+        writeTree(previous.dest, before);
+        const dest = path.join(tmp(), 'site');
+        const result = build({
+          out: makeOut('p2', { [shared]: current, [`${shared}.gz`]: 'current gz' }),
+          dest,
+          release: 'p2',
+          now: '2026-01-03T00:00:00Z',
+          predecessor: {
+            dir: previous.dest,
+            manifest: previous.manifest,
+            digest: DIGEST,
+            endOfService: '2026-01-02T00:00:00Z',
+            aborted: false,
+          },
+        });
+        expect(result.errors).toEqual([]);
+        expect(fs.readFileSync(path.join(dest, shared), 'utf8')).toBe(current);
+        expect(fs.readFileSync(path.join(dest, `${shared}.gz`), 'utf8')).toBe('current gz');
+        return path.join(dest, `${shared}.br`);
+      }
+
+      test('takes the sibling the current build lacks and keeps the ones it has', () => {
+        const br = rebuild('same', {
+          [shared]: 'same',
+          [`${shared}.br`]: 'previous br',
+          [`${shared}.gz`]: 'previous gz',
+        });
+        expect(fs.readFileSync(br, 'utf8')).toBe('previous br');
+      });
+
+      test('takes no sibling of different bytes, nor one whose original is gone', () => {
+        const other = { [shared]: 'other', [`${shared}.br`]: 'previous br' };
+        expect(fs.existsSync(rebuild('same', other))).toBe(false);
+        expect(fs.existsSync(rebuild('same', { [`${shared}.br`]: 'previous br' }))).toBe(false);
+      });
     });
 
     test('a retained path outside the allow-list is neither copied nor accepted', () => {

@@ -482,6 +482,9 @@ export class ListingVerifier {
   }
 }
 
+/** What follows `<dest>.staging-`: the owner's pid, then the six characters of `mkdtemp`. */
+const STAGING_SUFFIX = /^([1-9]\d*)-[A-Za-z0-9]{6}$/;
+
 class Fs {
   static isInside(parent, child) {
     const relative = path.relative(parent, child);
@@ -518,26 +521,30 @@ class Fs {
   }
 
   /**
-   * Removes the staging directories (`<dest>.staging-<pid>-*`) an interrupted earlier build
-   * left beside `dest`: a Ctrl-C or a kill skips the `finally` that cleans them, and nothing
-   * else would ever delete a full copy of the site. A directory whose owner process is still
-   * running belongs to a concurrent build and is left alone; one without a pid in its name
-   * (an older layout) is stale by definition.
+   * Removes the staging directories (`<dest>.staging-<pid>-<six characters>`) an interrupted
+   * earlier build left beside `dest`: a Ctrl-C or a kill skips the `finally` that cleans them,
+   * and nothing else would ever delete a full copy of the site. Only what is provably an
+   * abandoned staging directory goes: a real directory with the exact name `mkdtemp` gives it,
+   * whose owner process is gone, and that holds none of `inputs` (the trees the caller asked to
+   * build from). Anything else that merely shares the prefix belongs to somebody else.
    */
-  static sweepStaging(dest) {
-    const parent = path.dirname(dest);
+  static sweepStaging(dest, inputs) {
+    const parent = fs.realpathSync(path.dirname(dest));
     const prefix = `${path.basename(dest)}.staging-`;
+    const realInputs = inputs.map(input => fs.realpathSync(input));
     for (const name of fs.readdirSync(parent)) {
-      if (!name.startsWith(prefix)) {
-        continue;
+      const owner = name.startsWith(prefix)
+        ? STAGING_SUFFIX.exec(name.slice(prefix.length))?.[1]
+        : undefined;
+      const target = path.join(parent, name);
+      if (
+        owner !== undefined &&
+        !Fs.isAlive(Number(owner)) &&
+        !realInputs.some(input => Fs.isInside(target, input)) &&
+        Fs.isRealDirectory(target)
+      ) {
+        fs.rmSync(target, { recursive: true, force: true });
       }
-      const owner = /^([1-9]\d*)-/.exec(name.slice(prefix.length))?.[1];
-      // No owner in the name: Number(undefined) is NaN, which process.kill rejects, so isAlive
-      // is false and the directory is swept.
-      if (Fs.isAlive(Number(owner))) {
-        continue;
-      }
-      fs.rmSync(path.join(parent, name), { recursive: true, force: true });
     }
   }
 
@@ -548,6 +555,26 @@ class Fs {
 
   static isFile(target) {
     return fs.lstatSync(target, { throwIfNoEntry: false })?.isFile() === true;
+  }
+
+  /**
+   * True when `relative` is a regular file of the tree at `root` reached without a single link:
+   * its resolved path must be the literal one under the resolved root, so a linked directory on
+   * the way cannot bring in a file from outside the tree (or from elsewhere inside it).
+   */
+  static isFileOf(root, relative) {
+    const target = path.join(fs.realpathSync(root), relative);
+    return Fs.isFile(target) && fs.realpathSync(target) === target;
+  }
+
+  /** True when the predecessor holds `value` with exactly the bytes of the current build. */
+  static isSameFile({ out, predecessorDir, value }) {
+    return (
+      Fs.isFileOf(predecessorDir, value) &&
+      fs
+        .readFileSync(path.join(out, value))
+        .equals(fs.readFileSync(path.join(predecessorDir, value)))
+    );
   }
 
   static copy(source, destination) {
@@ -629,7 +656,7 @@ export class ServedRootBuilder {
     });
 
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    Fs.sweepStaging(dest);
+    Fs.sweepStaging(dest, predecessorDir === null ? [out] : [out, predecessorDir]);
     const destStat = fs.lstatSync(dest, { throwIfNoEntry: false });
     const staging = fs.mkdtempSync(`${dest}.staging-${process.pid}-`);
     const manifestStaged = `${manifestFile}.tmp-${process.pid}`;
@@ -640,16 +667,10 @@ export class ServedRootBuilder {
       for (const value of kept) {
         Fs.copy(path.join(out, value), path.join(staging, value));
       }
-      const fromCurrent = new Set(kept);
-      const retainedPaths = plan.keepPaths.filter(
-        item => !fromCurrent.has(item) && allowList.isServed(item)
-      );
-      for (const value of retainedPaths) {
-        for (const candidate of [value, ...Siblings.of(value)]) {
-          const source = path.join(predecessorDir, candidate);
-          if (Fs.isFile(source)) {
-            Fs.copy(source, path.join(staging, candidate));
-          }
+      if (predecessorDir !== null) {
+        const current = new Set(kept);
+        for (const value of plan.keepPaths.filter(item => allowList.isServed(item))) {
+          ServedRootBuilder.#retain({ value, current, out, predecessorDir, staging });
         }
       }
 
@@ -685,6 +706,23 @@ export class ServedRootBuilder {
       fs.rmSync(manifestStaged, { force: true });
     }
     return { errors, manifest: plan.manifest, listing, plan };
+  }
+
+  /**
+   * Copies what the predecessor holds of one retained path and the current build does not: the
+   * file and its siblings, each judged on its own. A path both builds hold keeps the current
+   * file, and takes a sibling it lacks only when the two originals are the same bytes: a
+   * sibling is served in place of its original, so it must never compress a different one.
+   */
+  static #retain({ value, current, out, predecessorDir, staging }) {
+    if (current.has(value) && !Fs.isSameFile({ out, predecessorDir, value })) {
+      return;
+    }
+    for (const candidate of [value, ...Siblings.of(value)]) {
+      if (!current.has(candidate) && Fs.isFileOf(predecessorDir, candidate)) {
+        Fs.copy(path.join(predecessorDir, candidate), path.join(staging, candidate));
+      }
+    }
   }
 
   static #guard({ out, dest, manifestFile, predecessorDir }) {

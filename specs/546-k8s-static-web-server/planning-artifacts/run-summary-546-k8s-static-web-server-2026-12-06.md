@@ -704,10 +704,17 @@ on review.
 | 3         | `59150f69` | FAIL (3: the Cloudflare contract in `docs/serving.md` lagged T19.5.12; two test-precision nits) | FAIL (1 important: `.serving/` missing from the eslint, prettier and docker ignores; 7 nits incl. `/health` public through the edge) | All fixed in `0600778a` and `417241de` |
 | 4         | `af47b0b2` | PASS (0 new findings)  | PASS (0 important; 8 nits, 1 pre-existing) | None needed; the nits are recorded below as follow-ups |
 | 5         | `bace9fb7` | PASS (0 new findings)  | PASS (0 important; 2 nits) | None needed; three cubic threads on `af47b0b2` were fixed in `bace9fb7` first |
+| 6 (recheck) | `7b13fee2` | PASS (0 new findings) | PASS (0 important; 2 nits) | None needed; post-PASS re-check of the mutation-killing refactor |
 
 Gate result: PASS on iterations 4 and 5. `bace9fb7` changed code (the 404 charset pinned to
-utf-8, B2 fails closed on a refused key-reversed regeneration), so the gate ran again. Commits
-after `bace9fb7` change only this log and one commit header.
+utf-8, B2 fails closed on a refused key-reversed regeneration), so the gate ran again. After the
+gate, CI's changed-files mutation gate found 16 surviving mutants and the make-target contract
+misread a comment; `7b13fee2` killed the mutants (tests plus behaviour-preserving
+simplifications) and reworded the comment. Because that changed production code after a PASS,
+both reviewers re-checked the delta as a sixth, post-PASS run (one past the five-iteration cap,
+recorded here for that reason). Both passed. Its nits (not blocking): the compose contract now
+accepts a lone scalar `ports` value, which Compose itself rejects; the rewrite-sort comment
+should say it relies on paths never containing NUL.
 
 Iteration-5 nits (not blocking): B2's message for a refused key-reversed run blames the
 committed inputs rather than key-order dependence; one rewrapped `docs/serving.md` paragraph

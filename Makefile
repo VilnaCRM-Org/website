@@ -824,7 +824,8 @@ lint-serving-config: ## Fail when the committed config/serving/* differs from wh
 
 # The served root is the allow-listed subset of $(OUT_DIR) plus the retained hashed chunks of
 # earlier releases, with its listing verified and the retention manifest written beside it
-# (T19.3.5). The CLI refuses a non-empty destination, so the recipe clears it first. The
+# (T19.3.5). The CLI refuses a non-empty destination, so the recipe clears it first
+# (clear-served-root.sh, which refuses a path that overlaps the export). The
 # release id and its date come from HEAD, overridable for a build outside a git checkout;
 # the predecessor flags of the CLI are added by the image build (S19.7), not here.
 SERVING_DIR            ?= .serving
@@ -861,7 +862,7 @@ SERVING_PROBE_MAX_TIME ?= 10
 build-served-root: ## Build the static-server root (.serving/site) and its retention manifest from ./out (S19.3) — host-only
 	@test -d "$(OUT_DIR)" || { echo "build-served-root: $(OUT_DIR)/ is missing; run 'make build-out' first" >&2; exit 1; }
 	@[ -n "$(SERVING_RELEASE)" ] && [ -n "$(SERVING_RELEASE_DATE)" ] || { echo "build-served-root: no git HEAD to name the release; pass SERVING_RELEASE and SERVING_RELEASE_DATE" >&2; exit 1; }
-	rm -rf "$(SERVING_SITE)" "$(SERVING_MANIFEST)"
+	./scripts/ci/clear-served-root.sh "$(OUT_DIR)" "$(SERVING_SITE)" "$(SERVING_MANIFEST)"
 	node scripts/ci/build-served-root.mjs "$(OUT_DIR)" "$(SERVING_SITE)" --manifest "$(SERVING_MANIFEST)" --release "$(SERVING_RELEASE)" --release-date "$(SERVING_RELEASE_DATE)"
 
 # Host-only in either EXEC_MODE: the stack publishes on the host's loopback (compose creates

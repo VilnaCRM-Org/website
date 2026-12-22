@@ -1235,6 +1235,25 @@ describe('runServingConfig on a checkout copy', () => {
     });
   });
 
+  test.each([false, true])(
+    'reports an unreadable output and still handles the others (check: %s)',
+    check => {
+      runServingConfig({ root });
+      const [blocked, ...others] = Object.values(SERVING_OUTPUTS) as [string, ...string[]];
+      fs.rmSync(path.join(root, blocked));
+      fs.mkdirSync(path.join(root, blocked));
+      const result = runServingConfig({ root, check });
+      expect(result.ok).toBe(false);
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors[0]).toMatch(
+        new RegExp(`^::error::serving-config: could not read ${blocked}: .+`)
+      );
+      expect(result.notes).toEqual(
+        others.map(relativePath => `serving-config: ${relativePath} already up to date`)
+      );
+    }
+  );
+
   test('reports malformed JSON as an error line', () => {
     fs.writeFileSync(path.join(root, SERVING_INPUTS.routes), '{');
     const result = runServingConfig({ root });

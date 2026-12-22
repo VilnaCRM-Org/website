@@ -285,6 +285,8 @@ test.describe('serving stack', () => {
         if (method === 'OPTIONS') {
           expect(response.status).toBe(204);
           expect(response.body.length).toBe(0);
+          // Unlike the 405, the 204 does carry the configured headers (docs/serving.md Q9).
+          expectSixHeaders(response);
         } else {
           expect(response.status).toBe(405);
         }
@@ -311,6 +313,24 @@ test.describe('serving stack', () => {
         }
       });
     }
+
+    // The asterisk form names the server, not a path: Go's net/http answers it before Traefik
+    // routes, so no middleware can add a header or deny it (docs/serving.md, edge contract
+    // item 2, a recorded deviation). What must hold is that the answer says nothing; a Traefik
+    // that routes it one day has to give the denied-method answer of the rows above.
+    test('edge OPTIONS * is the empty answer of the entry point, or the method deny', async () => {
+      const response: RawResponse = await rawRequest(EDGE_URL, '*', { method: 'OPTIONS' });
+
+      recorder.record('edge.methods', 'OPTIONS *', summary(response));
+
+      if (response.status === 200) {
+        expect(response.body.length).toBe(0);
+        expect(allowTokens(response)).toEqual([]);
+      } else {
+        expect([403, 405]).toContain(response.status);
+        expectSixHeaders(response);
+      }
+    });
   });
 
   for (const layer of LAYERS) {
@@ -416,7 +436,9 @@ test.describe('serving stack', () => {
  * WEB-FR-13: a configuration that does not parse must stop the server, never serve. Runs
  * the pinned image (the reference is read from `docker-compose.serving.yml`, so there is
  * one pin) with a deliberately broken TOML on a container with no network: a non-zero exit
- * inside the timeout proves it stopped, and the absence of a listener (no network, no
+ * inside the timeout proves it stopped, the parser's own diagnostic proves the server got as
+ * far as reading the file (a container Docker refused to start exits non-zero too), and the
+ * absence of a listener (no network, no
  * published port, no "listening" line) proves it never served.
  */
 test.describe('a configuration that does not parse', () => {
@@ -466,9 +488,14 @@ test.describe('a configuration that does not parse', () => {
     }
   }
 
-  for (const [name, toml] of [
-    ['an unclosed table', '[general\nport = \n'],
-    ['a value of the wrong type', '[general]\nport = "not-a-port"\n'],
+  // The third column is the text of SWS 2.44.4 (src/settings/file.rs) for that failure.
+  for (const [name, toml, diagnostic] of [
+    ['an unclosed table', '[general\nport = \n', 'could not parse input as TOML'],
+    [
+      'a value of the wrong type',
+      '[general]\nport = "not-a-port"\n',
+      'error during toml configuration file deserialization',
+    ],
   ] as const) {
     test(`${name} exits non-zero within the timeout and never serves`, () => {
       const result: SpawnSyncReturns<string> = runWith(toml);
@@ -478,11 +505,13 @@ test.describe('a configuration that does not parse', () => {
         status: result.status,
         timedOut: result.error !== undefined,
         listening: /listening/i.test(output),
+        diagnosed: output.includes(diagnostic),
       });
 
       expect(result.error).toBeUndefined();
       expect(result.status).not.toBeNull();
       expect(result.status).not.toBe(0);
+      expect(output).toContain(diagnostic);
       expect(output).not.toMatch(/listening/i);
     });
   }

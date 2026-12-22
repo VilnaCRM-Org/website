@@ -157,7 +157,13 @@ own the real gateway; nothing below is deployed by this repository.
    403 (`Forbidden`) to every other method. In the local edge that is an `ipAllowList`
    that allows no client. A gateway that can generate a 405 may use it instead, and
    `Allow` is asserted only on a 405 the server generated. An HTTPRoute method match is
-   not used: an unmatched method would get 404.
+   not used: an unmatched method would get 404. **Recorded deviation:** the server-wide
+   `OPTIONS *` (it names no path) never reaches a router. Traefik v3.6.25 leaves Go's
+   `DisableGeneralOptionsHandler` unset and has no option for it, so `net/http` answers an
+   empty 200 before any router or middleware, with neither the 403 nor the six headers. It
+   carries no body and no `Allow`, so it discloses nothing; the spec pins exactly that, or
+   the normal deny if a later Traefik routes the request. S19.5 checks what the public
+   hostname answers.
 3. **Header layer.** A `headers` middleware sets the six security headers on every edge
    answer, the 403 included. The values equal `config/security-headers.json`: the whole
    dynamic configuration is generated into `config/serving/edge-dynamic.yml` (headers,
@@ -450,12 +456,15 @@ What the spec covers:
   `max-age=60` or `no-store` under `/_next/static/`, six headers, marker and `noindex`;
   HEAD the same without a body). Direct-server rows are recorded and only checked for
   "never 5xx", because of Q3.
-- Methods other than GET and HEAD: direct 405 (OPTIONS 204 with an empty body), `Allow`
+- Methods other than GET and HEAD: direct 405 (OPTIONS 204 with an empty body and the
+  six headers), `Allow`
   recorded as `allowPresent` and, when present, free of POST, PUT, PATCH, DELETE and
-  TRACE (Q9 deviation); edge 403 or 405, never 200, six headers.
+  TRACE (Q9 deviation); edge 403 or 405, never 200, six headers. `OPTIONS *` at the edge is
+  the recorded exception (edge contract item 2).
 - Cache classes, 304 on `If-Modified-Since` and pre-compressed siblings.
 - WEB-FR-13: the pinned image (read from `docker-compose.serving.yml`) started on a
-  deliberately broken TOML exits non-zero within 30 seconds and never listens. It needs
+  deliberately broken TOML reports its own parse diagnostic, exits non-zero within 30 seconds
+  and never listens. It needs
   Docker on the host and runs in the build-artifact serving job.
 
 `make test-a11y` scans the generated 404 with axe, contrast included, with no allow-list.
