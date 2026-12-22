@@ -18,6 +18,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The App key and id live in this environment (branch policy: main only, no
+    # required reviewer), so only a job on main can mint the App token (#370).
+    environment: org-deploy-app
     # Every write goes through the App token below; no step uses the default token to write.
     permissions:
       contents: read
