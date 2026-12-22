@@ -1,0 +1,156 @@
+#!/usr/bin/env bats
+#
+# T19.5.6: a failing uptime probe raises the alert (FR-54, the check outside the cluster).
+#
+# uptime_workflow.bats pins the wiring of .github/workflows/uptime-check.yml and
+# uptime_check.bats the probe script. Neither runs the two together, so an alert step that
+# breaks at run time would pass both. Here the workflow's own `run:` bodies are taken from the
+# parsed file and executed in order against a real local origin; only `gh` is a stub.
+
+load './test_helper.bash'
+
+setup() {
+  setup_stub_dir
+  DOC="$BATS_TEST_TMPDIR/uptime-check.json"
+  node -e '
+    const yaml = require(process.argv[1] + "/node_modules/js-yaml");
+    const fs = require("fs");
+    process.stdout.write(JSON.stringify(yaml.load(fs.readFileSync(process.argv[2], "utf8"))));
+  ' "$PROJECT_ROOT" "$PROJECT_ROOT/.github/workflows/uptime-check.yml" > "$DOC"
+
+  # `gh issue list` answers from a file; every other call is recorded, one argument per line.
+  export OPEN_ISSUES="$BATS_TEST_TMPDIR/open-issues.json"
+  printf '[]' > "$OPEN_ISSUES"
+  cat > "$STUB_BIN_DIR/gh" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1 $2" = 'issue list' ]; then
+  cat "$OPEN_ISSUES"
+  exit 0
+fi
+printf '%s\n' "$@" >> "$COMMAND_LOG"
+EOF
+  chmod +x "$STUB_BIN_DIR/gh"
+
+  export GITHUB_SERVER_URL='https://github.com' GITHUB_REPOSITORY='VilnaCRM-Org/website' GITHUB_RUN_ID=42
+}
+
+teardown() {
+  if [ -n "${ORIGIN_PID:-}" ]; then
+    kill "$ORIGIN_PID" 2>/dev/null || true
+    wait "$ORIGIN_PID" 2>/dev/null || true
+  fi
+}
+
+start_origin() {
+  local config="$BATS_TEST_TMPDIR/origin.json" log="$BATS_TEST_TMPDIR/origin.log" port=''
+  cat > "$config"
+  node "$PROJECT_ROOT/tests/bats/fixtures/uptime-origin.mjs" "$config" > "$log" 2>&1 &
+  ORIGIN_PID=$!
+  for _ in $(seq 1 50); do
+    port="$(sed -n 's/^PORT=//p' "$log" | head -n 1)"
+    [ -n "$port" ] && break
+    sleep 0.1
+  done
+  [ -n "$port" ]
+  export SITE_URL="http://127.0.0.1:${port}"
+}
+
+# Run one step the way the runner does (`bash -e`, from the checkout) and print its outcome.
+step_outcome() { # step_outcome <jq selector>
+  local body
+  body="$(jq -er ".jobs.probe.steps[] | select($1) | .run" "$DOC")"
+  if (cd "$PROJECT_ROOT" && UPTIME_ATTEMPTS=1 SMOKE_ATTEMPTS=1 UPTIME_DELAY=0 SMOKE_DELAY=0 \
+    bash -e -c "$body") >> "$BATS_TEST_TMPDIR/steps.log" 2>&1; then
+    echo success
+  else
+    echo failure
+  fi
+}
+
+# The `if:` of a step, evaluated for the two probe outcomes. Any operand other than the two
+# outcomes and the two literals makes the evaluation throw, so a changed condition fails here.
+condition_holds() { # condition_holds <step name prefix>
+  jq -er --arg prefix "$1" '.jobs.probe.steps[] | select((.name // "") | startswith($prefix)) | .if' "$DOC" |
+    POSITIVE="$POSITIVE_OUTCOME" NEGATIVE="$NEGATIVE_OUTCOME" node -e '
+      const steps = {
+        positive: { outcome: process.env.POSITIVE },
+        negative: { outcome: process.env.NEGATIVE },
+      };
+      const condition = require("fs").readFileSync(0, "utf8");
+      process.exit(new Function("steps", `return (${condition});`)(steps) === true ? 0 : 1);
+    '
+}
+
+# One scheduled run: both probes, then each later step whose condition holds.
+run_workflow() {
+  local name
+  POSITIVE_OUTCOME="$(step_outcome '.id == "positive"')"
+  NEGATIVE_OUTCOME="$(step_outcome '.id == "negative"')"
+  export POSITIVE_OUTCOME NEGATIVE_OUTCOME
+  RUN_RESULT=success
+  for name in 'File or refresh' 'Close the uptime' 'Fail the run'; do
+    if condition_holds "$name"; then
+      [ "$(step_outcome "(.name // \"\") | startswith(\"$name\")")" = success ] || RUN_RESULT="failed at: $name"
+    fi
+  done
+}
+
+PAGE='"headers":{"content-type":"text/html; charset=utf-8"}'
+HOME_OK="{\"status\":200,${PAGE},\"body\":\"<html><body>__next</body></html>\"}"
+SWAGGER_OK="{\"status\":200,${PAGE},\"body\":\"<html><body>swagger</body></html>\"}"
+TITLE='Uptime: the production site is failing its synthetic check'
+
+@test "a site that answers 503 files one alert issue and fails the run" {
+  start_origin <<< "{\"/\":{\"status\":503,${PAGE},\"body\":\"down\"},\"/swagger\":${SWAGGER_OK}}"
+
+  run_workflow
+
+  [ "$POSITIVE_OUTCOME" = failure ]
+  [ "$NEGATIVE_OUTCOME" = success ]
+  [ "$RUN_RESULT" = 'failed at: Fail the run' ]
+  [ "$(grep -cx 'create' "$COMMAND_LOG")" -eq 2 ] # the label, then the issue
+  grep -qx 'uptime-alert' "$COMMAND_LOG"
+  grep -qxF "$TITLE" "$COMMAND_LOG"
+  grep -qF "against ${SITE_URL} failed" "$COMMAND_LOG"
+  grep -qF 'actions/runs/42' "$COMMAND_LOG"
+  ! grep -qx 'close' "$COMMAND_LOG"
+}
+
+@test "a site that cannot be reached files the alert with both verdicts" {
+  start_origin <<< '{}'
+  kill "$ORIGIN_PID"
+  wait "$ORIGIN_PID" 2>/dev/null || true
+
+  run_workflow
+
+  [ "$POSITIVE_OUTCOME" = failure ]
+  [ "$NEGATIVE_OUTCOME" = failure ]
+  [ "$RUN_RESULT" = 'failed at: Fail the run' ]
+  grep -qxF "$TITLE" "$COMMAND_LOG"
+  grep -qF 'positive path (/ and /swagger): failure; negative path (404 shape): failure' "$COMMAND_LOG"
+}
+
+@test "a second failing run comments on the open alert instead of filing another" {
+  jq -n --arg title "$TITLE" '[{number: 7, title: $title}]' > "$OPEN_ISSUES"
+  start_origin <<< "{\"/\":${HOME_OK}}"
+
+  run_workflow
+
+  [ "$POSITIVE_OUTCOME" = failure ]
+  grep -qx 'comment' "$COMMAND_LOG"
+  grep -qx '7' "$COMMAND_LOG"
+  ! grep -qx -- '--title' "$COMMAND_LOG"
+}
+
+@test "a healthy site files nothing, and closes the alert that is open" {
+  start_origin <<< "{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
+
+  run_workflow
+  [ "$RUN_RESULT" = success ]
+  [ ! -s "$COMMAND_LOG" ]
+
+  jq -n --arg title "$TITLE" '[{number: 7, title: $title}]' > "$OPEN_ISSUES"
+  run_workflow
+  [ "$RUN_RESULT" = success ]
+  grep -qx 'close' "$COMMAND_LOG"
+}
