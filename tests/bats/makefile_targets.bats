@@ -1862,6 +1862,47 @@ JSON
   assert_log_contains 'node scripts/ci/build-served-root.mjs out .serving/site --manifest .serving/retention-manifest.json --release abc123 --release-date 2026-12-20T10:00:00Z'
 }
 
+@test "build-served-root refuses an output that overlaps the export and deletes nothing" {
+  mkdir -p "$MAKEFILE_SANDBOX/out/nested" "$MAKEFILE_SANDBOX/.serving"
+  : > "$MAKEFILE_SANDBOX/out/index.html"
+  : > "$MAKEFILE_SANDBOX/out/nested/a.js"
+  : > "$MAKEFILE_SANDBOX/.serving/retention-manifest.json"
+  # A second way to spell the sandbox: the overlap has to be found through the link.
+  ln -s . "$MAKEFILE_SANDBOX/alias"
+
+  local overlap
+  for overlap in \
+    SERVING_SITE=out SERVING_SITE=./out/ SERVING_SITE=.serving/../out SERVING_SITE=out/nested \
+    SERVING_SITE=alias/out "SERVING_SITE=$MAKEFILE_SANDBOX" SERVING_SITE=. SERVING_SITE=out/.. \
+    SERVING_SITE= SERVING_MANIFEST=out SERVING_MANIFEST=out/index.html; do
+    reset_command_log
+    run_make_target build-served-root SERVING_RELEASE=abc123 \
+      SERVING_RELEASE_DATE=2026-12-20T10:00:00Z "$overlap"
+    [ "$status" -ne 0 ]
+    assert_output_contains 'clear-served-root:'
+    [ -f "$MAKEFILE_SANDBOX/out/index.html" ]
+    [ -f "$MAKEFILE_SANDBOX/out/nested/a.js" ]
+    # The refusal comes before the first deletion, whichever output it is about.
+    [ -f "$MAKEFILE_SANDBOX/.serving/retention-manifest.json" ]
+    run grep -F 'build-served-root.mjs' "$COMMAND_LOG"
+    [ "$status" -ne 0 ]
+  done
+}
+
+@test "build-served-root still clears a separate destination, a sibling that shares the prefix included" {
+  mkdir -p "$MAKEFILE_SANDBOX/out" "$MAKEFILE_SANDBOX/out-site"
+  : > "$MAKEFILE_SANDBOX/out/index.html"
+  : > "$MAKEFILE_SANDBOX/out-site/leftover.txt"
+  reset_command_log
+
+  run_make_target build-served-root SERVING_RELEASE=abc123 \
+    SERVING_RELEASE_DATE=2026-12-20T10:00:00Z SERVING_SITE=out-site
+  [ "$status" -eq 0 ]
+  [ ! -e "$MAKEFILE_SANDBOX/out-site" ]
+  [ -f "$MAKEFILE_SANDBOX/out/index.html" ]
+  assert_log_contains 'node scripts/ci/build-served-root.mjs out out-site'
+}
+
 @test "build-served-root derives the release identity from HEAD when none is supplied" {
   mkdir -p "$MAKEFILE_SANDBOX/out"
   git -C "$MAKEFILE_SANDBOX" init -q
