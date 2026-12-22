@@ -3,6 +3,8 @@ suite: runtime config script
 set:
   missingChunksNotCached: true
   vilna-service.image.digest: sha256:abababababababababababababababababababababababababababababababab
+  # Stands in for the value that the monitoring agent measures.
+  vilna-service.analysis.minRequestRate: 0.5
 release:
   name: website
   namespace: website
@@ -115,6 +117,14 @@ tests:
       runtimeConfig.tracePropagationTargets: [https://example.org]
     asserts:
       - failedTemplate: { errorPattern: tracePropagationTargets }
+
+  - it: refuses to open sign-up, which stays closed until the API is live
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.signUpEnabled: true
+    asserts:
+      - failedTemplate: { errorPattern: signUpEnabled }
 
   - it: refuses an unknown setting
     values:

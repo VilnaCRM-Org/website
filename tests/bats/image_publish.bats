@@ -68,6 +68,14 @@ setup() {
   [ "$output" = "COSIGN_PASSWORD,COSIGN_PRIVATE_KEY" ]
 }
 
+@test "publish.yml passes the signing key by name, because GitHub gives the environment's value only then" {
+  [ "$(jq -r '.jobs.publish.secrets.COSIGN_PRIVATE_KEY' "$PUBLISH_DOC")" = '${{ secrets.COSIGN_PRIVATE_KEY }}' ]
+  [ "$(jq -r '.jobs.publish.secrets.COSIGN_PASSWORD' "$PUBLISH_DOC")" = '${{ secrets.COSIGN_PASSWORD }}' ]
+  # No other workflow may read the key: it would have to exist outside the environment.
+  run grep -rlE 'COSIGN_(PRIVATE_KEY|PASSWORD)' "$PROJECT_ROOT/.github"
+  [ "$output" = "$PUBLISH" ]
+}
+
 @test "the website carries no promote or release-PR workflow (org-owned)" {
   [ ! -e "$PROJECT_ROOT/.github/workflows/promote.yml" ]
   [ ! -e "$PROJECT_ROOT/.github/workflows/release-pr.yml" ]

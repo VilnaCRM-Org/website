@@ -10,10 +10,14 @@ vilna-service:
   replicas: 1
   priorityClassName: vilna-test
   canary:
+    # At most 80 % and under 40 minutes in total (docs/helm-chart.md, Rollout).
     steps:
       - setWeight: 50
-      - pause:
-          duration: 60s
+      - analysis:
+          templates:
+            - templateName: error-rate
+            - templateName: latency-p95
+            - templateName: restarts
   # Same content on both hosts, no redirect (WEB-FR-50).
   httpRoute:
     hostnames:

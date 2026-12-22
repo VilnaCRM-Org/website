@@ -342,17 +342,23 @@ only teach people to ignore the alert). The pinned org workflow cannot publish y
 hard-codes an empty cosign public key and fails closed on GHCR until the org owner provisions
 it (O1/S6.3). To switch it on:
 
-1. Land the org change that carries the cosign public key and gives the publishing job its
+1. Merge the chart (website #583) first. Until then the image names `http://mockoon:8080`, an address
+   of the test stacks, on `/swagger`.
+2. Land the org change that carries the cosign public key and gives the publishing job its
    protected, main-only `environment` (S6.3), and store `COSIGN_PRIVATE_KEY` and
-   `COSIGN_PASSWORD` in that environment of this repository. Never create them earlier as
+   `COSIGN_PASSWORD` in the environment `publish` of this repository. Never create them as
    repository or organisation secrets: any workflow of a branch could read them
-   (bootstrap-infrastructure `docs/service-publish.md`, "Owner key set-up"). Then bump the
-   `service-publish.yml@<sha>` pin in `publish.yml` together with `SIGNER_REF` in the smoke job
-   to that commit.
-2. Set the repository variable `WEBSITE_PUBLISH_ENABLED=true`.
-3. Add `publish` to the `workflow_run.workflows` list of `ci-health-alerts.yml`, so a failed
+   (bootstrap-infrastructure `docs/service-publish.md`, "Owner key set-up").
+3. In one change of `publish.yml`: move the `service-publish.yml@<sha>` pin and `SIGNER_REF` in the
+   smoke job to that commit, and add the inputs `chart: deploy/chart` and
+   `build-args: COMMIT_SHA=${{ github.sha }}`. The pinned commit packages this chart wrongly and does
+   not know `build-args`. Keep the two lines under `secrets:`. GitHub hands a called workflow an
+   environment secret only if the caller names it
+   ([GitHub docs](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)).
+4. Set the repository variable `WEBSITE_PUBLISH_ENABLED=true`. Not earlier.
+5. Add `publish` to the `workflow_run.workflows` list of `ci-health-alerts.yml`, so a failed
    sign, push or smoke test reaches someone.
-4. Re-run the workflow on `main` and check the smoke job (`cosign verify`, then
+6. Re-run the workflow on `main` and check the smoke job (`cosign verify`, then
    `scripts/ci/test-image.sh` on the digest).
 
 ### Gaps against the org workflows
@@ -382,7 +388,8 @@ deploy/chart/release.yaml>`. Until then retention runs only for local and manual
   still recorded outside the image (the `org.opencontainers.image.revision` label and the SLSA
   provenance of the org workflow). Needed: the `build-args` input, then the caller passes
   `COMMIT_SHA=${{ github.sha }}`. `build-served-root-image.sh` accepts only `unknown` or a
-  40-character lowercase SHA, and writes `version.json` JSON-encoded.
+  40-character lowercase SHA, and writes `version.json` JSON-encoded. The server answers it with
+  `Cache-Control: no-store`, because the promotion to prod reads the running commit there.
 - **No release trigger or promote.** `release-pr.yml` and `promote.yml` do not exist in
   bootstrap-infrastructure, so the release-trigger job of T19.7.10 is not written (it would
   dispatch a workflow that is not there) and nothing writes `deploy/chart/release.yaml`.

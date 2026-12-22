@@ -15,6 +15,15 @@ vilna-service:
       port: 8080
       containerPort: 8080
       protocol: TCP
+  # The gateway sends the share of a step to the new version and counts the requests of each version.
+  # The analysis steps are in the values of the environment.
+  canary:
+    trafficRouting:
+      enabled: true
+  # minRequestRate has no default, and the chart does not render without it: a rollout with less
+  # traffic than that proves nothing (docs/helm-chart.md, Rollout).
+  analysis:
+    enabled: true
   # static-web-server would serve its metrics on the public port.
   metrics:
     enabled: false

@@ -797,3 +797,14 @@ Iteration-2 nits (not blocking): the switch-on steps must also flip the bats tes
 publish is off; the `build-image` error should say the aborted flag is needed in addition to the
 end-of-service time; the shared docker stub in `tests/bats/test_helper.bash` drains stdin and hangs
 under a held-open pipe (pre-existing; CI is unaffected).
+
+## Release flow (2026-12-22, website#583 and its follow-up)
+
+- The PRD has a sixth amendment: no 304 through the gateway, `no-store` on `/version.json`, a measured
+  canary. The epics file lists the tasks of S19.5 that moved, and why S19.7 stays open.
+- `minRequestRate` is missing on purpose. The chart does not render until the measured value is in.
+- `publish.yml` keeps its two secrets by name. GitHub gives a called workflow an environment secret
+  only if the caller names it.
+- Not done here: the new pin of `service-publish.yml` with `chart` and `build-args`
+  (bootstrap-infrastructure#868) and the caller of `service-ci.yml` (bootstrap-infrastructure#866).
+  Both need a commit on `main` of that repository.
