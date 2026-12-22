@@ -16,7 +16,7 @@ jobs:
   build-artifact:
     # Not path-filtered: any change can break the production static export.
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       # ECR Public refuses anonymous pulls once GitHub's shared runners exhaust
       # its per-IP quota; this makes the image builds below fetch any refused
@@ -52,3 +52,69 @@ jobs:
       # same `out/` would only cost time, not catch anything new.
       - name: Validate the export
         run: bash scripts/ci/validate-build-artifact.sh out
+
+      # S19.3 (docs/serving.md, WEB-FR-8 to 15, WEB-FR-18): the static server of the production
+      # image is configured by generated files (config/serving/*, guarded by `make lint`), and
+      # its served root is the allow-listed subset of the export this job just built. The
+      # steps below prove the pair live: `build-served-root` filters `out/` into
+      # .serving/site and verifies the listing, `start-serving` runs the pinned
+      # static-web-server and the Traefik edge in front of it from
+      # docker-compose.serving.yml, and the `serving` Playwright project (request-only, no
+      # browser) drives the regression and hostile-path tables against both layers.
+      # Playwright runs on the runner, not in a container, because the stack publishes on the
+      # runner's loopback; it needs node_modules, hence the install here.
+      - name: Build the served root from the export
+        run: make build-served-root
+
+      - name: Cache Bun cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('.nvmrc') }}-${{ hashFiles('**/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-${{ hashFiles('.nvmrc') }}-
+
+      - name: Setup Bun and install dependencies
+        run: |
+          # Install the exact Bun pinned in package.json's packageManager field,
+          # so the version is declared in exactly one place. Corepack does not
+          # manage Bun, so it is installed globally via `npm install -g`.
+          npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
+          bun install --frozen-lockfile
+
+      # Both images are pulled by digest from registries that rate-limit anonymous pulls from
+      # the shared runner pool (ghcr.io, ECR Public), so a failed bring-up is retried after a
+      # pause; the tests below are never retried.
+      - name: Start the static server and its edge
+        run: |
+          set -uo pipefail
+          for attempt in 1 2 3; do
+            if make start-serving; then
+              exit 0
+            fi
+            echo "::warning::start-serving attempt $attempt failed; retrying after a pause"
+            make stop-serving || true
+            sleep $((attempt * 20))
+          done
+          echo "::error::start-serving failed three times"
+          exit 1
+
+      - name: Test the static server and its edge
+        run: make test-serving
+
+      # The spec records the answers it observed (Q9 methods, Q3 encoded spellings, Q8
+      # encodings) so the observed behaviour is reviewable beyond pass or fail.
+      - name: Upload the observed serving answers
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: serving-observed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            test-results/serving-observed.json
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Stop the static server and its edge
+        if: always()
+        run: make stop-serving

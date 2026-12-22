@@ -1,0 +1,54 @@
+# Container test of the static-web-server image on every pull request (S19.7, issue #586): builds
+# the Dockerfile's last stage for linux/amd64 and runs it the way the cluster does (read-only
+# root, uid 65532, capabilities dropped), then runs the serving spec against it
+# (scripts/ci/test-image.sh, docs/serving.md "The image"). Publishing is publish.yml.
+# No path filter: the Dockerfile copies the whole repository as its build context (site sources,
+# lockfile, dependencies), so any change can change the image.
+name: image testing
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: static-web-server image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      # ECR Public refuses anonymous pulls once GitHub's shared runners exhaust its per-IP quota;
+      # the build stage's node base then comes from its digest-identical mirror (ADR 0014).
+      ECR_MIRROR: probe
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+
+      # The exact Bun pinned in package.json's packageManager field (one place declares it).
+      - name: Install the test runner
+        run: |
+          npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
+          bun install --frozen-lockfile
+
+      # No predecessor: a pull request has no rollout-completion record to close the lineage
+      # head's open entry with, so the image holds only its own chunks (docs/serving.md).
+      - name: Build the image
+        run: make build-image SERVING_PREDECESSOR=
+
+      - name: Test the image
+        run: make test-image

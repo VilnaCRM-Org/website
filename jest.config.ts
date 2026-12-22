@@ -128,6 +128,14 @@ const CLIENT_COVERAGE_THRESHOLD = {
   // makes the criterion fail in both directions — an uncovered branch AND a run
   // that never loads the module at all.
   './scripts/verifyUiToolkit.mjs': { branches: 100, functions: 100, lines: 100, statements: 100 },
+  // The static-server configuration generator and the served-root builder (S19.3) decide
+  // what the production origin serves and what it keeps for rollback, so each is held to
+  // 100% on its own by the same path-keyed mechanism. Both are loaded by their unit specs
+  // under src/test/unit/serving, which run in this client suite (UNIT_GLOB), so the v8
+  // provider collects them without any `collectCoverageFrom`. The B2 assertion of
+  // scripts/ci/lint-prod-guardrails.mjs fails when either key is dropped or lowered.
+  './scripts/ci/serving-config.mjs': { branches: 100, functions: 100, lines: 100, statements: 100 },
+  './scripts/ci/served-root.mjs': { branches: 100, functions: 100, lines: 100, statements: 100 },
 };
 
 const SERVER_COVERAGE_THRESHOLD = {

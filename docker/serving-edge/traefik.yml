@@ -1,0 +1,23 @@
+# Static configuration of the local edge (S19.3, WEB-FR-11 to 13). Traefik ignores
+# CLI flags when this file exists, so everything is declared here.
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false
+
+entryPoints:
+  web:
+    address: ':8081'
+
+providers:
+  file:
+    filename: /etc/traefik/dynamic.yml
+    # No file watching: the dynamic file is bind-mounted as a single file, which a watcher
+    # follows poorly once the generator replaces it. `make start-serving` recreates the
+    # containers instead, so a regenerated edge-dynamic.yml is always read at start.
+    watch: false
+
+api:
+  dashboard: false
+
+log:
+  level: INFO

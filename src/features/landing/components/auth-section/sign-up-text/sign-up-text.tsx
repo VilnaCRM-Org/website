@@ -9,11 +9,23 @@ import { SocialList } from '../social-list';
 
 import styles from './styles';
 
-function SignUpText({ socialLinks }: { socialLinks: SocialLink[] }): React.ReactElement {
+function SignUpText({
+  socialLinks,
+  headingId,
+}: {
+  socialLinks: SocialLink[];
+  headingId: string;
+}): React.ReactElement {
   const { t } = useTranslation();
   return (
     <Box sx={styles.textWrapper}>
-      <UiTypography variant="h2" component="h2" sx={styles.title} id="signUp">
+      <UiTypography
+        variant="h2"
+        component="h2"
+        sx={styles.title}
+        id={headingId}
+        suppressHydrationWarning
+      >
         <Trans i18nKey="sign_up.main_heading" />
         <UiTypography variant="h2" component="span" sx={styles.titleVilnaCRM}>
           &nbsp;

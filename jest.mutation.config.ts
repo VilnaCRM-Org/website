@@ -6,7 +6,7 @@ const createJestConfig = nextJest({ dir: './' });
 /**
  * The test set Stryker runs against, chosen by `MUTATION_SCOPE` (#345).
  *
- * The `curated` scope mutates four hand-picked files, so it names their four
+ * The `curated` scope mutates a few hand-picked files, so it names their
  * specs directly and stays fast. The `changed` and `full` scopes mutate files
  * chosen at run time, so they need the whole client layer available — a mutant
  * whose only killer lives in a spec Jest was never told to collect would be
@@ -19,6 +19,9 @@ const CURATED_TESTS = [
   '<rootDir>/src/test/unit/normalizeLink.test.ts',
   '<rootDir>/src/test/unit/password-validation.test.ts',
   '<rootDir>/src/test/unit/swagger/use-swagger.test.ts',
+  '<rootDir>/src/test/unit/serving/serving-config.test.ts',
+  '<rootDir>/src/test/unit/serving/served-root.test.ts',
+  '<rootDir>/src/test/unit/serving/served-root-cli.test.ts',
 ];
 
 const CLIENT_LAYER_TESTS = [

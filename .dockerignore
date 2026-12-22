@@ -28,3 +28,5 @@ storybook-static
 # image isn't polluted with the base branch's sources (which would otherwise be
 # type-checked against head modules and can break `next build`).
 base/
+# Generated static-server root (make build-served-root) must not bloat the build context.
+.serving

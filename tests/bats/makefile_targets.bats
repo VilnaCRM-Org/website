@@ -1314,12 +1314,12 @@ STUB
 # `make render-runtime-config` with no override today, confirmed against a real `make -n`
 # run of this exact target; docker-compose.test.yml's "prod" service deliberately does
 # NOT rely on this Make-resolved value for exactly this reason (see that file's comment).
-@test "render-runtime-config forwards the six RUNTIME_* vars through env in the default container executor" {
+@test "render-runtime-config forwards the seven RUNTIME_* vars through env in the default container executor" {
   reset_command_log
 
   run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
   [ "$status" -eq 0 ]
-  assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
+  assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_SIGN_UP_ENABLED=true RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
 }
 
 # Issue #571 pass 19 item 1: before the fix above, a shell `export RUNTIME_*=...` had no
@@ -1336,6 +1336,17 @@ STUB
   [ "$status" -eq 0 ]
   assert_log_contains 'RUNTIME_GRAPHQL_API_URL=https://staging.example/graphql'
   run grep -F 'RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "a shell-exported RUNTIME_SIGN_UP_ENABLED beats the .env default and reaches the container" {
+  reset_command_log
+  export RUNTIME_SIGN_UP_ENABLED='false'
+
+  run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
+  [ "$status" -eq 0 ]
+  assert_log_contains 'RUNTIME_SIGN_UP_ENABLED=false'
+  run grep -F 'RUNTIME_SIGN_UP_ENABLED=true' "$COMMAND_LOG"
   [ "$status" -ne 0 ]
 }
 
@@ -1795,3 +1806,250 @@ JSON
   ! grep -q -- 'up -d' "$COMMAND_LOG"
 }
 
+
+# --- S19.3 static-server configuration and local serving stack (docs/serving.md) -------------
+
+@test "generate-serving-config writes with host-side node and verifies under SERVING_CONFIG_CHECK" {
+  reset_command_log
+  run_make_target generate-serving-config
+  [ "$status" -eq 0 ]
+  assert_log_contains 'node scripts/ci/generate-serving-config.mjs'
+  run grep -- '--check' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+  # Host-only like generate-sitemap: no container, no package manager.
+  run grep -E 'docker|bun' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+
+  # GNU Make would take a trailing `--check` as its own option, so the verify-only mode is
+  # reachable through the variable only, and only for the recognised spellings.
+  reset_command_log
+  run_make_target generate-serving-config SERVING_CONFIG_CHECK=1
+  [ "$status" -eq 0 ]
+  assert_log_contains 'node scripts/ci/generate-serving-config.mjs --check'
+
+  reset_command_log
+  run_make_target generate-serving-config SERVING_CONFIG_CHECK=maybe
+  [ "$status" -eq 0 ]
+  run grep -- '--check' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "lint-serving-config always runs the generator in verify-only mode" {
+  reset_command_log
+  run_make_target lint-serving-config
+  [ "$status" -eq 0 ]
+  assert_log_contains 'node scripts/ci/generate-serving-config.mjs --check'
+  # The compose check parses YAML with js-yaml, so the gate runs through the dev container
+  # like lint-workflow-pins and works on a runner with no host node_modules.
+  assert_log_contains 'docker'
+}
+
+@test "lint-serving-config is part of lint and CI_LINT_TARGETS, the writer is not" {
+  run grep -E '^lint:.*lint-serving-config' "$PROJECT_ROOT/Makefile"
+  [ "$status" -eq 0 ]
+  run grep -E '^CI_LINT_TARGETS .*lint-serving-config' "$PROJECT_ROOT/Makefile"
+  [ "$status" -eq 0 ]
+  # A gate that rewrites the artefact it checks cannot fail.
+  run grep -E '^(lint|CI_LINT_TARGETS)[ :].*generate-serving-config' "$PROJECT_ROOT/Makefile"
+  [ "$status" -ne 0 ]
+
+  run_make_target ci-lint
+  [ "$status" -eq 0 ]
+  assert_output_contains '===== lint-serving-config ====='
+}
+
+@test "build-served-root clears the destination and builds from out/ with an explicit release identity" {
+  mkdir -p "$MAKEFILE_SANDBOX/out" "$MAKEFILE_SANDBOX/.serving/site"
+  : > "$MAKEFILE_SANDBOX/.serving/site/leftover.txt"
+  : > "$MAKEFILE_SANDBOX/.serving/retention-manifest.json"
+  reset_command_log
+
+  run_make_target build-served-root SERVING_RELEASE=abc123 SERVING_RELEASE_DATE=2026-12-20T10:00:00Z
+  [ "$status" -eq 0 ]
+  # The CLI refuses a non-empty destination, so a previous build must be gone.
+  [ ! -e "$MAKEFILE_SANDBOX/.serving/site/leftover.txt" ]
+  # A stale manifest must not survive a build that fails before writing its own.
+  [ ! -e "$MAKEFILE_SANDBOX/.serving/retention-manifest.json" ]
+  assert_log_contains 'node scripts/ci/build-served-root.mjs out .serving/site --manifest .serving/retention-manifest.json --release abc123 --release-date 2026-12-20T10:00:00Z'
+}
+
+@test "build-served-root refuses an output that overlaps the export and deletes nothing" {
+  mkdir -p "$MAKEFILE_SANDBOX/out/nested" "$MAKEFILE_SANDBOX/.serving"
+  : > "$MAKEFILE_SANDBOX/out/index.html"
+  : > "$MAKEFILE_SANDBOX/out/nested/a.js"
+  : > "$MAKEFILE_SANDBOX/.serving/retention-manifest.json"
+  # A second way to spell the sandbox: the overlap has to be found through the link.
+  ln -s . "$MAKEFILE_SANDBOX/alias"
+
+  local overlap
+  for overlap in \
+    SERVING_SITE=out SERVING_SITE=./out/ SERVING_SITE=.serving/../out SERVING_SITE=out/nested \
+    SERVING_SITE=alias/out "SERVING_SITE=$MAKEFILE_SANDBOX" SERVING_SITE=. SERVING_SITE=out/.. \
+    SERVING_SITE= SERVING_MANIFEST=out SERVING_MANIFEST=out/index.html; do
+    reset_command_log
+    run_make_target build-served-root SERVING_RELEASE=abc123 \
+      SERVING_RELEASE_DATE=2026-12-20T10:00:00Z "$overlap"
+    [ "$status" -ne 0 ]
+    assert_output_contains 'clear-served-root:'
+    [ -f "$MAKEFILE_SANDBOX/out/index.html" ]
+    [ -f "$MAKEFILE_SANDBOX/out/nested/a.js" ]
+    # The refusal comes before the first deletion, whichever output it is about.
+    [ -f "$MAKEFILE_SANDBOX/.serving/retention-manifest.json" ]
+    run grep -F 'build-served-root.mjs' "$COMMAND_LOG"
+    [ "$status" -ne 0 ]
+  done
+}
+
+@test "build-served-root still clears a separate destination, a sibling that shares the prefix included" {
+  mkdir -p "$MAKEFILE_SANDBOX/out" "$MAKEFILE_SANDBOX/out-site"
+  : > "$MAKEFILE_SANDBOX/out/index.html"
+  : > "$MAKEFILE_SANDBOX/out-site/leftover.txt"
+  reset_command_log
+
+  run_make_target build-served-root SERVING_RELEASE=abc123 \
+    SERVING_RELEASE_DATE=2026-12-20T10:00:00Z SERVING_SITE=out-site
+  [ "$status" -eq 0 ]
+  [ ! -e "$MAKEFILE_SANDBOX/out-site" ]
+  [ -f "$MAKEFILE_SANDBOX/out/index.html" ]
+  assert_log_contains 'node scripts/ci/build-served-root.mjs out out-site'
+}
+
+@test "build-served-root derives the release identity from HEAD when none is supplied" {
+  mkdir -p "$MAKEFILE_SANDBOX/out"
+  git -C "$MAKEFILE_SANDBOX" init -q
+  GIT_AUTHOR_DATE='2026-12-20T10:00:00+02:00' GIT_COMMITTER_DATE='2026-12-20T10:00:00+02:00' \
+    git -C "$MAKEFILE_SANDBOX" -c user.name=t -c user.email=t@example.test -c commit.gpgsign=false \
+    commit -q --allow-empty -m release
+  local head
+  head="$(git -C "$MAKEFILE_SANDBOX" rev-parse HEAD)"
+  reset_command_log
+
+  run_make_target build-served-root
+  [ "$status" -eq 0 ]
+  # The commit date is rendered in UTC whatever the author's offset was.
+  assert_log_contains "--release $head --release-date 2026-12-20T08:00:00Z"
+}
+
+@test "build-served-root refuses to run without an export or without a release identity" {
+  reset_command_log
+  run_make_target build-served-root SERVING_RELEASE=abc123 SERVING_RELEASE_DATE=2026-12-20T10:00:00Z
+  [ "$status" -ne 0 ]
+  assert_output_contains 'out/ is missing'
+  run grep -F 'build-served-root.mjs' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+
+  mkdir -p "$MAKEFILE_SANDBOX/out"
+  run_make_target build-served-root SERVING_RELEASE= SERVING_RELEASE_DATE=
+  [ "$status" -ne 0 ]
+  assert_output_contains 'pass SERVING_RELEASE and SERVING_RELEASE_DATE'
+  run grep -F 'build-served-root.mjs' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "start-serving brings the stack up and waits on /health of the server and on a real page of the edge" {
+  mkdir -p "$MAKEFILE_SANDBOX/.serving/site"
+  reset_command_log
+
+  run_make_target start-serving
+  [ "$status" -eq 0 ]
+  assert_log_contains 'docker compose -f docker-compose.serving.yml up -d'
+  assert_log_contains 'docker compose -f docker-compose.serving.yml up -d --force-recreate'
+  # Every probe is bounded, so a listener that accepts and never answers cannot hang the wait.
+  assert_log_contains 'curl -fsS --connect-timeout 5 --max-time 10 http://127.0.0.1:18080/health'
+  assert_log_contains 'curl -fsS --connect-timeout 5 --max-time 10 http://127.0.0.1:18081/robots.txt'
+  # The stack creates no network, so no network target may sit in front of it.
+  run grep -E 'network' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "start-serving needs a built served root and dumps the logs when a layer never answers" {
+  run_make_target start-serving
+  [ "$status" -ne 0 ]
+  assert_output_contains 'run '\''make build-served-root'\'' first'
+
+  mkdir -p "$MAKEFILE_SANDBOX/.serving/site"
+  cat > "$STUB_BIN_DIR/curl" <<'STUB'
+#!/usr/bin/env bash
+printf 'curl %s\n' "$*" >> "${COMMAND_LOG:?}"
+exit 22
+STUB
+  reset_command_log
+
+  run_make_target start-serving SERVING_WAIT_TRIES=2
+  [ "$status" -ne 0 ]
+  assert_output_contains 'http://127.0.0.1:18080/health did not answer after 2 tries'
+  assert_log_contains 'docker compose -f docker-compose.serving.yml logs --no-color'
+}
+
+@test "start-serving hands the site and host-port overrides to compose and probes the same ports" {
+  mkdir -p "$MAKEFILE_SANDBOX/custom/site"
+  cat > "$STUB_BIN_DIR/docker" <<'STUB'
+#!/usr/bin/env bash
+printf 'docker %s SITE=%s DIRECT=%s EDGE=%s\n' "$*" "${SERVING_SITE_ABS:-}" "${SERVING_DIRECT_PORT:-}" "${SERVING_EDGE_PORT:-}" >> "${COMMAND_LOG:?}"
+STUB
+  chmod +x "$STUB_BIN_DIR/docker"
+  reset_command_log
+
+  run_make_target start-serving SERVING_SITE=custom/site SERVING_DIRECT_PORT=19080 SERVING_EDGE_PORT=19081
+  [ "$status" -eq 0 ]
+  # A bare relative path would be a named volume to compose, so it receives the absolute one.
+  assert_log_contains "up -d --force-recreate SITE=$MAKEFILE_SANDBOX/custom/site DIRECT=19080 EDGE=19081"
+  ! grep -q -- 'SITE=custom/site' "$COMMAND_LOG"
+  assert_log_contains 'http://127.0.0.1:19080/health'
+  assert_log_contains 'http://127.0.0.1:19081/robots.txt'
+
+  # The defaults reach compose too, so the file's own `:-` fallbacks are never the only source.
+  reset_command_log
+  mkdir -p "$MAKEFILE_SANDBOX/.serving/site"
+  run_make_target start-serving
+  [ "$status" -eq 0 ]
+  assert_log_contains "SITE=$MAKEFILE_SANDBOX/.serving/site DIRECT=18080 EDGE=18081"
+}
+
+@test "serving release and URL inputs do not leak through the Makefile export or the environment" {
+  # The bare `export` of the Makefile would hand the release identity and the URLs to nested
+  # makes (`make test-bats`), pinning the recipes that bats then tests.
+  run env SERVING_RELEASE=leak SERVING_RELEASE_DATE=leak SERVING_DIRECT_URL=http://leak SERVING_EDGE_URL=http://leak \
+    make -C "$MAKEFILE_SANDBOX" --eval 'show-env: ; @env' show-env
+  [ "$status" -eq 0 ]
+  run grep -E '^SERVING_(RELEASE|RELEASE_DATE|DIRECT_URL|EDGE_URL)=' <<<"$output"
+  [ "$status" -ne 0 ]
+
+  # The host ports and the absolute site path reach compose on its own command line, never
+  # through the environment of a nested make, whether they come from the environment or from
+  # the command line.
+  run env SERVING_DIRECT_PORT=19000 SERVING_EDGE_PORT=19001 \
+    make -C "$MAKEFILE_SANDBOX" --eval 'show-env: ; @env' show-env SERVING_SITE=custom/site
+  [ "$status" -eq 0 ]
+  run grep -E '^SERVING_(DIRECT_PORT|EDGE_PORT|SITE_ABS|SITE)=' <<<"$output"
+  [ "$status" -ne 0 ]
+
+  # The URLs are derived from the ports, whatever the environment says.
+  run env SERVING_DIRECT_URL=http://leak SERVING_EDGE_URL=http://leak \
+    make -C "$MAKEFILE_SANDBOX" test-serving -n SERVING_DIRECT_PORT=19080
+  [ "$status" -eq 0 ]
+  assert_output_contains 'SERVING_DIRECT_URL="http://127.0.0.1:19080"'
+  assert_output_contains 'SERVING_EDGE_URL="http://127.0.0.1:18081"'
+}
+
+@test "stop-serving takes the serving compose project down" {
+  reset_command_log
+  run_make_target stop-serving
+  [ "$status" -eq 0 ]
+  assert_log_contains 'docker compose -f docker-compose.serving.yml down'
+}
+
+@test "test-serving runs the serving Playwright project against the published URLs" {
+  reset_command_log
+  run_make_target test-serving
+  [ "$status" -eq 0 ]
+  assert_log_contains 'playwright test ./src/test/serving --project=serving'
+
+  # The environment reaches the runner (a dry run shows the whole command line), and an
+  # override of the URLs, as the k3d run of S19.5 does, replaces both defaults.
+  run_make_target test-serving -n SERVING_EDGE_URL=http://edge.example:9000
+  [ "$status" -eq 0 ]
+  assert_output_contains 'SERVING_DIRECT_URL="http://127.0.0.1:18080"'
+  assert_output_contains 'SERVING_EDGE_URL="http://edge.example:9000"'
+  assert_output_contains 'SERVING_SITE_ROOT=".serving/site"'
+}

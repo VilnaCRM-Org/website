@@ -205,7 +205,11 @@ run_make_target() {
   local target="$1"
   shift
 
+  # A parent make (`make test-bats`) exports its own SERVING_* values; the recipes under test
+  # must see only what the test passes.
   run env \
+    -u SERVING_RELEASE -u SERVING_RELEASE_DATE -u SERVING_DIRECT_URL -u SERVING_EDGE_URL \
+    -u SERVING_SITE -u SERVING_SITE_ABS -u SERVING_DIRECT_PORT -u SERVING_EDGE_PORT \
     PATH="$STUB_BIN_DIR:$PATH" \
     COMMAND_LOG="$COMMAND_LOG" \
     make -C "$MAKEFILE_SANDBOX" "$target" BIN_DIR="$STUB_BIN_DIR" "$@"

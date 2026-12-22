@@ -4,12 +4,27 @@ import { useTranslation } from 'react-i18next';
 import SwaggerUI from 'swagger-ui-react';
 
 import { UiButton, UiTypography } from '@/components';
+import { useSignUpEnabled } from '@/hooks/use-sign-up-enabled';
 
 import useSwagger from '../../hooks/useSwagger';
 import { Loading } from '../loading';
 
+import { hideAuthorizePlugin } from './hide-authorize';
 import { swaggerPlugins } from './plugins';
 import styles from './styles';
+
+type SubmitMethods = NonNullable<React.ComponentProps<typeof SwaggerUI>['supportedSubmitMethods']>;
+
+const SUBMIT_METHODS: SubmitMethods = [
+  'get',
+  'put',
+  'post',
+  'delete',
+  'options',
+  'head',
+  'patch',
+  'trace',
+];
 
 function LoadError({
   onRetry,
@@ -47,6 +62,7 @@ function LoadError({
 function ApiDocumentation(): React.ReactElement {
   const { t } = useTranslation();
   const { swaggerContent, error, loading, retry } = useSwagger();
+  const signUpEnabled: boolean = useSignUpEnabled();
   const [retried, setRetried] = useState<boolean>(false);
 
   const handleRetry: () => void = (): void => {
@@ -62,7 +78,12 @@ function ApiDocumentation(): React.ReactElement {
       {loading && <Loading />}
       {error && <LoadError onRetry={handleRetry} focusRetry={retried} />}
       {swaggerContent ? (
-        <SwaggerUI spec={swaggerContent} plugins={swaggerPlugins} defaultModelsExpandDepth={-1} />
+        <SwaggerUI
+          spec={swaggerContent}
+          plugins={signUpEnabled ? swaggerPlugins : [...swaggerPlugins, hideAuthorizePlugin]}
+          defaultModelsExpandDepth={-1}
+          supportedSubmitMethods={signUpEnabled ? SUBMIT_METHODS : []}
+        />
       ) : null}
     </Box>
   );

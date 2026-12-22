@@ -47,7 +47,7 @@
     "unlimited_subtitle": "Unlimited customization options or ease of use -",
     "business_subtitle": "we've made it easy for any business to manage sales",
     "button_text": "Try it out",
-    "aria_label": "Link to registration",
+    "aria_label": "Go to the sign-up section",
     "headers": {
       "header_open_source": "Open source",
       "header_ease_of_setup": "Ease of setup",
@@ -80,7 +80,7 @@
     "heading_secondary": "Our CRM is ideal if you:",
     "card_text_title": "A private entrepreneur is a psychologist, tutor or dropshipper",
     "card_text_business": "Medium-scale local project - online courses, design studio or small outsourcing",
-    "aria_label": "Link to registration"
+    "aria_label": "Go to the sign-up section"
   },
   "unlimited_possibilities": {
     "main_heading_text": "Limitless",
@@ -171,6 +171,10 @@
         "label": "Leave this field empty"
       },
       "error_text": "There was an error. Please check again"
+    },
+    "closed": {
+      "heading": "Registration will open later",
+      "text": "Thank you for your interest in VilnaCRM."
     }
   },
   "notifications": {

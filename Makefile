@@ -18,6 +18,8 @@ RUNTIME_ANALYTICS_ID_ORIGIN              := $(origin RUNTIME_ANALYTICS_ID)
 RUNTIME_ANALYTICS_ID_EXPORTED_VALUE      := $(value RUNTIME_ANALYTICS_ID)
 RUNTIME_TRACE_PROPAGATION_TARGETS_ORIGIN         := $(origin RUNTIME_TRACE_PROPAGATION_TARGETS)
 RUNTIME_TRACE_PROPAGATION_TARGETS_EXPORTED_VALUE := $(value RUNTIME_TRACE_PROPAGATION_TARGETS)
+RUNTIME_SIGN_UP_ENABLED_ORIGIN           := $(origin RUNTIME_SIGN_UP_ENABLED)
+RUNTIME_SIGN_UP_ENABLED_EXPORTED_VALUE   := $(value RUNTIME_SIGN_UP_ENABLED)
 RUNTIME_ENVIRONMENT_ORIGIN               := $(origin RUNTIME_ENVIRONMENT)
 RUNTIME_ENVIRONMENT_EXPORTED_VALUE       := $(value RUNTIME_ENVIRONMENT)
 
@@ -52,6 +54,9 @@ RUNTIME_ANALYTICS_ID := $(RUNTIME_ANALYTICS_ID_EXPORTED_VALUE)
 endif
 ifneq (,$(filter environment%,$(RUNTIME_TRACE_PROPAGATION_TARGETS_ORIGIN)))
 RUNTIME_TRACE_PROPAGATION_TARGETS := $(RUNTIME_TRACE_PROPAGATION_TARGETS_EXPORTED_VALUE)
+endif
+ifneq (,$(filter environment%,$(RUNTIME_SIGN_UP_ENABLED_ORIGIN)))
+RUNTIME_SIGN_UP_ENABLED := $(RUNTIME_SIGN_UP_ENABLED_EXPORTED_VALUE)
 endif
 ifneq (,$(filter environment%,$(RUNTIME_ENVIRONMENT_ORIGIN)))
 RUNTIME_ENVIRONMENT := $(RUNTIME_ENVIRONMENT_EXPORTED_VALUE)
@@ -155,6 +160,8 @@ TEST_DIR_VISUAL             = $(TEST_DIR_BASE)/visual
 # a subfolder of e2e, so `make test-e2e` does not run the axe suite a second
 # time on every browser and shard.
 TEST_DIR_A11Y               = $(TEST_DIR_BASE)/a11y
+# Live-server spec of the static server and its edge (S19.3); its own Playwright project.
+TEST_DIR_SERVING            = $(TEST_DIR_BASE)/serving
 # The component-level half of the gate lives in the client Jest suite, so it
 # already runs under test-unit-client; this pattern lets `make test-a11y` run
 # just that spec.
@@ -339,7 +346,7 @@ NETWORK_NAME                = website-network
 # Dev-side lint and test phases are grouped so local developers and agents can
 # run the same CI stages as the pipeline. The parallel runners execute each
 # target concurrently, group their output, and aggregate exit codes.
-CI_LINT_TARGETS             = lint-next lint-tsc lint-md lint-api-versions lint-ui-toolkit lint-headers lint-prod-guardrails lint-pins lint-workflow-pins lint-placeholders
+CI_LINT_TARGETS             = lint-next lint-tsc lint-md lint-api-versions lint-ui-toolkit lint-headers lint-serving-config lint-prod-guardrails lint-pins lint-workflow-pins lint-placeholders
 CI_TEST_TARGETS             = ci-test-unit-client ci-test-unit-server ci-test-integration ci-test-contract
 CI_LINT_RUNNER              = ./scripts/ci/run-parallel.sh ci-lint
 CI_TEST_RUNNER              = ./scripts/ci/run-parallel.sh ci-test
@@ -701,6 +708,47 @@ build-out: $(ECR_MIRROR_PREREQ) ## Build production artifacts to ./out directory
 		'{version: $$version, commit: $$commit, builtAt: $$builtAt}' > ./out/version.json && \
 	echo "✅ Build artifacts extracted to ./out directory"
 
+# ===== The static-web-server image (S19.7, docs/serving.md "The image") =====
+# `build-image` builds the Dockerfile's LAST stage (the GHCR static-web-server image) for
+# linux/amd64 and loads it into the local daemon. The predecessor is the lineage head recorded
+# in the release file (the digest `release-pr.yml` last merged), pulled as the `predecessor`
+# build context so the image also carries the hashed chunks of the previous two builds; with no
+# release file, or SERVING_PREDECESSOR= (empty), the image holds only its own chunks. A
+# predecessor is the default locally and opt-in for pull-request builds: image-testing.yml
+# builds with SERVING_PREDECESSOR= because a PR has no rollout-completion record to give. Set
+# SERVING_PREDECESSOR to a `<ref>@sha256:<digest>` to build against another predecessor.
+# A predecessor needs SERVING_PREDECESSOR_END_OF_SERVICE, the instant it stopped serving pages
+# (ISO-8601, never guessed): `build-image` fails before invoking Docker without it. Add
+# SERVING_PREDECESSOR_ABORTED=1 when the predecessor never took user traffic (builder flag
+# `--predecessor-aborted`).
+# Host-only: it needs the host Docker and buildx.
+SERVING_IMAGE                ?= website-sws:local
+SERVING_IMAGE_REPOSITORY     ?= ghcr.io/vilnacrm-org/website
+SERVING_RELEASE_FILE         ?= deploy/chart/release.yaml
+# Read on first use and then fixed for the whole run, so the build context and the recorded
+# digest always come from the same read of the release file.
+SERVING_PREDECESSOR_DIGEST    = $(eval SERVING_PREDECESSOR_DIGEST := $(shell sed -n 's/^[[:space:]]*digest:[[:space:]]*\(sha256:[0-9a-f]\{64\}\)[[:space:]]*$$/\1/p' "$(SERVING_RELEASE_FILE)" 2>/dev/null | head -n 1))$(SERVING_PREDECESSOR_DIGEST)
+SERVING_PREDECESSOR          ?= $(if $(SERVING_PREDECESSOR_DIGEST),$(SERVING_IMAGE_REPOSITORY)@$(SERVING_PREDECESSOR_DIGEST))
+SERVING_PREDECESSOR_END_OF_SERVICE ?=
+SERVING_PREDECESSOR_ABORTED  ?=
+unexport SERVING_IMAGE SERVING_PREDECESSOR SERVING_PREDECESSOR_END_OF_SERVICE SERVING_PREDECESSOR_ABORTED
+
+build-image: $(ECR_MIRROR_PREREQ) ## Build the linux/amd64 static-web-server image $(SERVING_IMAGE) with the retained chunks of the previous builds (S19.7) — host-only
+	@[ -z "$(SERVING_PREDECESSOR)" ] || [ -n "$(SERVING_PREDECESSOR_END_OF_SERVICE)" ] || { echo "build-image: the predecessor $(SERVING_PREDECESSOR) needs SERVING_PREDECESSOR_END_OF_SERVICE=<ISO-8601 instant it stopped serving pages> (add SERVING_PREDECESSOR_ABORTED=1 if it never took user traffic), or build without one with SERVING_PREDECESSOR=" >&2; exit 1; }
+	docker buildx build --platform linux/amd64 --load -t "$(SERVING_IMAGE)" -f Dockerfile$(ECR_MIRROR_BUILD_FLAGS) \
+		--build-arg COMMIT_SHA=$$(git rev-parse HEAD 2>/dev/null || echo unknown) \
+		--build-arg SOURCE_DATE=$$(TZ=UTC git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd HEAD 2>/dev/null) \
+		$(if $(SERVING_PREDECESSOR),--build-context "predecessor=docker-image://$(SERVING_PREDECESSOR)" --build-arg "PREDECESSOR_DIGEST=$(lastword $(subst @, ,$(SERVING_PREDECESSOR)))" --build-arg "PREDECESSOR_END_OF_SERVICE=$(SERVING_PREDECESSOR_END_OF_SERVICE)" $(if $(SERVING_PREDECESSOR_ABORTED),--build-arg "PREDECESSOR_ABORTED=1")) \
+		.
+
+# Runs the image read-only as 65532 and probes it (scripts/ci/test-image.sh): declared user and
+# port, /health, the routes, then the serving spec against the container and a Traefik edge.
+# The script has port defaults of its own (18082/18083, beside a running `make start-serving`),
+# so only a port that the caller set, on the command line or in the environment, is passed on.
+SERVING_TEST_PORTS = $(foreach port,SERVING_DIRECT_PORT SERVING_EDGE_PORT,$(if $(filter environment command,$(origin $(port))),$(port)="$($(port))"))
+test-image: ## Run the container test against $(SERVING_IMAGE): read-only root, uid 65532, route probes, the serving spec (S19.7) — host-only
+	env $(SERVING_TEST_PORTS) bash scripts/ci/test-image.sh "$(SERVING_IMAGE)"
+
 # Host-only, CI-only (ECR_MIRROR=probe|always; see the ECR_MIRROR block above and
 # ADR 0014). Rewrites all three artifacts on every call and, unless
 # ECR_MIRROR_KEEP_VERDICTS=1, forgets the previous verdicts so a retry re-probes.
@@ -769,7 +817,95 @@ generate-routes: ## Regenerate config/routes.json from pages/ (issue #333) — h
 generate-sitemap: ## Regenerate public/sitemap.xml from config/routes.json (issue #339) — host-only; SITEMAP_CHECK=1 verifies instead of writing
 	@node scripts/ci/generate-sitemap.mjs $(if $(filter 1 true TRUE,$(SITEMAP_CHECK)),--check)
 
-.PHONY: lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config
+# ===== Static-server configuration and local serving stack (S19.3, docs/serving.md) =====
+# generate-serving-config WRITES config/serving/* from config/serving-policy.json,
+# config/routes.json and config/security-headers.json. Host-only like generate-sitemap above
+# (the compose check parses YAML with js-yaml, so it needs the host's node_modules; the
+# generator core itself imports nothing, which keeps build-served-root install-free), and the same Make-variable spelling of `--check` for the same
+# reason. Unlike the sitemap it IS gated: lint-serving-config is the verify-only run (it
+# writes nothing, so it cannot repair the artefact it checks) and belongs in `lint` and
+# CI_LINT_TARGETS; the writer itself never does. lint-serving-config needs js-yaml, so like
+# lint-workflow-pins it goes through the package manager and obeys EXEC_MODE.
+generate-serving-config: ## Regenerate config/serving/* (server config + 404 document) from the policy — host-only; SERVING_CONFIG_CHECK=1 verifies instead of writing (S19.3)
+	@node scripts/ci/generate-serving-config.mjs $(if $(filter 1 true TRUE,$(SERVING_CONFIG_CHECK)),--check)
+
+lint-serving-config: ## Fail when the committed config/serving/* differs from what the generator emits (S19.3)
+	@$(DEV_READY) $(PM_EXEC) node scripts/ci/generate-serving-config.mjs --check
+
+# The served root is the allow-listed subset of $(OUT_DIR) plus the retained hashed chunks of
+# earlier releases, with its listing verified and the retention manifest written beside it
+# (T19.3.5). The CLI refuses a non-empty destination, so the recipe clears it first
+# (clear-served-root.sh, which refuses a path that overlaps the export). The
+# release id and its date come from HEAD, overridable for a build outside a git checkout;
+# the predecessor flags of the CLI are added by the image build (S19.7), not here.
+SERVING_DIR            ?= .serving
+SERVING_SITE           ?= $(SERVING_DIR)/site
+SERVING_MANIFEST       ?= $(SERVING_DIR)/retention-manifest.json
+SERVING_RELEASE        ?= $(shell git rev-parse HEAD 2>/dev/null)
+SERVING_RELEASE_DATE   ?= $(shell TZ=UTC git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd HEAD 2>/dev/null)
+# The compose inputs travel on the command line (`env`), never through a bare `export`: an
+# exported SERVING_*_PORT would leak into nested makes (bats, test-bats) and pin the recipes
+# under test.
+SERVING_COMPOSE         = env SERVING_SITE_ABS="$(SERVING_SITE_ABS)" SERVING_DIRECT_PORT="$(SERVING_DIRECT_PORT)" SERVING_EDGE_PORT="$(SERVING_EDGE_PORT)" $(DOCKER_COMPOSE) -f docker-compose.serving.yml
+# Host ports of the two layers. docker-compose.serving.yml interpolates SERVING_SITE_ABS (the
+# absolute form of SERVING_SITE) and these ports, so an override reaches the stack and the readiness/spec URLs below alike. The URLs can
+# still be overridden alone to aim the spec at another deployment (the k3d run of S19.5).
+SERVING_DIRECT_PORT    ?= 18080
+SERVING_EDGE_PORT      ?= 18081
+# The URLs are plain `=` derived from the ports: the ports are the override point, and an
+# inherited SERVING_*_URL from a parent make (the bare `export` above) cannot pin them.
+SERVING_DIRECT_URL      = http://127.0.0.1:$(SERVING_DIRECT_PORT)
+SERVING_EDGE_URL        = http://127.0.0.1:$(SERVING_EDGE_PORT)
+# Compose resolves a relative bind source against its own project directory and treats a
+# bare `dir/site` (no `./`) as a named volume, so it gets the absolute path.
+SERVING_SITE_ABS        = $(abspath $(SERVING_SITE))
+unexport SERVING_SITE_ABS SERVING_DIRECT_PORT SERVING_EDGE_PORT
+# Release identity and URLs are recipe inputs only; the bare `export` must not leak them into
+# nested makes (bats, test-bats) where they would pin the recipes under test.
+unexport SERVING_RELEASE SERVING_RELEASE_DATE SERVING_DIRECT_URL SERVING_EDGE_URL SERVING_SITE
+SERVING_WAIT_TRIES     ?= 60
+# Bound each readiness probe, as wait-for-prod does: a listener that accepts and never answers
+# would otherwise block the first curl and SERVING_WAIT_TRIES would never be reached.
+SERVING_PROBE_CONNECT_TIMEOUT ?= 5
+SERVING_PROBE_MAX_TIME ?= 10
+
+build-served-root: ## Build the static-server root (.serving/site) and its retention manifest from ./out (S19.3) — host-only
+	@test -d "$(OUT_DIR)" || { echo "build-served-root: $(OUT_DIR)/ is missing; run 'make build-out' first" >&2; exit 1; }
+	@[ -n "$(SERVING_RELEASE)" ] && [ -n "$(SERVING_RELEASE_DATE)" ] || { echo "build-served-root: no git HEAD to name the release; pass SERVING_RELEASE and SERVING_RELEASE_DATE" >&2; exit 1; }
+	./scripts/ci/clear-served-root.sh "$(OUT_DIR)" "$(SERVING_SITE)" "$(SERVING_MANIFEST)"
+	node scripts/ci/build-served-root.mjs "$(OUT_DIR)" "$(SERVING_SITE)" --manifest "$(SERVING_MANIFEST)" --release "$(SERVING_RELEASE)" --release-date "$(SERVING_RELEASE_DATE)"
+
+# Host-only in either EXEC_MODE: the stack publishes on the host's loopback (compose creates
+# no network; docker-compose.serving.yml explains why), which neither the dev nor the
+# Playwright container can reach. /health is the server's own probe, asked of the direct layer
+# only: the edge hides it behind the 404 shape, so the edge is proven by a real page.
+start-serving: ## Start the local static server (127.0.0.1:18080) and its Traefik edge (127.0.0.1:18081), then wait for /health (direct) and /robots.txt (edge) (S19.3) — host-only
+	@test -d "$(SERVING_SITE)" || { echo "start-serving: $(SERVING_SITE)/ is missing; run 'make build-served-root' first" >&2; exit 1; }
+	$(SERVING_COMPOSE) up -d --force-recreate
+	@for probe in "$(SERVING_DIRECT_URL)/health" "$(SERVING_EDGE_URL)/robots.txt"; do \
+		tries=0; \
+		until curl -fsS --connect-timeout $(SERVING_PROBE_CONNECT_TIMEOUT) --max-time $(SERVING_PROBE_MAX_TIME) "$$probe" >/dev/null 2>&1; do \
+			tries=$$((tries + 1)); \
+			if [ "$$tries" -ge "$(SERVING_WAIT_TRIES)" ]; then \
+				echo "start-serving: $$probe did not answer after $(SERVING_WAIT_TRIES) tries" >&2; \
+				$(SERVING_COMPOSE) logs --no-color >&2 || true; \
+				exit 1; \
+			fi; \
+			sleep 1; \
+		done; \
+		echo "✅ $$probe"; \
+	done
+
+stop-serving: ## Stop the local static server and its edge (S19.3) — host-only
+	$(SERVING_COMPOSE) down
+
+# Request-only (raw node:http, no browser), so it runs with the host's Playwright runner
+# whatever EXEC_MODE says, against the URLs start-serving published. The spec records what
+# it observed in test-results/serving-observed.json.
+test-serving: ## Run the live-server regression spec against the local static server and edge (S19.3) — host-only (needs host node_modules and Playwright)
+	env SERVING_DIRECT_URL="$(SERVING_DIRECT_URL)" SERVING_EDGE_URL="$(SERVING_EDGE_URL)" SERVING_SITE_ROOT="$(SERVING_SITE)" $(PLAYWRIGHT_BIN) test $(TEST_DIR_SERVING) --project=serving
+
+.PHONY: build-image test-image lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
 
 # The user-service inventory invariant (issue #381, F4): every consumer of the
 # upstream contracts — the GraphQL schema behind the Apollo mock and the OpenAPI
@@ -922,6 +1058,7 @@ render-runtime-config: ## Render the runtime-config data block into RUNTIME_CONF
 		RUNTIME_SENTRY_TRACES_SAMPLE_RATE="$$RUNTIME_SENTRY_TRACES_SAMPLE_RATE" \
 		RUNTIME_ANALYTICS_ID="$$RUNTIME_ANALYTICS_ID" \
 		RUNTIME_TRACE_PROPAGATION_TARGETS="$$RUNTIME_TRACE_PROPAGATION_TARGETS" \
+		RUNTIME_SIGN_UP_ENABLED="$$RUNTIME_SIGN_UP_ENABLED" \
 		RUNTIME_ENVIRONMENT="$$RUNTIME_ENVIRONMENT" \
 		node scripts/render-runtime-config.mjs "$$OUT_DIR" "$$RUNTIME_CONFIG_TARGET_DIR"
 
@@ -941,7 +1078,7 @@ render-runtime-config: ## Render the runtime-config data block into RUNTIME_CONF
 # `node` reading worktree Dockerfiles the dev image would only see stale — which
 # is why its YAML half split into lint-workflow-pins (#447), the one that needs
 # a node_modules import.
-lint: generate-localization lint-next lint-tsc lint-md lint-deps lint-api-versions lint-ui-toolkit lint-docker-policy lint-headers lint-security-txt lint-prod-guardrails lint-pins lint-workflow-pins lint-placeholders ## Runs all linters: ESLint, TypeScript, Markdown, dependency-cruiser, the API version invariant, the Dockerfile registry/digest policy, the security-header gate, the RFC 9116 security.txt gate, the production-safety guardrails, the version-pin drift gate, the workflow Node-pin gate and the placeholder-token gate in sequence.
+lint: generate-localization lint-next lint-tsc lint-md lint-deps lint-api-versions lint-ui-toolkit lint-docker-policy lint-headers lint-serving-config lint-security-txt lint-prod-guardrails lint-pins lint-workflow-pins lint-placeholders ## Runs all linters: ESLint, TypeScript, Markdown, dependency-cruiser, the API version invariant, the Dockerfile registry/digest policy, the security-header gate, the generated server-config drift gate, the RFC 9116 security.txt gate, the production-safety guardrails, the version-pin drift gate, the workflow Node-pin gate and the placeholder-token gate in sequence.
 
 # Diverges from the npm-tool lint gates (lint-next/tsc/md/deps), same reason as
 # lint-metrics below: not in `lint`/CI_LINT_TARGETS because the drift check

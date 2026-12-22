@@ -25,6 +25,7 @@ describe('resolveDocumentRuntimeConfig (pages/_document.tsx dev path, #550 pass 
       sentryTracesSampleRate: '',
       analyticsId: '',
       tracePropagationTargets: [],
+      signUpEnabled: false,
     });
   });
 

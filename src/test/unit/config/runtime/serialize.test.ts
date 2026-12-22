@@ -7,6 +7,7 @@ const BASE_CONFIG: RuntimeConfig = {
   sentryTracesSampleRate: '',
   analyticsId: '',
   tracePropagationTargets: [],
+  signUpEnabled: false,
 };
 
 const LINE_SEPARATOR = String.fromCharCode(8232);
@@ -42,6 +43,7 @@ describe('serializeRuntimeConfig', () => {
     const config: RuntimeConfig = {
       ...BASE_CONFIG,
       tracePropagationTargets: ['https://example.com/</script>'],
+      signUpEnabled: false,
     };
     const serialized = serializeRuntimeConfig(config);
 
@@ -79,6 +81,7 @@ describe('serializeRuntimeConfig', () => {
       ...BASE_CONFIG,
       sentryDsn: `<script>${allChars}</script>`,
       tracePropagationTargets: [allChars],
+      signUpEnabled: false,
     };
     const serialized = serializeRuntimeConfig(config);
 

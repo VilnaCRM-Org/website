@@ -1,0 +1,5 @@
+# Developer-local qlty cache symlinks; they resolve only on the machine that ran qlty.
+/logs
+/out
+/plugin_cachedir
+/results

@@ -38,7 +38,7 @@ justified a decision still holds.
   workflow is retired. _Accepted._
 - [ADR 0011](0011-atomic-release-push.md) — the release lane pushes its commit and tag in
   one atomic push, after checking the release commit changes only the version files.
-  _Accepted; remedy order amended by ADR 0013._
+  _Accepted; remedy order amended by ADR 0013, signing by ADR 0019._
 - [ADR 0012](0012-ui-toolkit-primitives.md) — nine shared primitives render from the
   pinned `@vilnacrm/ui-toolkit` release behind local import seams; defects are fixed
   upstream, never re-forked. _Accepted._
@@ -63,6 +63,9 @@ justified a decision still holds.
   _Accepted (operational for the `production` Dockerfile image's own `CMD` since issue
   #571 item 1; the Kubernetes init-container + `emptyDir` wiring, S19.3/S7.8, remains
   deferred)._
+- [ADR 0019](0019-github-signs-the-release-commit.md) — the release lane creates its commit
+  through the GitHub API, so GitHub signs it, and still pushes it with the tag in one atomic
+  push. _Accepted._
 
 The template for a new record is [`0000-template.md`](0000-template.md).
 

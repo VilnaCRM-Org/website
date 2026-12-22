@@ -4,6 +4,7 @@ export interface RuntimeConfigCandidate {
   sentryTracesSampleRate: number | string;
   analyticsId: string;
   tracePropagationTargets: string[];
+  signUpEnabled: boolean;
 }
 
 export const RUNTIME_ENV_VAR_NAMES: Readonly<Record<keyof RuntimeConfigCandidate, string>> = {
@@ -12,6 +13,7 @@ export const RUNTIME_ENV_VAR_NAMES: Readonly<Record<keyof RuntimeConfigCandidate
   sentryTracesSampleRate: 'RUNTIME_SENTRY_TRACES_SAMPLE_RATE',
   analyticsId: 'RUNTIME_ANALYTICS_ID',
   tracePropagationTargets: 'RUNTIME_TRACE_PROPAGATION_TARGETS',
+  signUpEnabled: 'RUNTIME_SIGN_UP_ENABLED',
 };
 
 function splitTargets(raw: string): string[] {
@@ -29,6 +31,10 @@ function numberOrEmpty(raw: string | undefined): number | string {
   return Number.isNaN(parsed) ? raw : parsed;
 }
 
+function isEnabled(raw: string | undefined): boolean {
+  return (raw ?? '').trim().toLowerCase() === 'true';
+}
+
 export function buildRuntimeConfigFromEnv(
   env: Readonly<Record<string, string | undefined>>
 ): RuntimeConfigCandidate {
@@ -38,5 +44,6 @@ export function buildRuntimeConfigFromEnv(
     sentryTracesSampleRate: numberOrEmpty(env[RUNTIME_ENV_VAR_NAMES.sentryTracesSampleRate]),
     analyticsId: (env[RUNTIME_ENV_VAR_NAMES.analyticsId] ?? '').trim(),
     tracePropagationTargets: splitTargets(env[RUNTIME_ENV_VAR_NAMES.tracePropagationTargets] ?? ''),
+    signUpEnabled: isEnabled(env[RUNTIME_ENV_VAR_NAMES.signUpEnabled]),
   };
 }

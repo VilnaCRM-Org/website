@@ -25,6 +25,15 @@ const CHROMIUM_CROSS_CONTAINER_ARGS: string[] = [
 const MOBILE_TEST_DIR: string = './src/test/e2e/mobile';
 const MOBILE_TEST_IGNORE: string = '**/src/test/e2e/mobile/**';
 
+// The serving spec (S19.3) is request-only: it talks to the static server and its edge
+// (`docker-compose.serving.yml`), never to the app under test, so it belongs to its own
+// browserless project. Every browser project ignores it for the same reason the mobile
+// directory is ignored above: running it once per browser would only repeat identical
+// HTTP requests.
+const SERVING_TEST_DIR: string = './src/test/serving';
+const SERVING_TEST_IGNORE: string = '**/src/test/serving/**';
+const BROWSER_TEST_IGNORE: string[] = [MOBILE_TEST_IGNORE, SERVING_TEST_IGNORE];
+
 export default defineConfig({
   testMatch: ['**/*.spec.ts'],
   fullyParallel: true,
@@ -51,8 +60,19 @@ export default defineConfig({
   },
   projects: [
     {
+      // Run with `playwright test --project=serving`. One worker keeps the observed-answer
+      // file (`test-results/serving-observed.json`) written by a single process.
+      name: 'serving',
+      testDir: SERVING_TEST_DIR,
+      fullyParallel: false,
+      // A request test that fails once must not pass on a retry: nothing here is flaky by
+      // design, and the workflow has no flake gate for this project.
+      retries: 0,
+    },
+
+    {
       name: 'chromium',
-      testIgnore: MOBILE_TEST_IGNORE,
+      testIgnore: BROWSER_TEST_IGNORE,
       use: {
         ...devices['Desktop Chrome'],
         launchOptions: { args: CHROMIUM_CROSS_CONTAINER_ARGS },
@@ -61,13 +81,13 @@ export default defineConfig({
 
     {
       name: 'firefox',
-      testIgnore: MOBILE_TEST_IGNORE,
+      testIgnore: BROWSER_TEST_IGNORE,
       use: { ...devices['Desktop Firefox'] },
     },
 
     {
       name: 'webkit',
-      testIgnore: MOBILE_TEST_IGNORE,
+      testIgnore: BROWSER_TEST_IGNORE,
       use: { ...devices['Desktop Safari'] },
     },
 

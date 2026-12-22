@@ -136,10 +136,16 @@ Linting & Formatting
   make lint-deps: validates architecture/import boundaries with dependency-cruiser
   make lint-api-versions: verifies OpenAPI and GraphQL reference the same pinned user-service release
   make lint-ui-toolkit: verifies the installed @vilnacrm/ui-toolkit build against its committed digests
-  make lint-docker-policy: enforces the Dockerfile registry + digest-pin policy
+  make lint-docker-policy: Dockerfile registry (ECR/Hub only as test-only exceptions) + digest pins
+  make build-image / test-image: build and container-test the static-web-server image
   make lint-pins: fails when the Node, Bun, or Playwright pins drift between pin sites
   make lint-workflow-pins: fails when a workflow stops resolving Node through .nvmrc
   make lint-headers: verifies the edge security-header policy reaches every response
+  make lint-serving-config: fails when config/serving/* differs from the generator output
+  make generate-serving-config: rewrites config/serving/* (host-only; SERVING_CONFIG_CHECK=1 checks)
+  make build-served-root: builds the static-server root (.serving/site) from ./out (host-only)
+  make start-serving / stop-serving: host-only; local static server (:18080) and edge (:18081)
+  make test-serving: host-only; runs the live-server regression spec (see docs/serving.md)
   make lint-security-txt: validates the RFC 9116 security.txt fields and Expires runway
   make lint-prod-guardrails: enforces the production-safety invariants (issue #383)
   make lint-placeholders: fails on template placeholder tokens in sources, env files and the README
