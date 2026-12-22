@@ -245,6 +245,19 @@ e2e and visual suites open this image already
 - `serving` (from `ghcr.io/static-web-server/static-web-server:2.44.4@sha256:9816c723...`):
   the shipped image.
 
+### Platforms
+
+`base`, `build`, `served-root` and `predecessor` are pinned to `$BUILDPLATFORM`, the platform of the
+builder. They run once, however many platforms are asked for, and hand over static files. Only
+`serving` is built for each target platform: the index digest in its `FROM` gives every platform its
+own server binary, and the stage has no `RUN`, so it needs no emulator. All platforms of one digest
+therefore serve the same bytes, also the same `builtAt` in `/version.json`.
+
+Without the pins the first publish failed (2026-12-23): `bun install` ran under the arm64 emulator,
+where `tree-sitter` has no ready binary and does not compile against Node 24. Do not add a `RUN` to
+`serving`, and do not copy a program into it from the other stages: it would be built for the wrong
+CPU. `production`, the stage of the test stacks, runs Node itself and is not pinned.
+
 The shipped image contract (the chart of S19.5 relies on it):
 
 - **User and port.** uid/gid `65532`, port `8080`, no shell, no package manager, no `serve`,
@@ -406,10 +419,8 @@ with `Cache-Control: no-store`, because the promotion to prod reads the running 
   signed library, the org workflow stops while it packages the chart, before it builds anything.
 - **arm64 is built although M-WEB does not need it** (not a blocker). `service-publish.yml`
   builds `linux/amd64,linux/arm64` in one solve and has no `platforms` input. Contabo is x86 and
-  arm64 follows in S24.2, so nothing here waits for it: the arm64 half runs through BuildKit's
-  emulator on the amd64 runner and needs no arm64 builder. The cost is an emulated `next build`,
-  not measured yet; if it does not fit the job's timeout, the org workflow needs a `platforms`
-  input or this Dockerfile has to pin its build stages to `$BUILDPLATFORM`.
+  arm64 follows in S24.2, so nothing here waits for it, and nothing runs the arm64 image yet. It
+  costs little: the site is built once ([Platforms](#platforms)).
 - **No predecessor context yet.** A CI publish builds with the empty `predecessor` stage, so the
   image carries only its own chunks (the safe degrade, never a failure). The org workflow accepts
   the predecessor through `build-contexts` and `build-args`; the caller passes it once its end of

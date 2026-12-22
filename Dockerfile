@@ -1,4 +1,7 @@
-FROM public.ecr.aws/docker/library/node:24.18.0-alpine3.23@sha256:595398b0081eacda8e1c4c5b97b76cd1020e4d58a8ebcb4843b9bca1e79e7436 AS base
+# Pinned to the platform of the builder, and with it `build` and `served-root`: what they hand to the
+# published image is the static export, which has no CPU. A build for more platforms runs them once
+# and never installs under an emulator, where `tree-sitter` does not compile (docs/serving.md).
+FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/node:24.18.0-alpine3.23@sha256:595398b0081eacda8e1c4c5b97b76cd1020e4d58a8ebcb4843b9bca1e79e7436 AS base
 
 # bash lives here, not in a devcontainer lifecycle command, so it carries the same
 # version pin as everything else: `devcontainer exec` hardcodes `bash -c`, but this
@@ -113,8 +116,9 @@ CMD ["sh", "-c", "if [ -z \"$RUNTIME_GRAPHQL_API_URL\" ]; then echo 'RUNTIME_GRA
 # predecessor=docker-image://<ghcr ref>@sha256:<digest>` (`make build-image` does this from
 # the lineage head recorded in deploy/chart/release.yaml). Without a named context this is the
 # empty stage, so a first build, or a publish that cannot pass a context, carries only its own
-# chunks (the safe degrade; docs/serving.md).
-FROM scratch AS predecessor
+# chunks (the safe degrade; docs/serving.md). Only its files are read, so one platform of it is
+# enough, and `served-root` stays one build for all platforms.
+FROM --platform=$BUILDPLATFORM scratch AS predecessor
 
 # The served root: the allow-listed subset of the export plus the hashed chunks named in the
 # own retention manifests of the previous two builds (scripts/ci/served-root.mjs, T19.3.5).
@@ -151,7 +155,8 @@ RUN bash scripts/ci/build-served-root-image.sh
 # digest-pinned, no shell, no package manager, no `serve`, no `curl`. Non-root (65532) and
 # runnable with a read-only root filesystem: the server writes nothing. The baked root at
 # /srv/website/site is served directly; the chart mounts the runtime config over one of its files
-# (docs/helm-chart.md).
+# (docs/helm-chart.md). The only stage built per target platform: the index of the pin gives each one
+# its own server binary, and without a RUN no emulator is needed.
 FROM ghcr.io/static-web-server/static-web-server:2.44.4@sha256:9816c7236b4ff2b591f0866870943efd56887803bf6fd4e7d7195790933b58d9 AS serving
 
 COPY --from=served-root /srv/website /srv/website
