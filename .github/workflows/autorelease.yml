@@ -18,8 +18,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Every write goes through the App token below; no step uses the default token to write.
     permissions:
-      contents: write
+      contents: read
 
     steps:
       # tibdex/github-app-token was archived by its author in favour of this
@@ -115,6 +116,15 @@ jobs:
           output-file: "CHANGELOG.md"
           version-file: "package.json"
           git-push: 'false'
+
+      # The action pulls main first, so it can release a newer commit than the one that this
+      # run checked out and that the SBOM describes. With another bun.lock the inventory would
+      # be wrong: stop before anything is pushed. The run for the newer commit releases it.
+      - name: Check the SBOM describes the released dependencies
+        if: ${{ steps.changelog.outputs.skipped == 'false' }}
+        run: |
+          git diff --exit-code --stat "$GITHUB_SHA" HEAD -- bun.lock ||
+            { echo "::error::main moved to another bun.lock after the SBOM was built; the run for its new head makes the release"; exit 1; }
 
       # The changelog action above commits and tags but does not push
       # (`git-push: 'false'`): its own `git push --follow-tags` is not atomic, so

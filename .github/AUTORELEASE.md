@@ -132,8 +132,8 @@ If a run stops:
 
 - **Before the push**, also between the creation of the signed commit and the push: there is no
   commit on `main` and no tag. Re-run the job, or wait for the next push to `main`.
-- **`main` moved while the release ran:** nothing was written. The run for the new head makes the
-  release.
+- **`main` moved while the release ran, or a re-run finds a newer `bun.lock` on `main`:** nothing was
+  written. The run for the new head makes the release; if that run failed too, re-run that one.
 - **In the push:** both refs were written or none, because the push is atomic.
 - **After the push, in `Create Release`:** the commit and the tag exist, the release page does not.
   A re-run cannot help, because the version check refuses the existing tag. Create the page by hand:

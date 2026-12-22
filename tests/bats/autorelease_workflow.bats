@@ -67,6 +67,40 @@ setup() {
   [ "$PUSH" -lt "$RELEASE" ]
 }
 
+@test "stops before the push when main brought another bun.lock than the SBOM describes" {
+  check="$(step_index '.name == "Check the SBOM describes the released dependencies"')"
+  [[ "$check" =~ ^[0-9]+$ ]]
+  [ "$CHANGELOG" -lt "$check" ]
+  [ "$check" -lt "$PUSH" ]
+  [ "$(jq -r ".jobs.build.steps[$check].if" "$DOC")" = "\${{ steps.changelog.outputs.skipped == 'false' }}" ]
+
+  repo="$BATS_TEST_TMPDIR/repo"
+  script="$(jq -r ".jobs.build.steps[$check].run" "$DOC")"
+  commit() {
+    echo "$2" > "$repo/$1"
+    git -C "$repo" add "$1"
+    git -C "$repo" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm "$1"
+  }
+  git init -q "$repo"
+  commit bun.lock one
+  built="$(git -C "$repo" rev-parse HEAD)"
+
+  commit CHANGELOG.md notes
+  run env -C "$repo" GITHUB_SHA="$built" bash -e -c "$script"
+  assert_success
+
+  commit bun.lock two
+  run env -C "$repo" GITHUB_SHA="$built" bash -e -c "$script"
+  [ "$status" -eq 1 ]
+  assert_output_contains "::error::main moved to another bun.lock"
+}
+
+@test "gives the default token no write permission" {
+  [ "$(jq -c '.permissions' "$DOC")" = '{}' ]
+  [ "$(jq -c '.jobs.build.permissions' "$DOC")" = '{"contents":"read"}' ]
+  [ "$(jq '[.jobs.build.steps[] | tostring | select(test("github\\.token|secrets\\.GITHUB_TOKEN"))] | length' "$DOC")" -eq 0 ]
+}
+
 @test "runs the push step only for a release and passes the tag and branch through env" {
   step=".jobs.build.steps[$PUSH]"
 
