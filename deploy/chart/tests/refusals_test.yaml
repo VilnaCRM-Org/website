@@ -3,8 +3,6 @@ values:
   - ../values-prod.yaml
 set:
   vilna-service.image.digest: sha256:abababababababababababababababababababababababababababababababab
-  # Stands in for the value that the monitoring agent measures.
-  vilna-service.analysis.minRequestRate: 0.5
 release: { name: website, namespace: website }
 tests:
   - it: refuses a release that does not mount the runtime config

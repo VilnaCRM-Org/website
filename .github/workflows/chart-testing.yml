@@ -37,7 +37,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # The head of bootstrap-infrastructure#849. Move the pin to a commit of its `main` after the merge.
+      # The head of bootstrap-infrastructure#849, which refuses the Gateway `edge-load` of the synthetic
+      # load. Move the pin to the commit of its `main` that publishes vilna-service 0.8.0.
       - name: Checkout the admission rules
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

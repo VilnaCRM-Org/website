@@ -20,10 +20,15 @@ vilna-service:
   canary:
     trafficRouting:
       enabled: true
-  # minRequestRate has no default, and the chart does not render without it: a rollout with less
-  # traffic than that proves nothing (docs/helm-chart.md, Rollout).
+  # A version with fewer requests per second proves nothing, so the rollout pauses. The rate is
+  # calculated, not measured (docs/helm-chart.md, Rollout).
   analysis:
     enabled: true
+    minRequestRate: 0.5
+  # Supplies these requests while a rollout runs, because the site has too few visitors.
+  syntheticLoad:
+    enabled: true
+    paths: [/]
   # static-web-server would serve its metrics on the public port.
   metrics:
     enabled: false

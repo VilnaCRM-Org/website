@@ -65,9 +65,10 @@ the table rows that they name:
   release, and the browser would keep its page (`docs/helm-chart.md`, "Pages after a rollback").
 - **WEB-FR-14, a third class.** `/version.json` is `no-store`, because the promotion to prod reads the
   running commit there.
-- **WEB-FR-43.** The canary is judged by the AnalysisTemplates of the library `vilna-service` 0.6.0 as
-  steps after each share of traffic, at most 80 % and under 40 minutes in total. The minimum request
-  rate comes from a measurement, and the chart does not render without it.
+- **WEB-FR-43.** The canary is judged by the AnalysisTemplates of the library `vilna-service` 0.8.0 as
+  steps after each share of traffic, at most 80 % and under 40 minutes in total. Each version needs 0.5
+  requests per second, which the synthetic load of the library supplies. The value is calculated and
+  waits for the canary test on a cluster.
 
 ## Functional requirements
 

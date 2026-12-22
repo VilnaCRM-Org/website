@@ -3,8 +3,6 @@ suite: runtime config script
 set:
   missingChunksNotCached: true
   vilna-service.image.digest: sha256:abababababababababababababababababababababababababababababababab
-  # Stands in for the value that the monitoring agent measures.
-  vilna-service.analysis.minRequestRate: 0.5
 release:
   name: website
   namespace: website
@@ -13,7 +11,7 @@ tests:
     template: templates/all.yaml
     values:
       - ../values-prod.yaml
-    documentSelector: { path: kind, value: ConfigMap }
+    documentSelector: { path: '$[?(@.kind == "ConfigMap")].metadata.name', value: website }
     asserts:
       - equal:
           path: data
@@ -24,7 +22,7 @@ tests:
     template: templates/all.yaml
     values:
       - ../values-test.yaml
-    documentSelector: { path: kind, value: ConfigMap }
+    documentSelector: { path: '$[?(@.kind == "ConfigMap")].metadata.name', value: website }
     asserts:
       - equal:
           path: data
@@ -40,7 +38,7 @@ tests:
       runtimeConfig.sentryTracesSampleRate: 0.1
       runtimeConfig.analyticsId: G-ABC123
       runtimeConfig.tracePropagationTargets: [https://api.vilnacrm.com]
-    documentSelector: { path: kind, value: ConfigMap }
+    documentSelector: { path: '$[?(@.kind == "ConfigMap")].metadata.name', value: website }
     asserts:
       - matchRegex:
           path: data.RUNTIME_CONFIG_JS

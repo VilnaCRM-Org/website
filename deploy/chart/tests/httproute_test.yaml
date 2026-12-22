@@ -4,13 +4,11 @@ templates:
 set:
   missingChunksNotCached: true
   vilna-service.image.digest: sha256:abababababababababababababababababababababababababababababababab
-  # Stands in for the value that the monitoring agent measures.
-  vilna-service.analysis.minRequestRate: 0.5
 tests:
   - it: serves the prod apex and www without a redirect and without noindex
     values: [../values-prod.yaml]
     release: { name: website, namespace: website }
-    documentSelector: { path: kind, value: HTTPRoute }
+    documentSelector: { path: '$[?(@.kind == "HTTPRoute")].metadata.name', value: website }
     asserts:
       - equal:
           path: spec.parentRefs
@@ -32,7 +30,7 @@ tests:
   - it: serves the test twins with noindex on every response
     values: [../values-test.yaml]
     release: { name: website, namespace: website-test }
-    documentSelector: { path: kind, value: HTTPRoute }
+    documentSelector: { path: '$[?(@.kind == "HTTPRoute")].metadata.name', value: website }
     asserts:
       - equal: { path: metadata.namespace, value: website-test }
       - equal:
@@ -48,6 +46,18 @@ tests:
           path: spec.rules[0].filters[0].responseHeaderModifier.set
           content: { name: X-Robots-Tag, value: noindex }
 
+  - it: keeps the synthetic load on a gateway that visitors cannot reach
+    values: [../values-prod.yaml]
+    release: { name: website, namespace: website }
+    documentSelector:
+      { path: '$[?(@.kind == "HTTPRoute")].metadata.name', value: website-synthetic }
+    asserts:
+      - equal:
+          path: spec.parentRefs
+          value:
+            [{ group: gateway.networking.k8s.io, kind: Gateway, name: edge-load, namespace: edge }]
+      - equal: { path: spec.hostnames, value: [vilnacrm.com, www.vilnacrm.com] }
+
   - it: sends the route to the two Services of this chart, and everything to the running version
     values: [../values-prod.yaml]
     release: { name: website, namespace: website }
@@ -57,7 +67,7 @@ tests:
           value:
             - { group: '', kind: Service, name: website, port: 8080, weight: 100 }
             - { group: '', kind: Service, name: website-canary, port: 8080, weight: 0 }
-        documentSelector: { path: kind, value: HTTPRoute }
+        documentSelector: { path: '$[?(@.kind == "HTTPRoute")].metadata.name', value: website }
       - contains:
           path: spec.ports
           content: { name: http, port: 8080 }

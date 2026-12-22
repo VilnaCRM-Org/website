@@ -30,7 +30,8 @@ interface CanaryStep {
 }
 
 interface ServiceValues {
-  analysis?: { enabled: boolean };
+  analysis?: { enabled: boolean; minRequestRate: number };
+  syntheticLoad?: { enabled: boolean; paths: string[] };
   canary: { trafficRouting: { enabled: boolean }; steps: CanaryStep[] };
   configFiles: { mountPath: string }[];
   probes: { readiness: { path: string } };
@@ -190,9 +191,19 @@ describe('the rollout of the chart', () => {
     expect(analysis?.enabled).toBe(true);
     expect(canary.trafficRouting.enabled).toBe(true);
     for (const environment of ['prod', 'test']) {
+      expect(readValues(`values-${environment}.yaml`).canary).not.toHaveProperty('trafficRouting');
+    }
+  });
+
+  it('brings its own requests, because the site has too few visitors', () => {
+    const { analysis, syntheticLoad } = readValues('values.yaml');
+
+    expect(analysis?.minRequestRate).toBe(0.5);
+    expect(syntheticLoad).toEqual({ enabled: true, paths: ['/'] });
+    for (const environment of ['prod', 'test']) {
       const values = readValues(`values-${environment}.yaml`);
-      expect(values.analysis?.enabled).not.toBe(false);
-      expect(values.canary).not.toHaveProperty('trafficRouting');
+      expect(values).not.toHaveProperty('syntheticLoad');
+      expect(values).not.toHaveProperty('analysis');
     }
   });
 

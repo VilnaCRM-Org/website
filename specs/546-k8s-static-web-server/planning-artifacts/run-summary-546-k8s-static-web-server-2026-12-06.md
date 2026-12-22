@@ -802,7 +802,9 @@ under a held-open pipe (pre-existing; CI is unaffected).
 
 - The PRD has a sixth amendment: no 304 through the gateway, `no-store` on `/version.json`, a measured
   canary. The epics file lists the tasks of S19.5 that moved, and why S19.7 stays open.
-- `minRequestRate` is missing on purpose. The chart does not render until the measured value is in.
+- `minRequestRate` is 0.5, calculated and not measured, with synthetic load from library 0.8.0. The
+  canary test of bootstrap-infrastructure must confirm it. Prod still does not render before
+  `missingChunksNotCached` is set.
 - `publish.yml` keeps its two secrets by name. GitHub gives a called workflow an environment secret
   only if the caller names it.
 - Not done here: the new pin of `service-publish.yml` with `chart` and `build-args`

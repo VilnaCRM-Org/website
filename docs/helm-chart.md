@@ -12,9 +12,8 @@ library chart `vilna-service` of bootstrap-infrastructure, documented there in
 - `values.schema.json`: rules of this chart on top of the library's schema.
 - `release.yaml`: the release record. Only the org GitHub App writes it.
 
-The chart renders only with the values of an environment, the image digest of a release
-(`vilna-service.image.digest`) and a minimum request rate ([Rollout](#rollout)).
-Prod also needs the Cloudflare rule under [Missing scripts](#missing-scripts).
+The chart renders only with the values of an environment and the image digest of a release
+(`vilna-service.image.digest`). Prod also needs the Cloudflare rule under [Missing scripts](#missing-scripts).
 
 Changes under `/deploy/` need a review by the code owner. The org App must later be able to merge a
 change to `release.yaml` alone; that exception belongs to bootstrap-infrastructure S6.3.
@@ -138,8 +137,11 @@ test at 50 %. A step takes about 10 minutes.
 - More errors or slower answers than the old version, or a restart, end the rollout, and the old
   version serves everything again.
 - Too few requests prove nothing, so the rollout pauses until a person ends it. `minRequestRate` says
-  how many requests per second each version needs. **It is not set yet, and nothing renders without
-  it**: the value must come from a measurement on the test cluster.
+  how many requests per second each version needs: 0.5. **This value is calculated and not yet
+  measured on a cluster.** The canary test of bootstrap-infrastructure must confirm it.
+- The site has too few visitors for that, so `syntheticLoad` requests `/` while a rollout runs: 4
+  requests per second in prod and 2 in test, twice what the smallest share needs. They come in
+  through the Gateway `edge-load`, which visitors cannot reach, and are judged apart from visitors.
 - The first release has no old version, so nothing is compared. Watch it by hand.
 
 `promote.yml` of bootstrap-infrastructure takes a release to prod only if the chart, in test and in
@@ -148,7 +150,9 @@ test holds the values to that.
 
 This needs, in bootstrap-infrastructure:
 
-- `vilna-service` 0.6.0, published;
+- `vilna-service` 0.8.0, published;
+- the Gateway `edge-load` with its entry point, and `syntheticLoad` for the tenant `website` in both
+  environments. Without them the load does not run and every rollout pauses;
 - the add-on `observability` with an entry for the website, which provides the request counts. The
   server's own metrics would be public and stay off;
 - an Argo CD Application that ignores the weights of the HTTPRoute. Otherwise a sync in the middle of
@@ -182,8 +186,8 @@ After the library is published, or for a newer version:
 ## What is missing from S19.5
 
 Done here: the chart, its values for test and prod, the routes, `noindex` in test, the probes, the
-measured rollout (without its request rate), the admission check and the proof that a failing uptime
-check files an alert.
+measured rollout (its request rate waits for a cluster test), the admission check and the proof that a
+failing uptime check files an alert.
 
 - **Values for a local cluster** (T19.5.1): with S19.2, because the site does not run on
   `*.localhost` yet and the local cluster (S10.1) does not exist.

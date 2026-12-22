@@ -6,8 +6,6 @@ values:
 set:
   missingChunksNotCached: true
   vilna-service.image.digest: sha256:abababababababababababababababababababababababababababababababab
-  # Stands in for the value that the monitoring agent measures.
-  vilna-service.analysis.minRequestRate: 0.5
 release:
   name: website
   namespace: website
@@ -15,7 +13,7 @@ tests:
   - it: renders the objects of a web service and nothing else
     asserts:
       - hasDocuments:
-          count: 10
+          count: 13
       - containsDocument:
           { apiVersion: v1, kind: ServiceAccount, name: website, namespace: website, any: true }
       - containsDocument:
@@ -45,6 +43,24 @@ tests:
             apiVersion: argoproj.io/v1alpha1,
             kind: AnalysisTemplate,
             name: restarts,
+            namespace: website,
+            any: true,
+          }
+      - containsDocument:
+          {
+            apiVersion: argoproj.io/v1alpha1,
+            kind: AnalysisTemplate,
+            name: synthetic-load,
+            namespace: website,
+            any: true,
+          }
+      - containsDocument:
+          { apiVersion: v1, kind: ConfigMap, name: website-load, namespace: website, any: true }
+      - containsDocument:
+          {
+            apiVersion: gateway.networking.k8s.io/v1,
+            kind: HTTPRoute,
+            name: website-synthetic,
             namespace: website,
             any: true,
           }
@@ -220,4 +236,5 @@ tests:
       - equal: { path: spec.strategy.canary.canaryService, value: website-canary }
       - equal:
           path: spec.strategy.canary.trafficRouting.plugins["argoproj-labs/gatewayAPI"]
-          value: { httpRoute: website, namespace: website }
+          value:
+            { httpRoutes: [{ name: website }, { name: website-synthetic }], namespace: website }
