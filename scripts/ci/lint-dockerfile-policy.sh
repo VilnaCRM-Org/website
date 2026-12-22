@@ -36,11 +36,18 @@
 # names case-insensitively, so the exemption does too. Dependabot's `docker` ecosystem (#364) keeps the
 # pinned digests fresh while preserving the human-readable tag.
 #
-# Multi-line instructions are honoured: physical lines joined by the Dockerfile
-# line-continuation escape character (`\` by default, or the value of a leading
-# `# escape=` parser directive) are folded into one logical instruction before the
-# policy is applied, as Docker does it: blanks may follow the escape character, a
-# doubled one continues nothing, and comments and empty lines in between are dropped.
+# This script is no Dockerfile parser, so it refuses whatever BuildKit could read differently:
+#   - a byte order mark, a carriage return, a vertical tab or a form feed; outside comments
+#     everything but printable ASCII, blanks and tabs;
+#   - content that does not start with an instruction (BuildKit reads a `{` or `//` there as a
+#     syntax directive), and an `# escape=` directive;
+#   - a quote, a backslash or a backtick in a leading flag of FROM, COPY, ADD or RUN;
+#   - a here-document;
+#   - a stage name that is not lowercase letters, digits, `_`, `.` and `-`, starting with a letter.
+#
+# Physical lines joined by a backslash are folded into one logical instruction first, as Docker
+# does it: blanks may follow the backslash, a doubled one continues nothing, and comments and
+# empty lines in between are dropped.
 #
 # Usage:
 #   scripts/ci/lint-dockerfile-policy.sh [DOCKERFILE ...]
@@ -52,6 +59,8 @@
 # `${x,,}`) so it runs identically on the CI runner and on an older host bash.
 
 set -eu
+# Bytes, not characters: a blank is then only what every tool agrees on.
+export LC_ALL=C
 
 # Lowercase helper (portable substitute for bash 4's `${x,,}`).
 lc() {
@@ -133,7 +142,7 @@ has_exception() {
   return 1
 }
 
-# Strip the blanks around $1, and a carriage return at its end.
+# Strip the blanks around $1.
 trim() {
   trimmed="${1#"${1%%[![:space:]]*}"}"
   trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
@@ -229,35 +238,40 @@ is_internal() {
 
 # FROM [--platform=...] <image> [AS <name>]; `toks` holds the words.
 lint_from() {
-  # Skip any leading build flags such as `--platform=linux/amd64`.
   idx=1
-  while [ -n "${toks[$idx]:-}" ]; do
-    case "${toks[$idx]}" in
-      --*) idx=$((idx + 1)) ;;
-      *) break ;;
-    esac
+  while case "${toks[$idx]:-}" in --*) true ;; *) false ;; esac; do
+    check_flag "${toks[$idx]}"
+    idx=$((idx + 1))
   done
   base="${toks[$idx]:-}"
   is_internal "$base" || check_image "$base" "FROM $base"
 
   # An optional `AS <name>` declares a stage that later instructions may name.
   if [ "$(lc "${toks[$((idx + 1))]:-}")" = "as" ]; then
-    stages="$stages$(lc "${toks[$((idx + 2))]:-}") "
+    stage="${toks[$((idx + 2))]:-}"
+    case "$stage" in
+      [!a-z]* | *[!a-z0-9_.-]* | "")
+        violation "$df: a stage name must be lowercase letters, digits, '_', '.' or '-' and start with a letter: 'AS $stage'" ;;
+      *) stages="$stages$stage " ;;
+    esac
   fi
 }
 
-# The sources that the leading flags of a COPY or RUN name; `toks` holds the words and $1 the
+# Quoting can hide where a flag ends and what it names.
+check_flag() {
+  case "$1" in
+    *[\"\'\\\`]*) violation "$df: a flag must not hold a quote, a backslash or a backtick: '$1'" ;;
+  esac
+}
+
+# The sources that the leading flags of a COPY, ADD or RUN name; `toks` holds the words and $1 the
 # instruction. A number is a stage for COPY only: a mount takes it for an image.
 lint_flags() {
   idx=1
-  while [ -n "${toks[$idx]:-}" ]; do
+  while case "${toks[$idx]:-}" in --*) true ;; *) false ;; esac; do
     flag="${toks[$idx]}"
-    case "$flag" in
-      --*) idx=$((idx + 1)) ;;
-      *) break ;;
-    esac
-    # Docker accepts quotes around a flag or its value.
-    flag="$(printf '%s' "$flag" | tr -d "\"'")"
+    idx=$((idx + 1))
+    check_flag "$flag"
     case "$1:$(lc "$flag")" in
       copy:--from=*)
         source="${flag#*=}"
@@ -284,6 +298,9 @@ EOF
 # Enforce the policy on a single, already line-folded logical instruction. Instructions that
 # pull nothing are ignored. Reads and updates the file-scoped `stages` alias set.
 lint_instruction() {
+  case "$1" in
+    *"<<"*) violation "$df: a here-document is not allowed, use a script file: '$1'" ;;
+  esac
   read -r -a toks <<<"$1"
   # An ONBUILD trigger runs in the build that uses the image.
   if [ "$(lc "${toks[0]:-}")" = "onbuild" ]; then
@@ -292,43 +309,55 @@ lint_instruction() {
   case "$(lc "${toks[0]:-}")" in
     from) lint_from ;;
     copy) lint_flags copy ;;
+    add) lint_flags add ;;
     run) lint_flags run ;;
   esac
 }
 
 # Whether the instruction in $1 goes on in the next line; `folded` is its text without the
-# escape character.
+# backslash.
 continues() {
   folded="${1%"${1##*[![:space:]]}"}"
   case "$folded" in
-    *"$esc$esc") return 1 ;;
-    *"$esc") folded="${folded%"$esc"}" ;;
+    *"\\\\") return 1 ;;
+    *"\\") folded="${folded%"\\"}" ;;
     *) return 1 ;;
   esac
 }
 
-# The parser directives: `# name=value` lines before anything else. Sets `esc`, and checks the
-# image of `syntax`, which BuildKit reads after a `#!` line and behind `//` as well.
-read_directives() {
-  directive='^(#|//)[[:space:]]*([A-Za-z][A-Za-z0-9]*)[[:space:]]*=[[:space:]]*(.*)$'
-  directive_lineno=0
+# Whether $1 is free of the forms that the header lists for a whole file. Also checks the image
+# that a `# syntax=` line before the first instruction names.
+check_form() {
+  if grep -aq "$(printf '[\r\v\f]\|\357\273\277')" "$1"; then
+    violation "$df: a byte order mark, carriage return, vertical tab or form feed is not allowed"
+    return 1
+  fi
+  if grep -av '^[[:blank:]]*#' "$1" | grep -aq "$(printf '[^\t -~]')"; then
+    violation "$df: outside comments only printable ASCII is allowed"
+    return 1
+  fi
+  directive='^#[[:blank:]]*(escape|syntax)[[:blank:]]*=[[:blank:]]*([^[:blank:]]*)'
   while IFS= read -r rawline || [ -n "$rawline" ]; do
-    directive_lineno=$((directive_lineno + 1))
     trim "$rawline"
-    if [ "$directive_lineno" -eq 1 ]; then
-      trimmed="${trimmed#$'\xef\xbb\xbf'}"
-      case "$trimmed" in "#!"*) continue ;; esac
-    fi
-    [[ "$trimmed" =~ $directive ]] || break
-    marker="${BASH_REMATCH[1]}"
-    value="${BASH_REMATCH[3]}"
-    case "$(lc "${BASH_REMATCH[2]}")" in
-      escape) if [ "$marker" = "#" ] && [ "$value" = '`' ]; then esc='`'; fi ;;
-      syntax)
-        image="${value%%[[:space:]]*}"
-        check_image "$image" "# syntax=$image"
+    case "$trimmed" in
+      "") continue ;;
+      "#"*) : ;;
+      [A-Za-z]*) return 0 ;;
+      *)
+        violation "$df: the content must start with an instruction: '$trimmed'"
+        return 1
         ;;
     esac
+    # A lowercase copy finds the directive, the line itself gives the image.
+    if [[ "$(lc "$trimmed")" =~ $directive ]]; then
+      if [ "${BASH_REMATCH[1]}" = escape ]; then
+        violation "$df: an escape directive is not allowed: '$trimmed'"
+        return 1
+      fi
+      trim "${trimmed#*=}"
+      image="${trimmed%%[[:blank:]]*}"
+      check_image "$image" "# syntax=$image"
+    fi
   done <"$1"
 }
 
@@ -343,14 +372,10 @@ for df in "${files[@]}"; do
   # be treated as a pull.
   stages=" "
 
-  # Dockerfile line-continuation escape character. Defaults to backslash
-  # (written as "\\" so it is a single literal backslash); a leading
-  # `# escape=` parser directive can switch it to a backtick.
-  esc="\\"
-  read_directives "$df"
+  check_form "$df" || continue
 
   # Fold line-continuations into a single logical instruction, then lint it. A
-  # comment is never folded, so an escape character at its end cannot merge a
+  # comment is never folded, so a backslash at its end cannot merge a
   # following instruction out of sight. `|| [ -n "$rawline" ]` processes a final
   # line that lacks a trailing newline.
   pending=""
