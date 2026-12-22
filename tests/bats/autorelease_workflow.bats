@@ -73,6 +73,7 @@ setup() {
   [ "$(jq -r "$step.if" "$DOC")" = "\${{ steps.changelog.outputs.skipped == 'false' }}" ]
   [ "$(jq -r "$step.env.RELEASE_TAG" "$DOC")" = '${{ steps.changelog.outputs.tag }}' ]
   [ "$(jq -r "$step.env.RELEASE_BRANCH" "$DOC")" = '${{ github.ref_name }}' ]
+  [ "$(jq -r "$step.env.GH_TOKEN" "$DOC")" = '${{ steps.generate_token.outputs.token }}' ]
   [ "$(jq -r "$step.run" "$DOC")" = 'bash scripts/ci/push-release.sh "$RELEASE_TAG" "$RELEASE_BRANCH"' ]
   [ "$(jq -r "$step.uses // empty" "$DOC")" = '' ]
 }

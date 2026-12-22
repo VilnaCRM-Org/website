@@ -120,12 +120,14 @@ jobs:
       # (`git-push: 'false'`): its own `git push --follow-tags` is not atomic, so
       # a refused branch update still landed the tag -- how v1.7.0 was stranded
       # (issue #481, ADR 0011). This step checks that HEAD is exactly the release
-      # commit and the tag names it, then pushes both with `git push --atomic`, so
-      # the remote takes both refs or neither. The tag and branch reach the script
+      # commit and the tag names it, creates the same commit through the API so that
+      # GitHub signs it (ADR 0019), then pushes it and the tag with `git push --atomic`,
+      # so the remote takes both refs or neither. The tag and branch reach the script
       # through `env:`, never through `${{ }}` inside `run:`.
       - name: Push the release commit and tag atomically
         if: ${{ steps.changelog.outputs.skipped == 'false' }}
         env:
+          GH_TOKEN: ${{ steps.generate_token.outputs.token }}
           RELEASE_TAG: ${{ steps.changelog.outputs.tag }}
           RELEASE_BRANCH: ${{ github.ref_name }}
         run: bash scripts/ci/push-release.sh "$RELEASE_TAG" "$RELEASE_BRANCH"
