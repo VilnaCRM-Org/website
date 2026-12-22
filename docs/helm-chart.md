@@ -13,9 +13,9 @@ library chart `vilna-service` of bootstrap-infrastructure, documented there in
 - `values.schema.json`: rules of this chart on top of the library's schema.
 - `release.yaml`: the release record. Only the org GitHub App writes it.
 
-The chart renders only with the values of an environment, the image digest of a release
-(`vilna-service.image.digest`) and a mount for the runtime config. Prod also needs the Cloudflare
-rule under [Missing scripts](#missing-scripts).
+The chart renders only with the values of an environment and the image digest of a release
+(`vilna-service.image.digest`). Prod also needs the Cloudflare rule under
+[Missing scripts](#missing-scripts).
 
 Changes under `/deploy/` need a review by the code owner. The org App must later be able to merge a
 change to `release.yaml` alone; that exception belongs to bootstrap-infrastructure S6.3.
@@ -23,12 +23,13 @@ change to `release.yaml` alone; that exception belongs to bootstrap-infrastructu
 ## Runtime config
 
 The pages read their settings (API address, Sentry, analytics) from one JSON block in the HTML
-([`runtime-config.md`](runtime-config.md)). The image carries a neutral block and a script,
-`/layout/runtime-config.js`, that does nothing. The page loads that script before its own.
+([`runtime-config.md`](runtime-config.md)). The image carries a neutral block, and the page loads
+the script `/layout/runtime-config.js` before its own. The image holds no file at that path.
 
 A template writes the script from the `runtimeConfig` values and puts it into the ConfigMap under
-`RUNTIME_CONFIG_JS`. Mounted over the baked file, it writes the settings into the block. So test and
-prod run the same image digest and no init container is needed. ADR
+`RUNTIME_CONFIG_JS`. The library mounts that key as the missing file (`configFiles`), and the script
+writes the settings into the block. So test and prod run the same image digest and no init container
+is needed. ADR
 [0018](adr/0018-runtime-config-mounted-script.md) compares the alternatives.
 
 Every visitor's browser runs this script, so nobody writes it by hand:
@@ -43,24 +44,8 @@ Every visitor's browser runs this script, so nobody writes it by hand:
 To change a setting, edit `runtimeConfig` in `values-<environment>.yaml`. The values are public. The
 pods restart by themselves on a change.
 
-**The mount is missing today.** `vilna-service` 0.4.0 cannot mount a ConfigMap key as a file. The
-chart therefore refuses to render, because without the mount sign-up would call a host that does
-not exist. `allowUnmountedRuntimeConfig` lifts that for render tests only. The library needs one
-new list:
-
-```yaml
-vilna-service:
-  configFiles:
-    - key: RUNTIME_CONFIG_JS
-      mountPath: /srv/website/site/layout/runtime-config.js
-```
-
-- Each entry mounts one key of the library's ConfigMap into the main container, read-only and with
-  `subPath`. Without `subPath` Kubernetes mounts symbolic links, which the server refuses to follow.
-- `key` must exist in `config`, and `mountPath` must be unique.
-
-When a library version has it: raise the version, add the block above to `values.yaml`, and remove
-`allowUnmountedRuntimeConfig` from the values, the schema, the tests and `test-chart.sh`.
+The readiness probe requests the script. Without the mount it gets a 404, so a pod with a broken
+mount never receives visitors. The startup probe requests the home page.
 
 ## Routes
 
@@ -127,6 +112,22 @@ The answer must be a 404 with `cache-control: no-store`, also when it is asked t
 `cf-cache-status` must not be `HIT`. An existing script must still answer with `immutable`. Then set
 `missingChunksNotCached: true` in `values-prod.yaml`.
 
+## Pages after a rollback
+
+The server knows one way to tell a browser that its copy is still good: `Last-Modified`, the time
+the file was written into the image. It answers 304 whenever the browser's time is the same or
+later. After a rollback the image is older, so the browser would keep the page of the bad release.
+Measured with the real configuration: the older release answered 304 to the time of the newer one.
+
+The route therefore removes `Last-Modified` from every response. A browser can then only ask for the
+whole file. The same holds for `sw.js` and the runtime config. The cost is small: a page is about
+11 KB, and only pages, icons and the API description keep their name between releases. Scripts, fonts
+and photos have a hash in their name and stay cached for a year.
+
+- `no-store` would also work, but it needs a change of the server's cache classes and switches off
+  the instant back button.
+- File times cannot help. A rollback starts an old image, and its times are always older.
+
 ## Rollout
 
 A release replaces the pods step by step and never drops below the wanted number. Prod pauses for
@@ -165,10 +166,33 @@ After the library is published, or for a newer version:
 2. Copy the digest from the summary of the publish run into `vilna-service.digest`.
 3. Run `make test-chart` without `VILNA_SERVICE_CHART_DIR`.
 
-## Not done here
+## What is missing from S19.5
 
-- Publishing the chart. `publish.yml` passes no `chart`, because the org workflow packages a chart
-  without fetching its dependencies, which fails for this one.
-- Values for local clusters (WEB-FR-24) and for previews (T19.5.7), and `deploy/flags` (T19.5.5).
-- Anything that needs a cluster: assets during a rollout (T19.5.2), metric series (T19.5.4), and the
-  hostile requests through the gateway (T19.5.13).
+Done here: the chart, its values for test and prod, the routes, `noindex` in test, the probes, the
+timed rollout, the admission check and the proof that a failing uptime check files an alert.
+
+- **Values for a local cluster** (T19.5.1): with S19.2, because the site does not run on
+  `*.localhost` yet and the local cluster (S10.1) does not exist.
+- **Preview values** (T19.5.7, T19.5.11): with S36.20, which builds the preview generator.
+- **`deploy/flags`** (T19.5.5): with S9.6, which writes `flags-lint`. The site reads no flag before
+  S19.8a.
+- **Metrics** (T19.5.4): the server's own metrics would be public. The gateway series come with
+  S36.6, the rules and templates with S7.4.
+- **Verify, shadow canary, Slack and dashboards** (T19.5.9): with S19.10, S36.17 and S36.19.
+- **Edge protection checks** (T19.5.10): with S36.7 and S36.8. Always Use HTTPS is S36.9.
+- **Raw-path refusal** (T19.5.12): a Cloudflare rule, together with S36.9.
+- **Rollout test and hostile requests through the gateway** (T19.5.2, T19.5.13): in S19.6 on the
+  test cluster, before the first serve. They need the running edge.
+- **Publishing the chart**: `publish.yml` passes no `chart`, because the org workflow packages a
+  chart without fetching its dependencies, which fails for this one.
+
+### Scripts of the previous release
+
+A visitor with an open page needs the scripts of the release it came from. The image keeps them when
+the build gets the previous image (`predecessor`, [`serving.md`](serving.md)).
+
+- **The first release needs none.** Before it the holding page serves the hosts, and that page loads
+  no script.
+- **The second release does.** `publish.yml` cannot pass the previous image yet; the input
+  `build-contexts` comes with bootstrap-infrastructure#844. S19.7 (T19.7.3) must use it, with the
+  time the previous release stopped serving, before a second release rolls out by itself.

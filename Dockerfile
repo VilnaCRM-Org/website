@@ -141,8 +141,9 @@ ARG PREDECESSOR_ABORTED=
 
 COPY --from=build /app/out ./out
 COPY package.json ./package.json
-COPY scripts/ci/served-root.mjs scripts/ci/serving-config.mjs scripts/ci/build-served-root.mjs scripts/ci/build-served-root-image.sh ./scripts/ci/
+COPY scripts/ci/served-root.mjs scripts/ci/serving-config.mjs scripts/ci/build-served-root.mjs scripts/ci/build-served-root-image.sh scripts/ci/public-export.mjs scripts/ci/prepare-public-export.mjs ./scripts/ci/
 COPY config/serving-policy.json config/routes.json ./config/
+COPY contracts/user-service/openapi.json ./contracts/user-service/
 COPY --from=predecessor / /predecessor/
 
 RUN bash scripts/ci/build-served-root-image.sh

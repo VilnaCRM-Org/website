@@ -4,7 +4,6 @@ templates:
 values:
   - ../values-prod.yaml
 set:
-  allowUnmountedRuntimeConfig: true
   missingChunksNotCached: true
   vilna-service.image.digest: sha256:abababababababababababababababababababababababababababababababab
 release:
@@ -95,7 +94,7 @@ tests:
             - setWeight: 50
             - pause: { duration: 60s }
 
-  - it: opens only the site port and probes the health path of the server
+  - it: opens only the site port and proves the site and the mount before it takes traffic
     documentSelector: { path: kind, value: Rollout }
     asserts:
       - equal:
@@ -104,12 +103,12 @@ tests:
       - equal:
           {
             path: 'spec.template.spec.containers[0].startupProbe.httpGet',
-            value: { path: /health, port: http },
+            value: { path: /, port: http },
           }
       - equal:
           {
             path: 'spec.template.spec.containers[0].readinessProbe.httpGet',
-            value: { path: /health, port: http },
+            value: { path: /layout/runtime-config.js, port: http },
           }
       - equal:
           {
@@ -142,6 +141,25 @@ tests:
     documentSelector: { path: kind, value: Rollout }
     asserts:
       - notExists: { path: 'spec.template.metadata.labels["vilna.io/egress"]' }
+
+  - it: mounts the runtime config as one read-only file
+    documentSelector: { path: kind, value: Rollout }
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: config-files
+            mountPath: /srv/website/site/layout/runtime-config.js
+            subPath: RUNTIME_CONFIG_JS
+            readOnly: true
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: config-files
+            configMap:
+              name: website
+              defaultMode: 292
+              items: [{ key: RUNTIME_CONFIG_JS, path: RUNTIME_CONFIG_JS }]
 
   - it: restarts the pods when the runtime config changes
     documentSelector: { path: kind, value: Rollout }

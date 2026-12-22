@@ -3,23 +3,15 @@
   "title": "website chart values",
   "type": "object",
   "additionalProperties": false,
-  "required": [
-    "allowUnmountedRuntimeConfig",
-    "missingChunksNotCached",
-    "runtimeConfig",
-    "vilna-service"
-  ],
+  "required": ["missingChunksNotCached", "runtimeConfig", "vilna-service"],
   "properties": {
     "global": {
       "type": "object"
     },
-    "allowUnmountedRuntimeConfig": {
-      "type": "boolean"
-    },
     "vilna-service": {
       "description": "Website rules on top of the library's own schema.",
       "type": "object",
-      "required": ["httpRoute", "metrics", "priorityClassName"],
+      "required": ["configFiles", "httpRoute", "metrics", "priorityClassName"],
       "properties": {
         "name": {
           "const": "website"
@@ -78,11 +70,28 @@
                   "port": {
                     "const": "http"
                   },
-                  "matches": false
+                  "matches": false,
+                  "responseHeaders": {
+                    "type": "object",
+                    "required": ["set", "remove"],
+                    "properties": {
+                      "remove": {
+                        "const": ["Last-Modified"]
+                      }
+                    }
+                  }
                 }
               }
             }
           }
+        },
+        "configFiles": {
+          "const": [
+            {
+              "key": "RUNTIME_CONFIG_JS",
+              "mountPath": "/srv/website/site/layout/runtime-config.js"
+            }
+          ]
         }
       }
     },

@@ -188,6 +188,8 @@ run_version_writer() {
   echo '{"version":"1.2.3"}' > "$work/package.json"
   printf '%s\n' "import {writeFileSync} from 'node:fs'; writeFileSync('$work/builder-args.json', JSON.stringify(process.argv.slice(2)));" \
     > "$work/scripts/ci/build-served-root.mjs"
+  # The export step has its own tests (src/test/unit/deploy/public-export.test.ts).
+  : > "$work/scripts/ci/prepare-public-export.mjs"
   mkdir -p "$work/predecessor"
   if [ -n "${PREDECESSOR_FIXTURE:-}" ]; then
     mkdir -p "$work/predecessor/srv/website/site"

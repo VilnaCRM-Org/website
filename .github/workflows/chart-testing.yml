@@ -37,12 +37,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # The head of bootstrap-infrastructure#840. Move the pin to a commit of its `main` after the merge.
+      # The head of bootstrap-infrastructure#849. Move the pin to a commit of its `main` after the merge.
       - name: Checkout the admission rules
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: VilnaCRM-Org/bootstrap-infrastructure
-          ref: c77423049809ce5b83dcc1e5e842f404adbf2477
+          ref: f62807a208fb31b80b2ccb44903f587463d48506
           path: .bootstrap-infrastructure
           sparse-checkout: scripts/platform_chart_admission.py
           sparse-checkout-cone-mode: false
