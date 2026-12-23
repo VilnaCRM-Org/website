@@ -1249,6 +1249,9 @@ smoke-prod: ## Probe SITE_URL's branded 404, homepage and /swagger by hand (host
 		./scripts/ci/uptime-check.sh "$(SITE_URL)" || rc=$$?; \
 	exit $$rc
 
+check-served-assets: ## Check that every page and hashed asset of SITE_URL answers, optionally of COMMIT (host-only; S19.6)
+	./scripts/ci/check-served-assets.sh "$(SITE_URL)" $(COMMIT)
+
 # DELIBERATE DIVERGENCE FROM THE npm-tool LINT GATES (lint-next/tsc/md/deps),
 # for the same reasons as lint-contracts and lint-metrics above:
 #   * Host-only: zizmor is a Rust CLI shipped as a container image, absent from
@@ -1553,7 +1556,7 @@ ci-test-contract: ## Run contract parity tests directly assuming deps are instal
 	mutation-file-list test-mutation-changed \
 	test-e2e-burnin check-e2e-flakes pr-comments lint lint-api-versions \
 	lint-security-txt lint-prod-guardrails release-audit-dry-run rollback-info \
-	smoke-prod \
+	smoke-prod check-served-assets \
 	lint-vulns scan-vulns-census lint-actionlint generate-localization generate-routes \
 	generate-sitemap
 

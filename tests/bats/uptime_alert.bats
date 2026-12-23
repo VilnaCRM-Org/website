@@ -53,6 +53,7 @@ start_origin() {
   done
   [ -n "$port" ]
   export SITE_URL="http://127.0.0.1:${port}"
+  export WWW_SITE_URL="$SITE_URL"
 }
 
 # Run one step the way the runner does (`bash -e`, from the checkout) and print its outcome.
@@ -111,7 +112,7 @@ TITLE='Uptime: the production site is failing its synthetic check'
   [ "$(grep -cx 'create' "$COMMAND_LOG")" -eq 2 ] # the label, then the issue
   grep -qx 'uptime-alert' "$COMMAND_LOG"
   grep -qxF "$TITLE" "$COMMAND_LOG"
-  grep -qF "against ${SITE_URL} failed" "$COMMAND_LOG"
+  grep -qF "against ${SITE_URL} and ${WWW_SITE_URL} failed" "$COMMAND_LOG"
   grep -qF 'actions/runs/42' "$COMMAND_LOG"
   ! grep -qx 'close' "$COMMAND_LOG"
 }
@@ -128,6 +129,18 @@ TITLE='Uptime: the production site is failing its synthetic check'
   [ "$RUN_RESULT" = 'failed at: Fail the run' ]
   grep -qxF "$TITLE" "$COMMAND_LOG"
   grep -qF 'positive path (/ and /swagger): failure; negative path (404 shape): failure' "$COMMAND_LOG"
+}
+
+@test "a www host that is down alone files the alert" {
+  start_origin <<< "{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
+  export WWW_SITE_URL='http://127.0.0.1:1'
+
+  run_workflow
+
+  [ "$POSITIVE_OUTCOME" = failure ]
+  [ "$NEGATIVE_OUTCOME" = success ]
+  [ "$RUN_RESULT" = 'failed at: Fail the run' ]
+  grep -qxF "$TITLE" "$COMMAND_LOG"
 }
 
 @test "a second failing run comments on the open alert instead of filing another" {

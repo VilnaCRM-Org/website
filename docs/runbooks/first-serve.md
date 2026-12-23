@@ -1,0 +1,107 @@
+# First serve on the clusters
+
+How `https://vilnacrm.com` goes from the holding page to the website for the first time (S19.6,
+issue #555), and how to go back. Test (`https://vilnacrmtest.com`) serves since 2026-12-23.
+
+This page holds the checks that need the website. The order of the platform steps, and who does
+them, is owned by `bootstrap-infrastructure`:
+
+- `docs/service-release.md`, steps 14 to 25: release, promotion, DNS cutover.
+- `docs/holding-page.md`, "Hand over to the website": who owns the hosts.
+
+If the two disagree, the platform page wins.
+
+## Before the first serve
+
+Do not start until every line is true. "Owner" is the platform owner.
+
+- **Owner:** missing chunks are not cached, in both zones. Proof: the two requests below this list.
+- **Website:** `missingChunksNotCached: true` in `deploy/chart/values-prod.yaml`, in a pull request
+  after the check above. Without it the chart refuses to render.
+- **Owner:** the Cloudflare setting "Browser Cache TTL" is "Respect Existing Headers", in both
+  zones. Proof: `curl -sI <site>/robots.txt` shows `max-age=0`, not `max-age=14400`.
+- **Platform:** the commit that goes to prod was healthy in test for two hours. Proof: the run of
+  `promote.yml`.
+- **Website:** the pages and files of that commit are complete in test. Proof:
+  `make check-served-assets`, below.
+
+Two things can be checked on prod only, at platform step 22, before the apex moves:
+
+- `curl -sI https://www.vilnacrm.com/` has no `x-robots-tag`, so search engines may list the site.
+- `/layout/runtime-config.js` holds no `signUpEnabled`, so the sign-up form stays closed. The chart
+  refuses the key.
+
+Missing chunks: ask twice for a script that does not exist.
+
+```bash
+curl -sI https://vilnacrmtest.com/_next/static/chunks/nope.js
+curl -sI https://vilnacrmtest.com/_next/static/chunks/nope.js
+```
+
+Neither answer may have `cf-cache-status: HIT`. On 2026-12-23 the second one had, with
+`max-age=31536000`: Cloudflare kept the 404 of a script for a year. During a canary a new page can
+ask an old pod for its script, so this would break the site for everyone behind that data centre.
+
+## Check the pages and files
+
+```bash
+make check-served-assets SITE_URL=https://vilnacrmtest.com COMMIT=<full commit>
+```
+
+It requests every page, and every script, style and font that the pages and the build manifest
+name. One missing file fails it: **do not serve that release**. `COMMIT` also proves that
+`/version.json` names the expected release. Chunks that only the script loader names are not seen.
+
+It also works before the public hosts exist, against a `kubectl port-forward` of the Service:
+
+```bash
+make check-served-assets SITE_URL=http://127.0.0.1:8080 COMMIT=<full commit>
+```
+
+## The first serve
+
+1. Check the Service through `kubectl port-forward`, as above, before the holding page gives up its
+   hosts.
+2. The owner proves the website on `www` first (platform step 22). Then run:
+
+   ```bash
+   make check-served-assets SITE_URL=https://www.vilnacrm.com COMMIT=<full commit>
+   make smoke-prod SITE_URL=https://www.vilnacrm.com
+   ```
+
+3. The owner moves the apex (platform step 23). Run both commands on `https://vilnacrm.com`.
+4. Open `/`, `/en` and `/swagger` in a browser. The console shows no error and no blocked request.
+5. Start the workflow **Uptime check** by hand. It probes the apex and `www`, and closes its open
+   alert when both answer.
+
+**The first deployment has no canary**, because there is no older version to compare with. Watch it
+by hand. Every later release goes to 25 % and 50 % of the requests, and the cluster stops it when
+the metrics are bad.
+
+## Go back
+
+- **A check fails before the hand-over.** Do nothing. The holding page still answers.
+- **The first release is bad after the hand-over.** Git revert of the change that took the hosts
+  from the holding page. There is no older release to go back to.
+- **A later release is bad during its canary.** The cluster stops it. Wait 20 minutes before the
+  next release.
+- **A later release is bad after its canary.** Start the workflow **Service rollback** in
+  `bootstrap-infrastructure`, on `main`.
+
+The revert works only while the holding route is older than the route of the website. Never delete
+and recreate the holding route.
+
+**Service rollback** without a tag takes the release before the current one; with a tag such as
+`prod/20261222.1` it takes that one. The platform estimates 11 to 22 minutes. A newer release is
+still promoted afterwards: open an issue with the label `hold-prod` in this repository first if it
+must not be. Test has no rollback; revert on `main` and release again.
+
+After any way back, run `make check-served-assets` and `make smoke-prod` again. The holding page
+fails the first one, as it should.
+
+## Afterwards
+
+- Watch the alerts of the first day, and the error budget for seven days.
+- Write down when the first request was served, in `docs/time-to-first-serve.md` of
+  `bootstrap-infrastructure`.
+- Close issue #555 only after the seven days.

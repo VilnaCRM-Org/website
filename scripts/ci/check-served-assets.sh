@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Blocks the first serve of a release when a page or a hashed asset is missing (S19.6;
+# docs/runbooks/first-serve.md). Works on the public site and on a pod or Service reached through
+# `kubectl port-forward`, so it can run before the route is handed over.
+#
+# It requests every route of config/routes.json, then every /_next/static/ file that those pages or
+# the build manifest name. A page must answer 200, an asset 200 with an `immutable` cache header and
+# a body. Chunks that only the script loader names are out of its sight: the image build copies the
+# export as a whole (scripts/ci/build-served-root.mjs).
+#
+# With a commit, /version.json must name it.
+#
+# Usage: check-served-assets.sh <base-url> [<commit>]
+set -euo pipefail
+
+if [ $# -lt 1 ] || [ $# -gt 2 ] || [ -z "$1" ]; then
+  echo "::error::usage: check-served-assets.sh <base-url> [<commit>]"
+  exit 2
+fi
+base="${1%/}"
+commit="${2:-}"
+if [ -n "$commit" ] && ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "::error::the commit must be a 40-character lowercase SHA: ${commit}"
+  exit 2
+fi
+
+routes_file="${ROUTES_FILE:-config/routes.json}"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+failures=0
+
+fail() {
+  echo "::error::$*"
+  failures=$((failures + 1))
+}
+
+# Saves the body and the headers of $1; prints the status, `000` when there is no answer.
+fetch() {
+  local code
+  code="$(curl -s --max-time 20 --retry 2 --retry-connrefused -o "$work/body" -D "$work/headers" \
+    -w '%{http_code}' "$base$1" 2> /dev/null || true)"
+  printf '%s' "${code:-000}"
+}
+
+# /offline is precached by the service worker under its file name and has no route of its own.
+routes="$(jq -r 'to_entries[] | if .key == "/offline" then .value else .key end' "$routes_file")"
+[ -n "$routes" ] || { echo "::error::${routes_file} names no route"; exit 1; }
+
+: > "$work/assets"
+while IFS= read -r route; do
+  : > "$work/body"
+  status="$(fetch "$route")"
+  if [ "$status" != 200 ]; then
+    fail "page ${route}: expected 200, got ${status}"
+    continue
+  fi
+  grep -oE '/_next/static/[A-Za-z0-9_.~/-]+' "$work/body" >> "$work/assets" ||
+    fail "page ${route}: names no file under /_next/static/"
+done <<< "$routes"
+
+while IFS= read -r manifest; do
+  : > "$work/body"
+  [ "$(fetch "$manifest")" = 200 ] || continue # reported with the other assets below
+  grep -oE 'static/[A-Za-z0-9_.~/-]+\.(js|css)' "$work/body" | sed 's|^|/_next/|' >> "$work/assets" || true
+done < <(grep '/_buildManifest\.js$' "$work/assets" | sort -u)
+
+assets="$(sort -u "$work/assets")"
+count=0
+while IFS= read -r asset; do
+  [ -n "$asset" ] || continue
+  count=$((count + 1))
+  : > "$work/body"
+  : > "$work/headers"
+  status="$(fetch "$asset")"
+  if [ "$status" != 200 ]; then
+    fail "asset ${asset}: expected 200, got ${status}"
+  elif [ ! -s "$work/body" ]; then
+    fail "asset ${asset}: empty body"
+  elif ! grep -qiE '^cache-control:.*immutable' "$work/headers"; then
+    fail "asset ${asset}: no immutable cache-control"
+  fi
+done <<< "$assets"
+
+if [ -n "$commit" ]; then
+  : > "$work/body"
+  status="$(fetch /version.json)"
+  served="$(jq -r '.commit // empty' "$work/body" 2> /dev/null || true)"
+  [ "$status" = 200 ] && [ "$served" = "$commit" ] ||
+    fail "/version.json: expected commit ${commit}, got '${served:-<none>}' (status ${status})"
+fi
+
+if [ "$failures" -gt 0 ]; then
+  echo "${failures} problem(s) at ${base}: do not serve this release"
+  exit 1
+fi
+echo "✓ ${base}: $(grep -c . <<< "$routes") pages and ${count} hashed assets answer"
