@@ -7,76 +7,68 @@ release: { name: website, namespace: website }
 tests:
   - it: refuses a release that does not mount the runtime config
     set:
-      missingChunksNotCached: true
       vilna-service.configFiles: []
     asserts:
       - failedTemplate: { errorPattern: configFiles }
 
   - it: refuses a route that lets browsers revalidate against an older release
     set:
-      missingChunksNotCached: true
       vilna-service.httpRoute.rules[0].responseHeaders.remove: []
     asserts:
       - failedTemplate: { errorPattern: remove }
 
   - it: refuses an unreleased chart, which has no image digest
     set:
-      missingChunksNotCached: true
       vilna-service.image.digest: null
     asserts:
       - failedTemplate: { errorPattern: digest }
 
   - it: refuses a rollout that nobody could judge, for lack of a minimum request rate
     set:
-      missingChunksNotCached: true
       vilna-service.analysis.minRequestRate: null
     asserts:
       - failedTemplate: { errorPattern: minRequestRate }
 
   - it: refuses a rollout whose last step is not measured
     set:
-      missingChunksNotCached: true
       vilna-service.canary.steps: [{ setWeight: 50 }, { pause: { duration: 5m } }]
     asserts:
       - failedTemplate: { errorPattern: promoted unmeasured }
 
   - it: refuses a more specific match, which would take a path from the holding page early
     set:
-      missingChunksNotCached: true
       vilna-service.httpRoute.rules[0].matches: [{ path: { type: Exact, value: /en } }]
     asserts:
       - failedTemplate: { errorPattern: "matches': false schema" }
 
   - it: refuses a listener name, which would leave one of the hosts without the route
     set:
-      missingChunksNotCached: true
       vilna-service.httpRoute.parentRefs: [{ name: edge, namespace: edge, sectionName: apex }]
     asserts:
       - failedTemplate: { errorPattern: parentRefs }
 
   - it: refuses hosts of two environments in one release
     set:
-      missingChunksNotCached: true
       vilna-service.httpRoute.hostnames: [vilnacrm.com, vilnacrmtest.com]
     asserts:
       - failedTemplate: { errorPattern: hostnames }
 
   - it: refuses server metrics, which would be public
     set:
-      missingChunksNotCached: true
       vilna-service.metrics.enabled: true
     asserts:
       - failedTemplate: { errorPattern: metrics }
 
   - it: refuses a release without the runtime config
     set:
-      missingChunksNotCached: true
       runtimeConfig: null
     asserts:
       - failedTemplate: { errorPattern: runtimeConfig }
 
   - it: keeps prod off while a missing script can be cached for a year
     template: templates/cache-guard.yaml
+    set:
+      missingChunksNotCached: false
     asserts:
       - failedTemplate: { errorPattern: prod stays off }
 

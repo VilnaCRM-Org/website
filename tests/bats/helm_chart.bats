@@ -72,6 +72,9 @@ run_check() { # run_check [NAME=value ...]
   grep -q '^helm unittest ' "$COMMAND_LOG"
   grep -q '^helm template website .*--namespace website-test .*values-test.yaml' "$COMMAND_LOG"
   grep -q '^helm template website .*--namespace website .*values-prod.yaml' "$COMMAND_LOG"
+  # The renders use the committed switch of the cache guard; only its refusal check turns it off.
+  [ "$(grep missingChunksNotCached "$COMMAND_LOG" | grep -vc -- '--skip-schema-validation')" -eq 0 ]
+  [ "$(grep -c 'missingChunksNotCached=false' "$COMMAND_LOG")" -eq 2 ]
 }
 
 @test "the check fails when the registry serves another digest, another package or nothing" {

@@ -75,10 +75,11 @@ image=(--set "vilna-service.image.digest=sha256:$(printf 'ab%.0s' $(seq 32))")
 "$helm" unittest "$chart"
 
 # The schema refuses one prod host alone before the cache guard runs. Without the schema, the guard
-# must refuse each of them by itself.
+# must refuse each of them by itself while the switch is off, as it is without values-prod.yaml.
 for host in vilnacrm.com www.vilnacrm.com; do
   if refusal="$("$helm" template website "$chart" --namespace website --skip-schema-validation \
-    -f "$chart/values-prod.yaml" "${image[@]}" --set "vilna-service.httpRoute.hostnames={$host}" 2>&1)"; then
+    -f "$chart/values-prod.yaml" "${image[@]}" --set missingChunksNotCached=false \
+    --set "vilna-service.httpRoute.hostnames={$host}" 2>&1)"; then
     fail "the cache guard lets $host render"
   fi
   grep -q 'prod stays off' <<< "$refusal" || fail "$host is refused, but not by the cache guard: $refusal"
@@ -87,8 +88,8 @@ done
 for environment in test prod; do
   namespace=website
   [ "$environment" = prod ] || namespace="website-$environment"
-  # The refusal that this flag lifts is covered by the unit tests.
-  values=(-f "$chart/values-$environment.yaml" "${image[@]}" --set missingChunksNotCached=true)
+  # Only the committed values and the digest: prod renders because values-prod.yaml says it may.
+  values=(-f "$chart/values-$environment.yaml" "${image[@]}")
   "$helm" lint --strict "$chart" --namespace "$namespace" "${values[@]}"
   "$helm" template website "$chart" --namespace "$namespace" "${values[@]}" > "$output/$environment.yaml"
   if [ -n "${CHART_ADMISSION_CHECKER:-}" ]; then

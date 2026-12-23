@@ -3,21 +3,20 @@
 How `https://vilnacrm.com` goes from the holding page to the website for the first time (S19.6,
 issue #555), and how to go back. Test (`https://vilnacrmtest.com`) serves since 2026-12-23.
 
-This page holds the checks that need the website. The order of the platform steps, and who does
-them, is owned by `bootstrap-infrastructure`:
+**The one order of all steps is [Website launch][launch] in `bootstrap-infrastructure`**, with who
+does each step, what must be seen and the way back. "Launch step" on this page means a step there.
+This page holds only the checks that need the website. If the two disagree, the launch page wins.
 
-- `docs/service-release.md`, steps 14 to 25: release, promotion, DNS cutover.
-- `docs/holding-page.md`, "Hand over to the website": who owns the hosts.
-
-If the two disagree, the platform page wins.
+[launch]: https://github.com/VilnaCRM-Org/bootstrap-infrastructure/blob/main/docs/website-launch.md
 
 ## Before the first serve
 
 Do not start until every line is true. "Owner" is the platform owner.
 
-- **Owner:** missing chunks are not cached, in both zones. Proof: the two requests below this list.
-- **Website:** `missingChunksNotCached: true` in `deploy/chart/values-prod.yaml`, in a pull request
-  after the check above. Without it the chart refuses to render.
+- **Owner:** missing chunks are not cached. Proof: the two requests below this list, on test in
+  launch step 4 and on prod in launch steps 18 and 19.
+- **Website:** `missingChunksNotCached: true` in `deploy/chart/values-prod.yaml` is merged after the
+  check on test (launch step 5). Without it the chart refuses to render.
 - **Owner:** the Cloudflare setting "Browser Cache TTL" is "Respect Existing Headers", in both
   zones. Proof: `curl -sI <site>/robots.txt` shows `max-age=0`, not `max-age=14400`.
 - **Platform:** the commit that goes to prod was healthy in test for two hours. Proof: the run of
@@ -29,10 +28,10 @@ Do not start until every line is true. "Owner" is the platform owner.
   are on for `vilnacrm.com` (S36.9). Off for the apex or `www` blocks the first serve.
 - **Platform:** the alerts and the error budget of the website are ready to be switched on (S9.2,
   S0.12).
-- **Owner:** every story of milestone M-WEB is merged. An open one blocks the first serve. See
-  "Open items" for the one that is known.
+- **Owner:** every story of milestone M-WEB is merged, or the owner has accepted it as open. On
+  2026-12-23 the owner accepted the open ones; the list is in bootstrap-infrastructure#375.
 
-Two things can be checked on prod only, at platform step 22, before the apex moves:
+Two things can be checked on prod only, at launch step 18, before the apex moves:
 
 - `curl -sI https://www.vilnacrm.com/` has no `x-robots-tag`, so search engines may list the site.
 - `/layout/runtime-config.js` holds no `signUpEnabled`, so the sign-up form stays closed. The chart
@@ -59,7 +58,8 @@ It requests every page, and every script, style and font that the pages and the 
 name. One missing file fails it: **do not serve that release**. `COMMIT` also proves that
 `/version.json` names the expected release. Chunks that only the script loader names are not seen.
 
-It also works before the public hosts exist, against a `kubectl port-forward` of the Service:
+With kube credentials for the cluster it also works before the public hosts exist, against a
+`kubectl port-forward` of the Service:
 
 ```bash
 make check-served-assets SITE_URL=http://127.0.0.1:8080 COMMIT=<full commit>
@@ -67,18 +67,20 @@ make check-served-assets SITE_URL=http://127.0.0.1:8080 COMMIT=<full commit>
 
 ## The first serve
 
-1. Check the Service through `kubectl port-forward`, as above, before the holding page gives up its
-   hosts.
-2. The owner proves the website on `www` first (platform step 22). Then run:
+1. With kube credentials for prod: check the Service through `kubectl port-forward`, as above, before
+   the holding page gives up its hosts. Without them, `www` in the next step is the first check.
+2. The owner opens `www` first (launch step 18). Do all checks that the launch page lists for this
+   step, also:
 
    ```bash
    make check-served-assets SITE_URL=https://www.vilnacrm.com COMMIT=<full commit>
    make smoke-prod SITE_URL=https://www.vilnacrm.com
    ```
 
-3. The owner moves the apex (platform step 23). Run both commands on `https://vilnacrm.com`.
+3. The owner opens the apex (launch step 19). Do the same checks on `https://vilnacrm.com`.
 4. Open `/`, `/en` and `/swagger` in a browser. The console shows no error and no blocked request.
-5. Start the workflow **Uptime check** by hand. It probes the apex and `www`, and closes its open
+5. Start the workflow **Uptime check** by hand (launch step 21).
+   It probes the apex and `www`, and closes its open
    alert when both answer.
 
 **The first deployment has no canary**, because there is no older version to compare with. Watch it
@@ -87,9 +89,9 @@ the metrics are bad.
 
 ## Go back
 
-- **A check fails before the hand-over.** Do nothing. The holding page still answers.
-- **The first release is bad after the hand-over.** Git revert of the change that took the hosts
-  from the holding page. There is no older release to go back to.
+- **The first release is bad.** There is no older release to go back to. Use the way back of launch
+  step 18: `serve: false` and a prod apply, after which the hosts answer 404. Quicker, but not proven,
+  is the Git revert of the change that took the hosts from the holding page.
 - **A later release is bad during its canary.** The cluster stops it. Wait 20 minutes before the
   next release.
 - **A later release is bad after its canary.** Start the workflow **Service rollback** in
@@ -134,7 +136,7 @@ Copy this list into the first-serve record, and let the owner accept each line.
   ```
 
   The exact end of service from the Rollout status is still open (bootstrap-infrastructure#586).
-  S19.7 belongs to M-WEB, so the owner must accept that part or wait.
+  The owner accepted that part on 2026-12-23.
 
 - **Canary and hashed files (platform):** the gateway splits by request, not by visitor. During a
   canary a new page can ask an old pod for a script and get a 404. The Cloudflare rule only keeps
