@@ -478,6 +478,16 @@ STUB
   done
 }
 
+@test "start-launch-image builds and starts only the image, with the script of the chart" {
+  run_make_target start-launch-image
+  assert_success
+  assert_log_contains 'docker compose -f docker-compose.test.yml build web'
+  run grep -E 'force-recreate web$|common-healthchecks.yml' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+  grep -qF "RUNTIME_CONFIG_JS: '$(cat "$MAKEFILE_SANDBOX/.suite-image/launch-runtime-config.js")'" \
+    "$PROJECT_ROOT/deploy/chart/tests/runtime_config_test.yaml"
+}
+
 @test "Lighthouse does not start when the published image never answers" {
   printf '#!/usr/bin/env bash\nexit 22\n' > "$STUB_BIN_DIR/curl"
   reset_command_log

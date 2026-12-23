@@ -655,6 +655,22 @@ describe('RetentionPlanner', () => {
       expect(result.manifest.entries.find(e => e.release === 'held')?.endOfService).toBeNull();
     });
 
+    test('is kept in addition to the two most recent releases', () => {
+      const prior = manifestOf(
+        entry('held', daysBefore(23), [chunk('held')]),
+        entry('b', daysBefore(22), [chunk('b')]),
+        entry('aborted', null, [chunk('aborted')], { abortedBeforeUserWeight: true }),
+        entry('p', null, [chunk('p')])
+      );
+      const result = plan({
+        predecessorManifest: prior,
+        predecessorDigest: DIGEST,
+        servingRelease: 'held',
+      });
+      expect(result.expired).toEqual([]);
+      expect(result.keepPaths).toEqual(expect.arrayContaining([chunk('b'), chunk('held')]));
+    });
+
     test('gets a new end of service from the first build that prod has left it at', () => {
       const next = plan({
         current: { ...CURRENT, release: 'next' },

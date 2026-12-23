@@ -353,9 +353,10 @@ context `predecessor` with the build argument `PREDECESSOR_DIGEST`.
 - **The release that prod serves is always kept.** Prod can hold an old release for longer, or go
   back to one, and the repository does not show it. So the job asks the public site
   (`scripts/ci/serving-release.sh` reads the commit in `https://vilnacrm.com/version.json`) and passes
-  it as `SERVING_RELEASE`. The build then gives that release no end of service, whatever its age. When
-  prod moves on, the next build closes it with a new date. The question can only keep more: when the
-  site does not answer, the job warns and the dates alone decide. Three limits remain:
+  it as `SERVING_RELEASE`. The build then gives that release no end of service, whatever its age, and
+  keeps it in addition to the two previous releases. When prod moves on, the next build closes it with
+  a new date, and from then on it ranks by that date. When the site does not answer, the job warns
+  and the dates alone decide. Three limits remain:
   - The answer is a sample at build time. During a canary it can name either release, and a hold that
     starts later is seen by the next build.
   - A release whose chunks an earlier image already dropped cannot come back. The build warns when prod

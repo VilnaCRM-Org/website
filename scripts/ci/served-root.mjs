@@ -21,8 +21,8 @@
  *    rollout to prod that the window allows for. The predecessor still serves, has no end and
  *    does not expire (docs/serving.md, "The predecessor of a published image");
  *  - `servingRelease` is the release that prod was seen to serve. Its entry is open again for
- *    this build, so a held promotion or a rollback in prod cannot lose its chunks. It only
- *    ever keeps more;
+ *    this build, so a held promotion or a rollback in prod cannot lose its chunks. It is kept
+ *    in addition to the two releases of the next rule;
  *  - the two most recent previous releases (by end of service) are always kept, however old;
  *    a release aborted before any user weight never counts toward that minimum;
  *  - pruning removes only paths that no current or retained release indexes, because the
@@ -323,12 +323,7 @@ export class RetentionPlanner {
     if (prior.some(entry => entry.release === currentEntry.release)) {
       throw new Error(`release ${currentEntry.release} is already in the predecessor manifest`);
     }
-    const previous = RetentionPlanner.#closeReplaced(
-      prior,
-      predecessorAborted,
-      servingRelease,
-      nowMs
-    );
+    const previous = RetentionPlanner.#closeReplaced(prior, predecessorAborted, nowMs);
 
     // An open entry still serves, so it ranks as the most recent one.
     const endOf = entry =>
@@ -344,9 +339,16 @@ export class RetentionPlanner {
     const guaranteed = new Set(ranked.slice(0, minPrevious).map(item => item.entry));
     const windowMs = windowDays * DAY_MS;
     const expired = previous.filter(
-      entry => !guaranteed.has(entry) && nowMs - endOf(entry) > windowMs
+      entry =>
+        !guaranteed.has(entry) &&
+        entry.release !== servingRelease &&
+        nowMs - endOf(entry) > windowMs
     );
-    const retained = previous.filter(entry => !expired.includes(entry));
+    // Reopened only after the ranking: what prod serves is kept in addition to the two most recent
+    // releases and never takes the place of one.
+    const retained = previous
+      .filter(entry => !expired.includes(entry))
+      .map(entry => (entry.release === servingRelease ? { ...entry, endOfService: null } : entry));
 
     const keep = new Set([...currentEntry.chunkIndex, ...retained.flatMap(e => e.chunkIndex)]);
     const remove = new Set(
@@ -377,7 +379,7 @@ export class RetentionPlanner {
     return RetentionManifest.parse(predecessorManifest).entries;
   }
 
-  static #closeReplaced(prior, aborted, servingRelease, nowMs) {
+  static #closeReplaced(prior, aborted, nowMs) {
     const predecessor = prior.at(-1);
     if (aborted && predecessor?.endOfService !== null) {
       throw new Error('the predecessor manifest has no open entry to mark as aborted');
@@ -386,9 +388,6 @@ export class RetentionPlanner {
     return prior.map(entry => {
       if (entry === predecessor) {
         return { ...entry, abortedBeforeUserWeight: entry.abortedBeforeUserWeight || aborted };
-      }
-      if (entry.release === servingRelease) {
-        return { ...entry, endOfService: null };
       }
       return entry.endOfService === null ? { ...entry, endOfService } : entry;
     });
