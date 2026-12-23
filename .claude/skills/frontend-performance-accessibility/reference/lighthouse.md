@@ -7,10 +7,11 @@ make lighthouse-desktop
 make lighthouse-mobile
 ```
 
-In the default container mode both targets depend on `start-prod`: they build
-and serve the production app, then run Lighthouse CI (`@lhci/cli`) against it.
-With `EXEC_MODE=host` — the path CI takes — the recipe runs
-`scripts/patchSwaggerServer.mjs` first (with the server URL the Docker build
+In both `EXEC_MODE`s the targets run `make start-launch-image` first: it builds
+the published image and starts it with the settings of prod on
+`http://localhost:3003`. Then Lighthouse CI (`@lhci/cli`) audits it with the
+Chrome of the host. CI takes this path. With `HOST_STACK=1`, which needs no
+Docker, the recipe runs `scripts/patchSwaggerServer.mjs` first (with the server URL the Docker build
 bakes), builds the static export, and lets LHCI serve `out/` itself. It refuses
 to start LHCI when `out/swagger-schema.json` is missing or empty: the schema is
 gitignored, so without the patch step `/swagger` would be audited in its

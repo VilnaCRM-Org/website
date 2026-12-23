@@ -4,6 +4,9 @@
 local, git-ignored `config.json` and falls back to `config.json.dist`, so CI (which
 has no `config.json`) runs against the `.dist` values below.
 
+A local `config.json` from before 2026-12-23 still names `prod:3001`, the `serve` stack. Set its
+`host` to `web` and its `port` to `8080`, or its numbers are not those of the published image.
+
 Each scenario's `threshold` is the K6 `http_req_duration` **p(99)** ceiling in
 milliseconds (see `utils/thresholdsBuilder.js`); every scenario also enforces a
 `checks{scenario:…} rate>0.99` gate.

@@ -143,7 +143,7 @@ describe('PublicExport.compress', () => {
     expect(read('_next/static/a.js').toString()).toBe(LONG);
   });
 
-  it('writes no copy that is larger, of an image, or of the schema that a test stack mounts', () => {
+  it('writes no copy that is larger, of an image, or of the schema that a stack mounts', () => {
     write('tiny.js', 'a');
     write('photo.png', LONG);
     write('swagger-schema.json', LONG);
