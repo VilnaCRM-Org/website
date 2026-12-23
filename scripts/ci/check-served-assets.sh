@@ -61,7 +61,12 @@ while IFS= read -r route; do
     fail "page ${route}: names no file under /_next/static/"
 done <<< "$routes"
 
+# Without a manifest the chunks that only it names go unchecked, so that is a failure of its own.
+manifests="$(grep '/_buildManifest\.js$' "$work/assets" | sort -u || true)"
+[ -n "$manifests" ] || fail "no page names a build manifest"
+
 while IFS= read -r manifest; do
+  [ -n "$manifest" ] || continue
   : > "$work/body"
   # A failure counts here too: the asset loop asks again and could get an answer, but it does not
   # collect the chunks that only the manifest names.
@@ -71,7 +76,7 @@ while IFS= read -r manifest; do
     continue
   fi
   grep -oE 'static/[A-Za-z0-9_.~/-]+\.(js|css)' "$work/body" | sed 's|^|/_next/|' >> "$work/assets" || true
-done < <(grep '/_buildManifest\.js$' "$work/assets" | sort -u)
+done <<< "$manifests"
 
 assets="$(sort -u "$work/assets")"
 count=0

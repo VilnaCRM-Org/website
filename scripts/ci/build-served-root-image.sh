@@ -5,7 +5,8 @@
 # release's image root as predecessor when the `predecessor` build context supplied one
 # (/predecessor holds that image's filesystem, empty otherwise). Inputs are the Dockerfile ARGs
 # as environment variables: COMMIT_SHA, SOURCE_DATE, PREDECESSOR_DIGEST,
-# PREDECESSOR_ABORTED (1 marks it aborted before user weight). Runs inside the build only
+# PREDECESSOR_ABORTED (1 marks it aborted before user weight), SERVING_RELEASE (the commit that prod
+# still serves; empty when unknown). Runs inside the build only
 # (cwd /app).
 set -euo pipefail
 
@@ -28,13 +29,17 @@ version="$(node -p "require('./package.json').version")"
 VERSION="$version" COMMIT="${COMMIT_SHA:-unknown}" BUILT_AT="$date" node -e \
   'process.stdout.write(JSON.stringify({version: process.env.VERSION, commit: process.env.COMMIT, builtAt: process.env.BUILT_AT}) + "\n")' > out/version.json
 
-# The build stage makes the export for the test stacks; this makes it the public one, and fails on
-# any internal host left in it.
+# The build stage makes the export for the test stacks; this makes it the public one, fails on any
+# internal host left in it, and writes the compressed copies that the server sends.
 node scripts/ci/prepare-public-export.mjs out contracts/user-service/openapi.json
 
 mkdir -p /srv/website
 args=(out /srv/website/site --manifest /srv/website/retention-manifest.json
   --release "$release" --release-date "$date")
+
+if [ -n "${SERVING_RELEASE:-}" ]; then
+  args+=(--serving-release "$SERVING_RELEASE")
+fi
 
 predecessor_manifest=/predecessor/srv/website/retention-manifest.json
 # Fails closed: a predecessor that was asked for (a digest) or supplied (a non-empty

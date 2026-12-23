@@ -84,6 +84,13 @@ check_site() {
   assert_output_contains 'page /: names no file under /_next/static/'
 }
 
+@test "blocks when no page names a build manifest" {
+  check_site '.["/"].body = "<link href=\"/_next/static/css/a.css\">"'
+  [ "$status" -eq 1 ]
+  assert_output_contains '::error::no page names a build manifest'
+  assert_output_contains '1 problem(s) at'
+}
+
 @test "blocks when the build manifest fails first and answers later" {
   # The later answer satisfies the asset check, but the chunk that only it names was never collected.
   check_site '.["/_next/static/b1/_buildManifest.js"] |= [{status: 404}, .] | del(.["/_next/static/chunks/lazy.js"])'

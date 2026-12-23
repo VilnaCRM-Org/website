@@ -64,7 +64,7 @@ function createPage(logoHandle: MockLogoHandle): MockPage {
 describe('logoNavigation memlab scenario', () => {
   beforeEach(() => {
     jest.resetModules();
-    process.env.NEXT_PUBLIC_API_BASE_URL = 'http://website-prod:3001';
+    process.env.NEXT_PUBLIC_API_BASE_URL = 'http://website-web:8080';
     process.env.NEXT_PUBLIC_MAIN_LANGUAGE = 'en';
     process.env.NEXT_PUBLIC_FALLBACK_LANGUAGE = 'uk';
   });
@@ -73,7 +73,7 @@ describe('logoNavigation memlab scenario', () => {
     const scenarioModule = await import('../memory-leak/tests/logoNavigation.js');
     const scenario = scenarioModule.default;
 
-    expect(scenario.url()).toBe('http://website-prod:3001/swagger');
+    expect(scenario.url()).toBe('http://website-web:8080/swagger');
   });
 
   it('clicks the header logo during the action step instead of using browser back', async () => {

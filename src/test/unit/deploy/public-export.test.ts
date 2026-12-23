@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 import { PublicExport } from '../../../../scripts/ci/public-export.mjs';
 
@@ -125,6 +126,41 @@ describe('PublicExport.prepare', () => {
     PublicExport.prepare(site, contract);
 
     expect(fs.readdirSync(path.join(site, 'layout'))).toEqual(['other.js']);
+  });
+});
+
+describe('PublicExport.compress', () => {
+  const read = (file: string): Buffer => fs.readFileSync(path.join(site, file));
+  const LONG = 'const name = "VilnaCRM";\n'.repeat(50);
+
+  it('writes a br and a gz copy with the bytes of the file, as part of prepare', () => {
+    write('_next/static/a.js', LONG);
+
+    PublicExport.prepare(site, contract);
+
+    expect(zlib.brotliDecompressSync(read('_next/static/a.js.br')).toString()).toBe(LONG);
+    expect(zlib.gunzipSync(read('_next/static/a.js.gz')).toString()).toBe(LONG);
+    expect(read('_next/static/a.js').toString()).toBe(LONG);
+  });
+
+  it('writes no copy that is larger, of an image, or of the schema that a stack mounts', () => {
+    write('tiny.js', 'a');
+    write('photo.png', LONG);
+    write('swagger-schema.json', LONG);
+    write('docs/swagger-schema.json', LONG);
+
+    PublicExport.compress(site);
+
+    const copies = fs
+      .readdirSync(site, { recursive: true })
+      .map(String)
+      .filter(file => /\.(?:br|gz)$/.test(file));
+    expect(copies).not.toContain('tiny.js.br');
+    expect(copies.filter(file => file.startsWith('photo'))).toEqual([]);
+    expect(copies.filter(file => file.includes('swagger')).sort()).toEqual([
+      'docs/swagger-schema.json.br',
+      'docs/swagger-schema.json.gz',
+    ]);
   });
 });
 

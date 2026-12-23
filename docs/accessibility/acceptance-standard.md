@@ -155,7 +155,7 @@ it does not replace them, and neither may be weakened to "avoid duplication".
 ```bash
 make test-a11y              # the component and route gates
 make test-a11y-components   # jest-axe, jsdom, fast
-make test-a11y-routes       # axe + keyboard in real browsers (boots the prod stack)
+make test-a11y-routes       # axe + keyboard in real browsers (boots the published image)
 make test-e2e               # includes the interaction-state scans
 ```
 

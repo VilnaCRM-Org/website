@@ -184,7 +184,7 @@ Testing
   make test-visual-ui: runs visual tests with UI on the published image
   make test-a11y: runs the component and route WCAG 2.1 AA gates (jest-axe + axe/keyboard routes)
   make test-a11y-components: runs the jest-axe component scans only
-  make test-a11y-routes: runs the axe route scans inside the prod container
+  make test-a11y-routes: runs the axe route scans on the published image
   make test-load: alias for load-tests (K6 homepage load tests)
   make test-load-swagger: alias for load-tests-swagger (K6 Swagger load tests)
   make playwright-install: installs the Playwright browsers for a host-mode run

@@ -70,8 +70,9 @@ jobs:
       - name: Build or restore the Playwright image
         uses: ./.github/actions/playwright-image
 
+      # The routes need no API mock, so only the two services they use are built.
       - name: Run accessibility gates
-        run: make test-a11y EXEC_MODE=host
+        run: make test-a11y EXEC_MODE=host START_PROD_SERVICES="prod playwright"
 
       - name: Upload Playwright report
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

@@ -32,7 +32,7 @@ const ROUTE_READY_TIMEOUT: number = 20_000;
 const CHROME_SELECTOR: string = 'header';
 
 async function openRoute(page: Page, route: A11yRoute): Promise<void> {
-  await page.goto(route.path, { waitUntil: 'domcontentloaded' });
+  await page.goto(route.servedPath ?? route.path, { waitUntil: 'domcontentloaded' });
 
   await page
     .locator(CHROME_SELECTOR)

@@ -72,7 +72,7 @@ setup() {
 @test "publish.yml passes the signing key by name, because GitHub gives the environment's value only then" {
   [ "$(jq -r '.jobs.publish.secrets.COSIGN_PRIVATE_KEY' "$PUBLISH_DOC")" = '${{ secrets.COSIGN_PRIVATE_KEY }}' ]
   [ "$(jq -r '.jobs.publish.secrets.COSIGN_PASSWORD' "$PUBLISH_DOC")" = '${{ secrets.COSIGN_PASSWORD }}' ]
-  [ "$(jq -r '.jobs.publish.with["build-args"]' "$PUBLISH_DOC")" = $'COMMIT_SHA=${{ github.sha }}\n${{ needs.predecessor.outputs.digest-arg }}' ]
+  [ "$(jq -r '.jobs.publish.with["build-args"]' "$PUBLISH_DOC")" = $'COMMIT_SHA=${{ github.sha }}\n${{ needs.predecessor.outputs.digest-arg }}\n${{ needs.predecessor.outputs.serving-arg }}' ]
   [ "$(jq -r '.jobs.publish.with.chart' "$PUBLISH_DOC")" = 'deploy/chart' ]
   # No other workflow may read the key: it would have to exist outside the environment.
   run grep -rlE 'COSIGN_(PRIVATE_KEY|PASSWORD)' "$PROJECT_ROOT/.github"
@@ -332,6 +332,16 @@ run_version_writer() {
   jq -e 'index("--predecessor") == null and index("--predecessor-aborted") == null' "$BATS_TEST_TMPDIR/app/builder-args.json"
 }
 
+@test "build-served-root-image.sh names the release that prod serves only when it is known" {
+  local sha
+  sha="$(printf 'cd%.0s' $(seq 20))"
+  SERVING_RELEASE="$sha" run run_version_writer unknown
+  [ "$status" -eq 0 ]
+  jq -e --arg sha "$sha" 'index("--serving-release") as $i | .[$i + 1] == $sha' "$BATS_TEST_TMPDIR/app/builder-args.json"
+  SERVING_RELEASE='' run run_version_writer unknown
+  jq -e 'index("--serving-release") == null' "$BATS_TEST_TMPDIR/app/builder-args.json"
+}
+
 # The org workflow builds linux/amd64 and linux/arm64 in one solve on an amd64 runner. Whatever is
 # not pinned to the builder runs under an emulator there, where `bun install` fails.
 @test "the site is built once on the builder's platform and only the server per target platform" {
@@ -482,6 +492,48 @@ find_predecessor() { # find_predecessor <release.yaml body>
   run "$PROJECT_ROOT/scripts/ci/released-image.sh" "$BATS_TEST_TMPDIR/absent.yaml"
   [ "$status" -ne 0 ]
   [[ "$output" == *'cannot read'* ]]
+}
+
+# T19.7.3: prod can hold an older release than the repository says, so the public site is asked.
+serving_step() { # serving_step <body of /version.json> [<curl exit code>]
+  setup_stub_dir
+  printf '%s' "$1" > "$BATS_TEST_TMPDIR/version.json"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$COMMAND_LOG"\ncat "%s"\nexit %s\n' \
+    "$BATS_TEST_TMPDIR/version.json" "${2:-0}" > "$STUB_BIN_DIR/curl"
+  chmod +x "$STUB_BIN_DIR/curl"
+  export GITHUB_OUTPUT="$BATS_TEST_TMPDIR/github-output"
+  : > "$GITHUB_OUTPUT"
+  run env -C "$PROJECT_ROOT" bash -e -c \
+    "$(jq -er '.jobs.predecessor.steps[] | select(.id == "serving") | .run' "$PUBLISH_DOC")"
+}
+
+@test "publish.yml hands the build the release that prod serves" {
+  local sha
+  sha="$(printf 'ab%.0s' $(seq 20))"
+  serving_step "{\"version\":\"1.8.0\",\"commit\":\"$sha\"}"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$GITHUB_OUTPUT")" = "serving-arg=SERVING_RELEASE=$sha" ]
+  grep -qE '(^| )https://vilnacrm\.com/version\.json$' "$COMMAND_LOG"
+  grep -qxF 'ARG SERVING_RELEASE=' "$PROJECT_ROOT/Dockerfile"
+  [ "$(jq -r '.jobs.predecessor.outputs["serving-arg"]' "$PUBLISH_DOC")" = \
+    '${{ steps.serving.outputs.serving-arg }}' ]
+}
+
+@test "publish.yml publishes, with a warning, when prod names no release" {
+  local body sha
+  sha="$(printf 'ab%.0s' $(seq 20))"
+  for body in '' '<html>soon</html>' '{}' '{"commit":"unknown"}' '{"commit":["'"$sha"'"]}' \
+    '{"commit":"'"$sha"'\nEVIL=1"}'; do
+    serving_step "$body"
+    [ "$status" -eq 0 ]
+    [[ "$output" == '::warning::'*'by their dates only'* ]]
+    [ ! -s "$GITHUB_OUTPUT" ]
+  done
+  # An unreachable site, whatever it sent before the transfer failed.
+  serving_step "{\"commit\":\"$sha\"}" 28
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'::warning::cannot read'* ]]
+  [ ! -s "$GITHUB_OUTPUT" ]
 }
 
 @test "publish.yml verifies the released image with the cosign of the smoke job before it is used" {

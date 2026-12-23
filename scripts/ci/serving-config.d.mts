@@ -191,4 +191,6 @@ export declare const ComposeContract: {
 export declare const Annotation: {
   /** A GitHub `::error::` workflow command with `%`, CR and LF escaped. */
   error(message: string): string;
+  /** The same as a `::warning::` command. */
+  warning(message: string): string;
 };

@@ -26,6 +26,11 @@ describe('the verdict of the short leak check', () => {
     }
   );
 
+  test('fails growth just above the node limit, which a wider limit would let pass', () => {
+    expect(GROWTH_LIMITS.nodesPerCycle).toBe(0.5);
+    expect(judgeGrowth({ ...steady, nodesPerCycle: 0.6 }).leaking).toBe(true);
+  });
+
   test.each(['nodesPerCycle', 'listenersPerCycle'] as const)(
     'refuses a %s that is not finite instead of passing it as no growth',
     counter => {

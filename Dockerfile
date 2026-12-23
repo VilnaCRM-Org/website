@@ -107,9 +107,9 @@ CMD ["sh", "-c", "if [ -z \"$RUNTIME_GRAPHQL_API_URL\" ]; then echo 'RUNTIME_GRA
 # The static-web-server image (S19.7, ADR W-2/W-23, docs/serving.md "The image"). It MUST stay
 # the LAST stage: the org `service-publish.yml` builds the Dockerfile's default (last) target
 # and has no Docker build-stage input (its `target` input selects the registry), so everything
-# above (`production`, the serve-based stack that the a11y, memory, load and Lighthouse suites
-# still boot) is reached only through an explicit `--target production`. The e2e and visual suites
-# open this image (docs/serving.md, "The e2e and visual suites").
+# above (`production`, the serve-based stack that renders the settings of the test stack) is reached
+# only through an explicit `--target production`. Every browser and load suite opens this image
+# (docs/serving.md, "The suites on the published image").
 # ---------------------------------------------------------------------------------------
 
 # The previous release's image root, supplied by `--build-context
@@ -138,6 +138,9 @@ ARG PREDECESSOR_DIGEST=
 # `1` marks the predecessor as aborted before any user weight (`--predecessor-aborted`), which
 # takes it out of the two-release minimum.
 ARG PREDECESSOR_ABORTED=
+# Commit of the release that prod still serves (scripts/ci/serving-release.sh), whose chunks stay
+# in the image whatever its age. Empty when it is not known.
+ARG SERVING_RELEASE=
 
 COPY --from=build /app/out ./out
 COPY package.json ./package.json

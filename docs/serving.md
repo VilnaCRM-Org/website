@@ -119,8 +119,8 @@ Measured 2026-12-20 on amd64 with static-web-server 2.44.4 against a real `out/`
 - **Q8, pre-compressed siblings.** With `compression-static = true` and
   `compression = false`, a `.gz` or `.br` sibling is served with `content-encoding` and
   `vary: accept-encoding`, and nothing is compressed at request time. There is no ETag,
-  only `Last-Modified`, so validators are `Last-Modified` based. `.br` was measured with a
-  sibling built by node.
+  only `Last-Modified`, so validators are `Last-Modified` based. The image holds both siblings
+  of every text file since 2026-12-23 ([Compressed copies](#compressed-copies)).
 - **Q9, HEAD, conditional requests, other methods.** HEAD is correct (same headers, no
   body). `If-Modified-Since` gives 304 with the configured headers. POST, PUT, PATCH,
   DELETE and TRACE give 405 with an HTML body, no `Allow` and no configured headers.
@@ -232,10 +232,9 @@ earlier design is void. S19.7 pulls the predecessor from the lineage head (next 
 `Dockerfile` ends in three stages that make the published image; **the last stage is the
 published one** (the org `service-publish.yml` builds the default target and has no Docker
 build-stage input: its `target` input selects the registry), so the serve-based `production`
-stage, which the a11y, memory-leak, load and Lighthouse stacks still boot
-(`--target production`), stays above them until those stacks move to this image (T19.7.2). The
-e2e and visual suites open this image already
-([The e2e and visual suites](#the-e2e-and-visual-suites)).
+stage stays above them (`--target production`). It renders the settings of the test stack, which the
+suites mount into this image ([The suites on the published
+image](#the-suites-on-the-published-image)).
 
 - `predecessor` (from `scratch`): the previous release's image, replaced by
   `--build-context predecessor=docker-image://<ref>@sha256:<digest>`; empty otherwise.
@@ -269,6 +268,8 @@ The shipped image contract (the chart of S19.5 relies on it):
   every capability dropped. Those are runtime flags, not properties of the image: `docker run
 <image>` alone does not enforce them. `scripts/ci/test-image.sh` and the chart's security
   context (S19.5) supply them, and the test proves the server works under them.
+- **Licence (WEB-NFR-11).** static-web-server 2.44.4 is `MIT OR Apache-2.0` (its `Cargo.toml`). The
+  image adds no other program or library.
 - **Paths.** The served root is `/srv/website/site`; the server config is
   `/etc/static-web-server/static-web-server.toml` with the 404 document beside it (both from
   `config/serving/`, drift-gated by `make lint-serving-config`); the retention manifest is
@@ -294,6 +295,19 @@ The shipped image contract (the chart of S19.5 relies on it):
   itself lists its retained releases) and nothing else; a path shared with a retained release
   stays. `PREDECESSOR_DIGEST` is recorded in the manifest as the compare-and-swap input of
   ADR W-2, and is required exactly when the predecessor image is non-empty.
+
+### Compressed copies
+
+The server compresses nothing itself (`compression = false`), so a file leaves at full size unless
+its compressed copy lies beside it (Q8). `scripts/ci/prepare-public-export.mjs` writes a `.br` and a
+`.gz` copy of every text file, when the copy is smaller. Without them the home page and `/swagger`
+would transfer about three times the bytes that `serve` sent, which breaks the Lighthouse budget.
+`make test-image` checks that the image answers with them.
+
+Two files have no copy on purpose: `/layout/runtime-config.js` and `/swagger-schema.json`. The chart
+and the suites mount their own version of them, and the server would prefer the copy of the image.
+So `/swagger-schema.json` leaves uncompressed (about 93 kB). The rest of T19.16.2, a listing check
+that fails on a missing copy, belongs to S19.16.
 
 Local build and container test (host Docker and buildx; amd64 only):
 
@@ -334,11 +348,25 @@ context `predecessor` with the build argument `PREDECESSOR_DIGEST`.
   7 days as the end of service of B, and the 14-day window counts from there.
 - **The margin of 7 days** covers the time from the release in `release.yaml` to the last page of
   the old release in prod: the rollout in test, at least two hours there, the canary in prod,
-  which is aborted after 60 minutes, and a promotion that waits some days. A promotion held for
-  more than 7 days, or a rollback in prod, is not seen by the build; T19.7.3 covers it.
-- **The image stays bounded.** It holds the current build, its predecessor, the releases replaced in
-  the last 21 days, and never fewer than two previous releases. With a release every day that is 24
-  builds of about 9 MB of chunks each, less what they share.
+  which is aborted after 60 minutes, and a promotion that waits some days. With the 14-day window
+  a replaced release loses its chunks about 21 days after the build that saw it replaced.
+- **The release that prod serves is always kept.** Prod can hold an old release for longer, or go
+  back to one, and the repository does not show it. So the job asks the public site
+  (`scripts/ci/serving-release.sh` reads the commit in `https://vilnacrm.com/version.json`) and passes
+  it as `SERVING_RELEASE`. The build then gives that release no end of service, whatever its age, and
+  keeps it in addition to the two previous releases. When prod moves on, the next build closes it with
+  a new date, and from then on it ranks by that date. When the site does not answer, the job warns
+  and the dates alone decide. Three limits remain:
+  - The answer is a sample at build time. During a canary it can name either release, and a hold that
+    starts later is seen by the next build.
+  - A release whose chunks an earlier image already dropped cannot come back. The build warns when prod
+    serves a release that the predecessor image does not hold.
+  - The exact end of service needs the state of the Rollout in the cluster (T19.7.3, below).
+- **There is no hard limit, only a warning.** The image holds the current build, its predecessor, the
+  releases replaced in the last 21 days, and never fewer than two previous releases. With a release
+  every day that is 24 builds of about 12 MB of chunks each with their compressed copies, less what
+  they share. Above 30 builds or 400 MB the build prints a warning with both numbers. It never drops
+  a chunk early, because a page that is still open would break.
 - **A build can carry a stale predecessor.** Two commits that are published between two releases
   name the same predecessor. When the first is released, the image of the second lacks its scripts,
   and must not be released.
@@ -367,14 +395,18 @@ filter: the Dockerfile's build context is the whole repository). With `ECR_MIRRO
 the Traefik edge is pulled from its digest-identical `mirror.gcr.io` copy as the build stage's
 base is (ADR 0014).
 
-### The e2e and visual suites
+### The suites on the published image
 
-`make test-e2e`, `make test-visual` and their shard, burn-in, UI and update variants open the
-published image, not `serve`. `make start-suite-image` starts it: first the stack of
-`make start-prod` (Playwright, the API mocks and the `prod` container), then the `web` service of
-`docker-compose.test.yml`, which is the Dockerfile's last stage run as the cluster runs it
-(read-only root, uid 65532, no capabilities). Playwright reaches it as `http://web:8080`, the
-host as `http://127.0.0.1:3002`.
+Every browser and load suite opens the published image, not `serve`: `make test-e2e` and
+`make test-visual` with their variants, `make test-a11y-routes`, `make test-memory-leak`,
+`make load-tests`, `make load-tests-swagger`, `make lighthouse-desktop` and `make lighthouse-mobile`.
+Baselines, budgets and thresholds are those of the `serve` stack.
+
+`make start-suite-image` starts the image: first the stack of `make start-prod` (Playwright, the
+API mocks and the `prod` container), then the `web` service of `docker-compose.test.yml`, which is
+the Dockerfile's last stage run as the cluster runs it (read-only root, uid 65532, no
+capabilities). Playwright and K6 reach it as `http://web:8080`, Memlab as
+`http://website-web:8080`, the host as `http://127.0.0.1:3002`.
 
 Two files of the image are replaced by read-only mounts, both read from the running `prod`
 container by `scripts/ci/write-suite-image-mounts.sh`, so a suite sees the same settings on
@@ -388,11 +420,21 @@ either server and the visual baselines stay valid:
 
 A second container of the same image, `web-launch` (`http://web-launch:8080`, on the host
 `http://127.0.0.1:3003`), runs with the settings that prod starts with, so with sign-up closed.
-`src/test/e2e/sign-up-closed.spec.ts` opens it. The settings are in
+`src/test/e2e/sign-up-closed.spec.ts` opens it, and Lighthouse audits it. The settings are in
 `src/test/e2e/fixtures/launch-runtime-config.json`; a unit test compares them with
 `deploy/chart/values-prod.yaml`, and a bats case compares the mounted script with the one that the
 chart tests expect from the template. `src/test/e2e/runtime-config.spec.ts` still renders its two
 environments from `out/` itself.
+
+**Lighthouse** needs neither the `prod` container nor the mocks. `make start-launch-image` builds the
+image and starts only `web-launch`, without the mount of the test schema, so the audit reads the
+image as it is published. Chrome stays on the host and opens `http://localhost:3003`: a browser
+treats plain http as secure only on `localhost`, and the best-practices score depends on it. Two
+older paths stay for that reason: `HOST_STACK=1` audits a host build without Docker, and the
+`lighthouse-*-dind` targets, which no workflow runs, audit `localhost` inside the `prod` container.
+
+The **accessibility scan** of `/offline` opens `/offline.html`. The image answers the bare address
+with 404 (route table above), and only the service worker loads that page.
 
 Everything else that the browser loads is the image. The one visible difference is the answer to
 an unknown path: the image sends the generated 404 document (Q5), and `serve` sends the exported
@@ -402,8 +444,8 @@ because the server has one file for every unknown path. A unit test compares its
 smoke test and the uptime check look for. `/uk` is such an unknown path on purpose: the Ukrainian
 page is `/` ([ADR 0006](adr/0006-route-scoped-locale.md)), and `/uk` was never published,
 so a redirect would only add a second address. `src/test/e2e/not-found.spec.ts` checks both documents
-and learns the server from `SITE_SERVER`. The accessibility scans stay on `prod`; under
-`HOST_STACK=1` the suites stay on the host-served export, because the image needs Docker.
+and learns the server from `SITE_SERVER`. Under `HOST_STACK=1` the suites
+stay on the host-served export, because the image needs Docker.
 
 ### Registry policy
 
@@ -479,10 +521,10 @@ with `Cache-Control: no-store`, because the promotion to prod reads the running 
   builds `linux/amd64,linux/arm64` in one solve and has no `platforms` input. Contabo is x86 and
   arm64 follows in S24.2, so nothing here waits for it, and nothing runs the arm64 image yet. It
   costs little: the site is built once ([Platforms](#platforms)).
-- **A stale predecessor is not refused yet.** `publish.yml` passes the released image as predecessor
-  ([above](#the-predecessor-of-a-published-image)). `release-pr.yml` does not compare it with the
-  current release yet (bootstrap-infrastructure#586). Retention also runs for local and
-  manually staged builds.
+- **A stale predecessor is refused by the platform.** `publish.yml` passes the released image as
+  predecessor ([above](#the-predecessor-of-a-published-image)), and `release-pr.yml` compares it
+  with the current release since bootstrap-infrastructure#884. Its input `allow-stale-predecessor`
+  switches that off for an urgent fix. Retention also runs for local and manually staged builds.
 - **No promote yet.** `release-pr.yml` is on since 2026-12-23 and writes
   `deploy/chart/release.yaml` through a pull request. It looks for published commits by
   itself, so this repository has no release-trigger job (T19.7.10). `promote.yml` is on the org's
@@ -501,22 +543,23 @@ S19.7 (issue #556, in the platform bootstrap-infrastructure#586) is delivered in
 below is **not done** here, with the owner
 or dependency that blocks it.
 
-- **T19.7.1.** The compose `prod` healthcheck (it goes when no suite needs `prod`); all six
-  Dockerfiles off ECR with no exception (`make lint-docker-policy` passes today only through
-  recorded `test-only` exceptions); ADR 0014 amendment. _Owner or dependency:_ T19.7.2 for the
-  healthcheck; the registry needs an accepted base that carries Node and Go (maintainer decision).
-- **T19.7.2.** Moving the a11y, memory-leak, load and Lighthouse stacks onto this image, with
-  before and after numbers; the e2e and visual suites are done. _Owner or dependency:_ A
-  follow-up of S19.7: Memlab, K6 and Lighthouse run inside or beside the `prod` container.
-- **T19.7.3.** The compare-and-swap of the release (it refuses a stale predecessor) and its
-  fake-registry fixture test (current, stale-predecessor, concurrent release PRs). The rollout
-  watcher that records the real end of service in prod: until it exists, the build uses the bound
-  above, which a promotion held for more than 7 days or a rollback in prod can exceed. _Owner or
-  dependency:_ Org `release-pr.yml` and `promote.yml` (bootstrap-infrastructure), the S19.5 chart.
+- **T19.7.1.** The compose `prod` healthcheck (it goes when no suite reads its settings from
+  `prod`); all six Dockerfiles off ECR with no exception (`make lint-docker-policy` passes today
+  only through recorded `test-only` exceptions); ADR 0014 amendment. _Owner or dependency:_ The
+  registry needs an accepted base that carries Node and Go (maintainer decision).
+- **T19.7.3.** The exact end of service in prod. The build keeps the release that the public site
+  reports ([above](#the-predecessor-of-a-published-image)), but the moment when the last old
+  replica is gone is only in the status of the Argo Rollout. The compare of the predecessor is
+  done: `release-pr.yml` refuses a stale one (bootstrap-infrastructure#884). Its tests cover a
+  current and a stale predecessor, and a release that happened meanwhile. Tests for two concurrent
+  release runs (the workflow has a serialised group) and for the case after a rollback of prod
+  (T19.7.9) are open. _Owner or dependency:_ bootstrap-infrastructure: a job with read access to
+  the Rollout that records the time where a build can read it. This repository has no cluster
+  credentials, and must not get any.
 - **T19.7.4.** Superseding `release-provenance.yml` and amending ADR 0010. _Owner or dependency:_
   None: the org workflow attests the digest, and publishing is on since 2026-12-23.
 - **T19.7.5.** JSON access logs verified in k3d (WEB-NFR-8), the `deploy/` layout lint
-  (WEB-NFR-9), the server licence record (WEB-NFR-11) and the memory and CPU measurement under k6
+  (WEB-NFR-9) and the memory and CPU measurement under k6
   (WEB-NFR-5). _Owner or dependency:_ The S19.5 chart and a k3d environment.
 - **T19.7.6.** The `deploy/Tiltfile` fragment (WEB-FR-28). _Owner or dependency:_ The S19.5 chart.
 - **T19.7.7.** Workflow runner images (Playwright, memlab, k6, Lighthouse) built in `ci.yml` and

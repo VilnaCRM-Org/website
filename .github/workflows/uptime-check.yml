@@ -69,13 +69,18 @@ jobs:
         id: positive
         continue-on-error: true
         run: |
-          # The configured origin may be either host of the pair.
-          scheme="${SITE_URL%%://*}"
-          apex="${SITE_URL#*://}"
-          apex="${apex#www.}"
+          # The configured origin may be either host of the pair, in any letter case.
+          case "$SITE_URL" in
+            https://?*) apex="${SITE_URL#https://}" ;;
+            *)
+              echo "::error::SITE_URL must start with https://: ${SITE_URL}"
+              exit 1
+              ;;
+          esac
+          apex="${apex#[Ww][Ww][Ww].}"
           rc=0
-          ./scripts/ci/uptime-check.sh "${scheme}://${apex}" || rc=1
-          ./scripts/ci/uptime-check.sh "${scheme}://www.${apex}" || rc=1
+          ./scripts/ci/uptime-check.sh "https://${apex}" || rc=1
+          ./scripts/ci/uptime-check.sh "https://www.${apex}" || rc=1
           exit "$rc"
 
       - name: Probe the negative path (404 shape)

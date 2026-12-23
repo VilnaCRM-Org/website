@@ -213,6 +213,7 @@ describe('Annotation', () => {
 
   test('escapes the characters that would let a file name inject a workflow command', () => {
     expect(Annotation.error('a%b\r\nc::warning::x')).toBe('::error::a%25b%0D%0Ac::warning::x');
+    expect(Annotation.warning('a%b\r\nc::error::x')).toBe('::warning::a%25b%0D%0Ac::error::x');
   });
 });
 
@@ -633,6 +634,57 @@ describe('RetentionPlanner', () => {
     expect(predecessor).toEqual(
       expect.objectContaining({ endOfService: null, abortedBeforeUserWeight: true })
     );
+  });
+
+  describe('the release that prod still serves', () => {
+    const held = () =>
+      manifestOf(
+        entry('held', daysBefore(60), [chunk('held')]),
+        entry('b', daysBefore(50), [chunk('b')]),
+        entry('c', daysBefore(2), [chunk('c')]),
+        entry('p', null, [chunk('p')])
+      );
+    const planned = (servingRelease: string | null) =>
+      plan({ predecessorManifest: held(), predecessorDigest: DIGEST, servingRelease });
+
+    test('is open again and keeps its chunks, however old it is', () => {
+      expect(planned(null).expired).toEqual(['held', 'b']);
+      const result = planned('held');
+      expect(result.expired).toEqual(['b']);
+      expect(result.keepPaths).toContain(chunk('held'));
+      expect(result.manifest.entries.find(e => e.release === 'held')?.endOfService).toBeNull();
+    });
+
+    test('is kept in addition to the two most recent releases', () => {
+      const prior = manifestOf(
+        entry('held', daysBefore(23), [chunk('held')]),
+        entry('b', daysBefore(22), [chunk('b')]),
+        entry('aborted', null, [chunk('aborted')], { abortedBeforeUserWeight: true }),
+        entry('p', null, [chunk('p')])
+      );
+      const result = plan({
+        predecessorManifest: prior,
+        predecessorDigest: DIGEST,
+        servingRelease: 'held',
+      });
+      expect(result.expired).toEqual([]);
+      expect(result.keepPaths).toEqual(expect.arrayContaining([chunk('b'), chunk('held')]));
+    });
+
+    test('gets a new end of service from the first build that prod has left it at', () => {
+      const next = plan({
+        current: { ...CURRENT, release: 'next' },
+        predecessorManifest: planned('held').manifest,
+        predecessorDigest: DIGEST,
+      });
+      expect(next.manifest.entries.find(e => e.release === 'held')?.endOfService).toBe(
+        daysBefore(-7)
+      );
+    });
+
+    test.each(['p', 'unknown'])('changes nothing when it is %s', release => {
+      expect(planned(release)).toEqual(planned(null));
+    });
   });
 
   test('an entry keeps an abort flag it already carries', () => {

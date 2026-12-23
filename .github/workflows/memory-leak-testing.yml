@@ -1,8 +1,10 @@
 name: memory leak testing
 
 # Nightly plus manual, not on pull requests: the full Memlab suite costs a runner for about
-# 14 minutes per pull request. Scenarios and the leak baseline are unchanged. Pull
-# requests run the short Playwright check of src/test/e2e/leak/ instead. A red nightly run reaches the shared CI-health tracking issue (ci-health-alerts.yml).
+# 14 minutes per pull request. Memlab opens the published image (docs/serving.md, "The suites on the
+# published image"). Scenarios and the leak baseline are unchanged. Pull requests run the
+# short Playwright check of src/test/e2e/leak/ instead. A red nightly run reaches the shared
+# CI-health tracking issue (ci-health-alerts.yml).
 on:
   schedule:
     - cron: '45 3 * * *'

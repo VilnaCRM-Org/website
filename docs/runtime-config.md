@@ -753,7 +753,7 @@ does: a form that can only fail must not be shown.
   mutation and no request to the API can start. The notice keeps the `id="signUp"` heading, so
   the "Try it out" and similar `#signUp` links still lead to it. `sign-up-closed.spec.ts` checks
   this on a rendered export and on the published image with the settings of prod
-  (`docs/serving.md`, "The e2e and visual suites").
+  (`docs/serving.md`, "The suites on the published image").
 - **First paint.** The static export cannot know the setting, so it always contains the closed
   notice, plus a hidden preview of the real section (the heading, social buttons and an empty box
   with the form's size). A visitor without JavaScript, and any visitor while the setting is

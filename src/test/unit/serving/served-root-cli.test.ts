@@ -18,6 +18,7 @@ const POLICY_PATH: string = path.join(REPO_ROOT, 'config/serving-policy.json');
 const ROUTES_PATH: string = path.join(REPO_ROOT, 'config/routes.json');
 const CLI_PATH: string = path.join(REPO_ROOT, 'scripts/ci/build-served-root.mjs');
 const DIGEST = `sha256:${'c'.repeat(64)}`;
+const COMMIT = 'd'.repeat(40);
 const FIXED_NOW = '2026-02-01T00:00:00Z';
 
 const tmpRoots: string[] = [];
@@ -102,6 +103,7 @@ describe('CliArguments.parse', () => {
       policyPath: null,
       routesPath: null,
       requireSiblings: false,
+      servingRelease: null,
       predecessor: null,
     });
   });
@@ -122,6 +124,8 @@ describe('CliArguments.parse', () => {
       '--predecessor-digest',
       DIGEST,
       '--predecessor-aborted',
+      '--serving-release',
+      COMMIT,
       ...base,
     ]);
     expect(parsed).toEqual({
@@ -134,6 +138,7 @@ describe('CliArguments.parse', () => {
       policyPath: 'p.json',
       routesPath: 'r.json',
       requireSiblings: true,
+      servingRelease: COMMIT,
       predecessor: {
         dir: 'prev',
         manifestPath: 'prev.json',
@@ -262,6 +267,7 @@ describe('CliArguments.parse', () => {
       '--predecessor-manifest <file>',
       '--predecessor-digest <sha256>',
       '--predecessor-aborted',
+      '--serving-release <commit>',
       '--now <iso>',
       '--policy <file>',
       '--routes <file>',
@@ -295,6 +301,15 @@ describe('CliArguments.parse', () => {
       ])
     ).toThrow(/must be a sha256 digest/);
   });
+
+  test.each(['main', 'd'.repeat(39), 'd'.repeat(41), 'D'.repeat(40)])(
+    'refuses %s as the serving release',
+    value => {
+      expect(() => CliArguments.parse([...base, '--serving-release', value])).toThrow(
+        /^--serving-release must be a full commit SHA$/
+      );
+    }
+  );
 
   test('every usage error carries the usage line', () => {
     expect(() => CliArguments.parse([])).toThrow(USAGE);
@@ -456,6 +471,67 @@ describe('ServedRootCli.run', () => {
     });
     expect(fs.existsSync(path.join(f.cwd, 'build/site2/_next/static/chunks/a.js'))).toBe(true);
     expect(fs.existsSync(path.join(f.cwd, 'build/site2/_next/static/chunks/b.js'))).toBe(true);
+  });
+
+  describe('warnings of a successful build', () => {
+    /** Builds on an image of `builds` earlier releases that all name the same chunk. */
+    function buildOn(builds: number, extra: string[] = []) {
+      const f = fixture();
+      writeTree(path.join(f.cwd, 'previous'), { '/_next/static/chunks/old.js': 'old' });
+      const entries = Array.from({ length: builds }, (_, i) => ({
+        release: `p${i}`,
+        releaseDate: FIXED_NOW,
+        endOfService: null,
+        abortedBeforeUserWeight: false,
+        chunkIndex: ['/_next/static/chunks/old.js'],
+      }));
+      writeTree(f.cwd, {
+        '/previous.json': JSON.stringify({ schema: 1, predecessorDigest: DIGEST, entries }),
+      });
+      const predecessor = ['--predecessor', 'previous', '--predecessor-manifest', 'previous.json'];
+      const result = ServedRootCli.run(
+        [...baseArguments(f), ...predecessor, '--predecessor-digest', DIGEST, ...extra],
+        environment(f.cwd)
+      );
+      const kept = fs.existsSync(path.join(f.cwd, f.dest, '_next/static/chunks/old.js'));
+      return { ...result, kept, warnings: result.lines.slice(1) };
+    }
+
+    test('names the number of builds above thirty and drops no chunk', () => {
+      expect(buildOn(29)).toEqual(expect.objectContaining({ code: 0, warnings: [] }));
+      const { code, kept, warnings } = buildOn(30);
+      expect({ code, kept }).toEqual({ code: 0, kept: true });
+      expect(warnings).toEqual([
+        expect.stringMatching(/^::warning::the image holds the chunks of 31 builds, 0 MB in all; /),
+      ]);
+      expect(warnings[0]).toContain('expected at most 30 builds and 400 MB. No chunk was dropped');
+    });
+
+    test('names the size above 400 MB', () => {
+      const stat = fs.statSync.bind(fs);
+      const large = { size: 400_000_001 } as fs.Stats;
+      const spy = jest
+        .spyOn(fs, 'statSync')
+        .mockImplementation(((file: string) =>
+          file.endsWith('old.js') ? large : stat(file)) as typeof fs.statSync);
+      const { code, kept, warnings } = buildOn(1);
+      spy.mockRestore();
+      expect({ code, kept }).toEqual({ code: 0, kept: true });
+      expect(warnings).toEqual([expect.stringContaining('chunks of 2 builds, 400 MB in all')]);
+    });
+
+    test('names a release that prod serves and the predecessor image does not hold', () => {
+      expect(buildOn(1, ['--serving-release', COMMIT]).warnings).toEqual([
+        expect.stringMatching(new RegExp(`^::warning::prod serves ${COMMIT}, whose chunks`)),
+      ]);
+    });
+
+    test('is silent when the image holds the release that prod serves', () => {
+      const f = fixture();
+      const argv = baseArguments(f).map(value => (value === 'r1' ? COMMIT : value));
+      const result = ServedRootCli.run([...argv, '--serving-release', COMMIT], environment(f.cwd));
+      expect(result.lines).toHaveLength(1);
+    });
   });
 
   test('turns a bad invocation into one escaped error line', () => {
