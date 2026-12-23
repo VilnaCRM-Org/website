@@ -8,10 +8,10 @@
 # `release-pr.yml` finds a published commit by itself, so nothing here dispatches it
 # (docs/serving.md, "Gaps against the org workflows").
 #
-# OFF until the repository variable WEBSITE_PUBLISH_ENABLED is `true`. The pinned commit carries the
-# cosign public key; the private one is only in the environment `publish` (O1/S6.3). Both jobs are
-# skipped, not failed, until then, and `publish` is not in ci-health-alerts.yml for the same reason
-# (docs/serving.md, "Switching publishing on").
+# The repository variable WEBSITE_PUBLISH_ENABLED is the switch, `true` since 2026-12-23. With any
+# other value both jobs are skipped, not failed. The pinned commit carries the cosign public key; the
+# private one is only in the environment `publish` (O1/S6.3). ci-health-alerts.yml watches this
+# workflow by its name (docs/serving.md, "The publishing switch").
 name: publish
 
 on:

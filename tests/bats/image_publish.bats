@@ -349,23 +349,68 @@ run_version_writer() {
   grep -qE '^serving  ghcr\.io/static-web-server/static-web-server:' <<<"$froms"
 }
 
-@test "the shipped stage runs nothing and copies only data from the build stages" {
-  local serving
-  serving="$(awk '/^FROM /{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' "$PROJECT_ROOT/Dockerfile")"
-  run grep -ciE '^[[:space:]]*(RUN|ADD)[[:space:]]' <<<"$serving"
-  [ "$output" = "0" ]
-  [ "$(grep -E '^COPY --from=' <<<"$serving")" = 'COPY --from=served-root /srv/website /srv/website' ]
+# Whether the last stage of the Dockerfile $1 only copies: no RUN or ADD, and nothing from another
+# stage or image but the served root. Continued lines are folded first, comments between them dropped,
+# and `--from` counts wherever it stands among the flags.
+shipped_stage_copies_only_the_site() {
+  local stage
+  stage="$(sed -E '/^[[:space:]]*#/d' "$1" | sed -E -e ':a' -e '/\\[[:space:]]*$/{N;s/\\[[:space:]]*\n/ /;ba' -e '}' |
+    awk 'toupper($1) == "FROM" {buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}')"
+  if grep -iE '^[[:space:]]*(RUN|ADD)[[:space:]]' <<<"$stage"; then return 1; fi
+  [ "$(grep -iE '^[[:space:]]*COPY[[:space:]](.*[[:space:]])?--from=' <<<"$stage")" = \
+    'COPY --from=served-root /srv/website /srv/website' ]
 }
 
-@test "publish.yml is off until WEBSITE_PUBLISH_ENABLED is true, for both jobs" {
+@test "the shipped stage runs nothing and copies only data from the build stages" {
+  shipped_stage_copies_only_the_site "$PROJECT_ROOT/Dockerfile"
+}
+
+@test "a program from another stage is refused wherever --from stands in the COPY" {
+  local added copy="$BATS_TEST_TMPDIR/Dockerfile"
+  for added in \
+    'COPY --from=base /usr/local/bin/node /node' \
+    'COPY --chown=65532:65532 --from=base /usr/local/bin/node /node' \
+    'COPY --link --chmod=755 --from=base /usr/local/bin/node /node' \
+    'copy --chmod=755 --FROM=base /usr/local/bin/node /node' \
+    $'COPY --chmod=755 \\\n  # a comment\n  --from=base /usr/local/bin/node /node' \
+    'RUN true' \
+    'ADD https://example.com/tool /tool'; do
+    printf '%s\n%s\n' "$(cat "$PROJECT_ROOT/Dockerfile")" "$added" > "$copy"
+    run shipped_stage_copies_only_the_site "$copy"
+    [ "$status" -ne 0 ] || { echo "accepted: $added" >&2; return 1; }
+  done
+  # A file of the repository is data, whatever its flags are.
+  printf '%s\n%s\n' "$(cat "$PROJECT_ROOT/Dockerfile")" 'COPY --chown=65532:65532 package.json /package.json' > "$copy"
+  shipped_stage_copies_only_the_site "$copy"
+}
+
+@test "publish.yml runs only while WEBSITE_PUBLISH_ENABLED is true, for both jobs" {
   [ "$(jq -r '.jobs.publish.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
   [ "$(jq -r '.jobs.smoke.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
 }
 
-@test "ci-health-alerts does not watch publish while it is switched off" {
-  run jq -e '.triggers.workflow_run.workflows | index("publish")' \
+@test "ci-health-alerts watches publish by its workflow name" {
+  local name
+  name="$(jq -r '.name' "$PUBLISH_DOC")"
+  run jq -e --arg name "$name" '.triggers.workflow_run.workflows | index($name)' \
     <(workflow_json "$PROJECT_ROOT/.github/workflows/ci-health-alerts.yml")
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 0 ]
+}
+
+# The check judges the pull request, so it must come from main and hold nothing worth stealing.
+@test "service-ci.yml only calls the pinned org check, with read rights and no secret" {
+  local doc="$BATS_TEST_TMPDIR/service-ci.json"
+  workflow_json "$PROJECT_ROOT/.github/workflows/service-ci.yml" > "$doc"
+  [ "$(jq -c '.triggers | keys' "$doc")" = '["pull_request_target"]' ]
+  [ "$(jq -c '.triggers.pull_request_target' "$doc")" = \
+    '{"branches":["main"],"types":["opened","synchronize","reopened","edited"]}' ]
+  [ "$(jq -c '.permissions' "$doc")" = '{}' ]
+  # The job id is half of the required check name `release / Release shape`; a display name would
+  # replace it, and any other key could carry a secret, an input or a condition.
+  [ "$(jq -c '.jobs | map_values(keys)' "$doc")" = '{"release":["permissions","uses"]}' ]
+  [ "$(jq -c '.jobs.release.permissions' "$doc")" = '{"contents":"read","pull-requests":"read"}' ]
+  [[ "$(jq -r '.jobs.release.uses' "$doc")" =~ \
+    ^VilnaCRM-Org/bootstrap-infrastructure/\.github/workflows/service-ci\.yml@[0-9a-f]{40}$ ]]
 }
 
 @test "image-testing builds without a predecessor, on a pinned runner image" {

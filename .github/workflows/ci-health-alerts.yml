@@ -44,6 +44,10 @@ on:
       # that case, so without an entry here the break would reach nobody. The
       # offline pull_request leg is excluded by the branches filter below.
       - link check
+      # The image and chart publish (#586). It runs only on push to main, so a
+      # failed build, signature, push or smoke test would leave main without a
+      # release candidate and nobody told.
+      - publish
     types:
       - completed
     # `security testing` also runs on every pull request; without this filter
@@ -88,12 +92,24 @@ permissions:
   contents: read
 
 concurrency:
-  # Keyed on the ref; every automatic trigger here operates on main, so those
-  # runs serialize on the shared ci-alert issue state (no duplicate/stale-close
-  # races) without blocking unrelated refs, and a dry-run dispatch from a branch
-  # gets a group of its own. cancel-in-progress is false so a queued alert run
-  # is never dropped.
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # One run of a group works and ONE waits: a newer run replaces the waiting one, which then ends
+  # `cancelled` without a job, and cancel-in-progress: false does not change that. So a run may only
+  # wait behind a run that says the same: same monitored workflow, same outcome.
+  #   * Two failures of one workflow share a group. They file one issue, not two at once, and a
+  #     replaced failure loses nothing, because the newer one files or refreshes the same issue.
+  #   * A success is in another group, so an older run that ends late cannot replace a waiting
+  #     failure. The script closes an issue only when the latest run on main is green. At worst an
+  #     issue stays open until the next green run.
+  #   * A pull request run (a fork can name its branch `main`) reports nothing here and gets a group
+  #     of its own, as do the daily sweep and a manual run, which file under other titles or on demand.
+  # The workflow name is only compared here and reaches no shell.
+  group: >-
+    ${{ github.workflow }}-${{ github.ref }}-${{
+    github.event_name != 'workflow_run' && github.event_name ||
+    github.event.workflow_run.event == 'pull_request' && github.run_id ||
+    github.event.workflow_run.name }}-${{
+    github.event.workflow_run.conclusion == 'timed_out' && 'failure' ||
+    github.event.workflow_run.conclusion }}
   cancel-in-progress: false
 
 jobs:

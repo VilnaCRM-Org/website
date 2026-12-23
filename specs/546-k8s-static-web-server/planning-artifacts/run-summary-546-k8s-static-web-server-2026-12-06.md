@@ -826,4 +826,6 @@ under a held-open pipe (pre-existing; CI is unaffected).
 - 2026-12-23: `service-publish.yml` is pinned to `v0.47.0` (`00b52820`), which holds the public
   signing key, with `chart` and `build-args`. The digest of library 0.8.0 is recorded, and the
   admission rules come from the same commit. Publishing is still off.
-- Not done here: the caller of `service-ci.yml` (bootstrap-infrastructure#873).
+- 2026-12-23, follow-up: publishing is on, and `ci-health-alerts.yml` watches it. `service-ci.yml`
+  calls the check that lets only the release App change `release.yaml`. The owner still has to make
+  it a required check.

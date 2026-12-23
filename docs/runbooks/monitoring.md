@@ -119,8 +119,8 @@ only automated probe of production left, and it checks neither leg's headers.
 
 ### `ci-health-alerts.yml`
 
-Listens through `workflow_run` to the release, CodeQL, secrets-scan and dev-container
-workflows, files or refreshes a `ci-alert` issue when one of them fails on `main`,
+Listens through `workflow_run` to the release, CodeQL, secrets-scan, dev-container and
+`publish` workflows, files or refreshes a `ci-alert` issue when one of them fails on `main`,
 closes it on recovery, and sweeps `main` daily at 06:00 UTC for a red default branch.
 `make lint-prod-guardrails` fails a pull request if a privileged workflow runs on a
 non-pull-request trigger without being listed there.
