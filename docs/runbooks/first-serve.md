@@ -28,8 +28,8 @@ Do not start until every line is true. "Owner" is the platform owner.
   are on for `vilnacrm.com` (S36.9). Off for the apex or `www` blocks the first serve.
 - **Platform:** the alerts and the error budget of the website are ready to be switched on (S9.2,
   S0.12).
-- **Owner:** every story of milestone M-WEB is merged. An open one blocks the first serve. See
-  "Open items" for the one that is known.
+- **Owner:** every story of milestone M-WEB is merged, or the owner has accepted it as open. On
+  2026-12-23 the owner accepted the open ones; the list is in bootstrap-infrastructure#375.
 
 Two things can be checked on prod only, at launch step 18, before the apex moves:
 
@@ -136,7 +136,7 @@ Copy this list into the first-serve record, and let the owner accept each line.
   ```
 
   The exact end of service from the Rollout status is still open (bootstrap-infrastructure#586).
-  S19.7 belongs to M-WEB, so the owner must accept that part or wait.
+  The owner accepted that part on 2026-12-23.
 
 - **Canary and hashed files (platform):** the gateway splits by request, not by visitor. During a
   canary a new page can ask an old pod for a script and get a 404. The Cloudflare rule only keeps
