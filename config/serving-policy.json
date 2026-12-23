@@ -39,7 +39,7 @@
       "cacheControl": "public, max-age=31536000, immutable"
     },
     "uncached": {
-      "source": "/version.json",
+      "sources": ["/version.json", "/sw.js", "/layout/runtime-config.js"],
       "cacheControl": "no-store"
     }
   },
@@ -48,11 +48,23 @@
     "contentType": "text/html; charset=utf-8",
     "cacheControl": "public, max-age=60",
     "hashedMissCacheControl": "no-store",
-    "title": "Page not found - VilnaCRM",
-    "heading": "This page does not exist",
-    "message": "The address may be mistyped, or the page may have been moved.",
-    "linkText": "Back to the home page",
-    "linkHref": "/",
+    "title": "Сторінку не знайдено | Page not found - VilnaCRM",
+    "copies": [
+      {
+        "lang": "uk",
+        "heading": "Такої сторінки не існує",
+        "message": "Можливо, в адресі є помилка або сторінку було переміщено.",
+        "linkText": "Повернутися на головну",
+        "linkHref": "/"
+      },
+      {
+        "lang": "en",
+        "heading": "This page does not exist",
+        "message": "The address may be mistyped, or the page may have been moved.",
+        "linkText": "Back to the home page",
+        "linkHref": "/en"
+      }
+    ],
     "background": "#fff",
     "foreground": "#1A1C1E"
   },

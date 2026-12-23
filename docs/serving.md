@@ -180,7 +180,7 @@ routers and middlewares run (verified: even a local Yaegi plugin sees `/sw.js`;
 `sanitizePath: false` does not change it). Through the Traefik edge,
 `/%73w.js`, `/_next/%2E%2E/sw.js` and the raw, unencoded `/_next/../sw.js` are therefore
 RFC 3986 section 6.2.2 equivalents of `/sw.js` and are answered as `/sw.js` (200, the six
-headers, class 2 `public, max-age=0, must-revalidate`). Measured: the direct server answers
+headers, `no-store`). Measured: the direct server answers
 `/%73w.js` with 200 and the other two with 404; the edge answers all three with 200. Every
 other hostile row is the 404 shape.
 
@@ -188,7 +188,7 @@ This is a documented deviation from WEB-FR-11 at the local edge, and is visible 
 owner (the Cloudflare rule and the full hostile table at the edge are tracked as T19.5.12
 and T19.5.13 of the spec amendment in `specs/546-k8s-static-web-server/`): the spec
 records those three rows and asserts that a 200 body equals `/sw.js` byte for byte, with the
-six headers and the class 2 cache directive (or, if a later Traefik refuses, the 404 shape).
+six headers and `no-store` (or, if a later Traefik refuses, the 404 shape).
 The contract is held one layer out: a Cloudflare WAF custom rule that matches a raw path
 holding `%` or a dot segment (`/./`, `/../`, a trailing `/.` or `/..`) through
 `raw.http.request.uri.path`, and answers the branded 404 shape (no block page) before the
@@ -359,11 +359,14 @@ environments from `out/` itself.
 
 Everything else that the browser loads is the image. The one visible difference is the answer to
 an unknown path: the image sends the generated 404 document (Q5), and `serve` sends the exported
-page in the main language. WEB-FR-12 asks for a branded page with `Page not found - VilnaCRM`;
-that the document is in English only is a choice of `config/serving-policy.json`, not of the
-requirement. `src/test/e2e/not-found.spec.ts` checks both and learns the
-server from `SITE_SERVER`. The accessibility scans stay on `prod`; under `HOST_STACK=1` the
-suites stay on the host-served export, because the image needs Docker.
+page in the main language. The generated document says it in Ukrainian first and then in English,
+because the server has one file for every unknown path. A unit test compares its words with
+`src/features/not-found/i18n/`. Its title keeps `Page not found - VilnaCRM`, which WEB-FR-12, the
+smoke test and the uptime check look for. `/uk` is such an unknown path on purpose: the Ukrainian
+page is `/` ([ADR 0006](adr/0006-route-scoped-locale.md)), and `/uk` was never published,
+so a redirect would only add a second address. `src/test/e2e/not-found.spec.ts` checks both documents
+and learns the server from `SITE_SERVER`. The accessibility scans stay on `prod`; under
+`HOST_STACK=1` the suites stay on the host-served export, because the image needs Docker.
 
 ### Registry policy
 

@@ -90,6 +90,16 @@ source = "/version.json"
 Cache-Control = "no-store"
 
 [[advanced.headers]]
+source = "/sw.js"
+[advanced.headers.headers]
+Cache-Control = "no-store"
+
+[[advanced.headers]]
+source = "/layout/runtime-config.js"
+[advanced.headers.headers]
+Cache-Control = "no-store"
+
+[[advanced.headers]]
 source = "/__errors/404-page"
 [advanced.headers.headers]
 Cache-Control = "public, max-age=60"

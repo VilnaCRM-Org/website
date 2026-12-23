@@ -99,6 +99,8 @@ status() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$direct$1"; }
 for route in / /en /robots.txt /sitemap.xml /version.json /sw.js /favicon.svg /.well-known/security.txt; do
   check "GET $route is 200" "200" "$(status "$route")"
 done
+check "/sw.js is not stored by a cache" "no-store" \
+  "$(curl -fsS --max-time 10 -o /dev/null -w '%header{cache-control}' "$direct/sw.js")"
 # The release flow of bootstrap-infrastructure reads the running commit here, so no copy may answer.
 check "/version.json is not stored by a cache" "no-store" \
   "$(curl -fsS --max-time 10 -o /dev/null -w '%header{cache-control}' "$direct/version.json")"
@@ -143,8 +145,9 @@ for encoding in identity 'gzip, br, zstd'; do
   ! grep -qi '^content-encoding:' "$workdir/runtime-config.headers" ||
     fail "the runtime config came from a compressed copy for Accept-Encoding: $encoding"
 done
-grep -qi '^cache-control: public, max-age=0, must-revalidate' "$workdir/runtime-config.headers" ||
-  fail "the runtime config must be revalidated on every page load"
+# no-store, because Cloudflare raises the max-age of a stored script to its own four hours.
+grep -qi '^cache-control: no-store' "$workdir/runtime-config.headers" ||
+  fail "no cache may keep the runtime config"
 echo "ok  the mounted runtime config is served, with and without Accept-Encoding"
 
 if [ "$run_spec" = 1 ]; then

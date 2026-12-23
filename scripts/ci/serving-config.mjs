@@ -78,6 +78,7 @@ const PATH_CHARACTERS = /^[A-Za-z0-9._~/-]+$/;
 const SEGMENT_NAME = /^[A-Za-z0-9_-]+$/;
 const EXTENSION_NAME = /^[a-z0-9]+$/;
 const HTML_CONTENT_TYPE = /^text\/html; charset=(utf-8)$/i;
+const LANGUAGE = /^[a-z]{2}$/;
 const COLOUR = /^#[0-9A-Fa-f]{3,8}$/;
 const IMMUTABLE_SOURCE = /^\/[A-Za-z0-9_/-]+\/\*\*$/;
 const REVALIDATE_SOURCE = '**';
@@ -205,7 +206,7 @@ function readExtensions(value) {
   return Object.freeze([...extensions]);
 }
 
-function readCacheClasses(value, files) {
+function readCacheClasses(value, isAllowedFile) {
   const classes = requireObject(value, 'policy.cacheClasses');
   const revalidate = requireObject(classes.revalidate, 'policy.cacheClasses.revalidate');
   const immutable = requireObject(classes.immutable, 'policy.cacheClasses.immutable');
@@ -216,8 +217,14 @@ function readCacheClasses(value, files) {
   if (!IMMUTABLE_SOURCE.test(immutable.source)) {
     throw new Error('policy.cacheClasses.immutable.source must be an absolute "/dir/**" glob');
   }
-  if (!files.includes(uncached.source)) {
-    throw new Error('policy.cacheClasses.uncached.source must be an entry of policy.files');
+  const uncachedSources = requireUnique(
+    requireList(uncached.sources, 'policy.cacheClasses.uncached.sources'),
+    'policy.cacheClasses.uncached.sources'
+  );
+  for (const source of uncachedSources) {
+    if (!isAllowedFile(requirePublicPath(source, 'policy.cacheClasses.uncached.sources entry'))) {
+      throw new Error(`policy.cacheClasses.uncached.sources entry is not a served file: ${source}`);
+    }
   }
   return Object.freeze({
     revalidate: Object.freeze({
@@ -235,7 +242,7 @@ function readCacheClasses(value, files) {
       ),
     }),
     uncached: Object.freeze({
-      source: uncached.source,
+      sources: Object.freeze([...uncachedSources]),
       cacheControl: requireText(uncached.cacheControl, 'policy.cacheClasses.uncached.cacheControl'),
     }),
   });
@@ -247,6 +254,30 @@ function readColour(value, label) {
     throw new Error(`${label} must be a hex colour: ${text}`);
   }
   return text;
+}
+
+/** The same message once per language of the site; the first one names the document's language. */
+function readNotFoundCopies(value) {
+  const copies = requireList(value, 'policy.notFound.copies').map((entry, index) => {
+    const label = `policy.notFound.copies[${index}]`;
+    const copy = requireObject(entry, label);
+    const text = key => requireText(copy[key], `${label}.${key}`);
+    if (!LANGUAGE.test(text('lang'))) {
+      throw new Error(`${label}.lang must be a two-letter language code: ${copy.lang}`);
+    }
+    return Object.freeze({
+      lang: copy.lang,
+      heading: text('heading'),
+      message: text('message'),
+      linkText: text('linkText'),
+      linkHref: requirePublicPath(copy.linkHref, `${label}.linkHref`),
+    });
+  });
+  requireUnique(
+    copies.map(copy => copy.lang),
+    'policy.notFound.copies languages'
+  );
+  return Object.freeze(copies);
 }
 
 function readNotFound(value) {
@@ -271,10 +302,7 @@ function readNotFound(value) {
     cacheControl: text('cacheControl'),
     hashedMissCacheControl: text('hashedMissCacheControl'),
     title: text('title'),
-    heading: text('heading'),
-    message: text('message'),
-    linkText: text('linkText'),
-    linkHref: requirePublicPath(notFound.linkHref, 'policy.notFound.linkHref'),
+    copies: readNotFoundCopies(notFound.copies),
     background: readColour(notFound.background, 'policy.notFound.background'),
     foreground: readColour(notFound.foreground, 'policy.notFound.foreground'),
   });
@@ -305,7 +333,7 @@ export class ServingPolicy {
     this.directories = readDirectories(raw.directories);
     this.files = readFiles(raw.files);
     this.extensions = readExtensions(raw.extensions);
-    this.cacheClasses = readCacheClasses(raw.cacheClasses, this.files);
+    this.cacheClasses = readCacheClasses(raw.cacheClasses, file => this.isAllowedFile(file));
     this.notFound = readNotFound(raw.notFound);
     this.server = readServer(raw.server);
     Object.freeze(this);
@@ -357,7 +385,10 @@ export class HeaderSet {
         headers: [...this.security, ['cache-control', revalidate.cacheControl]],
       },
       { source: immutable.source, headers: [['cache-control', immutable.cacheControl]] },
-      { source: uncached.source, headers: [['cache-control', uncached.cacheControl]] },
+      ...uncached.sources.map(source => ({
+        source,
+        headers: [['cache-control', uncached.cacheControl]],
+      })),
       { source: ERROR_PATH_PAGE, headers: [['cache-control', cacheControl]] },
       { source: ERROR_PATH_STATIC, headers: [['cache-control', hashedMissCacheControl]] },
     ];
@@ -499,29 +530,41 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
-/** The synthetic 404 of cloudfront_routing.js NOT_FOUND_BODY, as a static document. */
+/**
+ * The 404 page of the server, as a static document. It carries every language of the site, because
+ * the server answers all unknown paths with one file and cannot know which one a visitor reads.
+ */
 export class NotFoundDocument {
   constructor(notFound) {
     this.notFound = notFound;
     Object.freeze(this);
   }
 
+  /** One language's message; the first copy holds the only `h1` of the page. */
+  copy({ heading, message, linkText, linkHref }, level) {
+    return (
+      `<h${level} style="margin:0 0 1rem;font-size:1.75rem">${escapeHtml(heading)}</h${level}>` +
+      `<p style="margin:0 0 2rem">${escapeHtml(message)}</p>` +
+      `<a href="${escapeHtml(linkHref)}" style="color:${this.notFound.foreground};font-weight:600">` +
+      `${escapeHtml(linkText)}</a>`
+    );
+  }
+
   render() {
-    const { title, heading, message, linkText, linkHref, background, foreground, charset } =
-      this.notFound;
+    const { title, copies, background, foreground, charset } = this.notFound;
+    const [main, ...others] = copies;
     const head =
-      `<html lang="en"><head><meta charset="${escapeHtml(charset)}">` +
+      `<html lang="${main.lang}"><head><meta charset="${escapeHtml(charset)}">` +
       '<meta name="viewport" content="width=device-width, initial-scale=1">' +
       `<meta name="robots" content="noindex"><title>${escapeHtml(title)}</title></head>`;
+    const translations = others.map(
+      copy => `<section lang="${copy.lang}" style="margin-top:4rem">${this.copy(copy, 2)}</section>`
+    );
     const body =
       `<body style="margin:0;background:${background};color:${foreground};` +
       "font-family:system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;line-height:1.5\">" +
       '<main style="box-sizing:border-box;margin:0 auto;max-width:34rem;padding:4rem 1.5rem;' +
-      'text-align:center">' +
-      `<h1 style="margin:0 0 1rem;font-size:1.75rem">${escapeHtml(heading)}</h1>` +
-      `<p style="margin:0 0 2rem">${escapeHtml(message)}</p>` +
-      `<a href="${escapeHtml(linkHref)}" style="color:${foreground};font-weight:600">` +
-      `${escapeHtml(linkText)}</a></main></body></html>`;
+      `text-align:center">${this.copy(main, 1)}${translations.join('')}</main></body></html>`;
     return `<!DOCTYPE html>\n<!-- ${GENERATED_NOTICE} -->\n${head}${body}\n`;
   }
 }

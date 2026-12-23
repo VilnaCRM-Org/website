@@ -120,12 +120,11 @@ later. After a rollback the image is older, so the browser would keep the page o
 Measured with the real configuration: the older release answered 304 to the time of the newer one.
 
 The route therefore removes `Last-Modified` from every response. A browser can then only ask for the
-whole file. The same holds for `sw.js` and the runtime config. The cost is small: a page is about
-11 KB, and only pages, icons and the API description keep their name between releases. Scripts, fonts
-and photos have a hash in their name and stay cached for a year.
+whole file. `sw.js` and the runtime config are `no-store`, so no cache keeps them at all. The
+cost is small: a page is about 11 KB, and only pages, icons and the API description keep their name
+between releases. Scripts, fonts and photos have a hash in their name and stay cached for a year.
 
-- `no-store` would also work, but it needs a change of the server's cache classes and switches off
-  the instant back button.
+- `no-store` on the pages would also work, but it switches off the instant back button.
 - File times cannot help. A rollback starts an old image, and its times are always older.
 
 ## Rollout
