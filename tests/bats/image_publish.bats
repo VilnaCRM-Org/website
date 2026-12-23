@@ -385,7 +385,9 @@ shipped_stage_copies_only_the_site() {
   shipped_stage_copies_only_the_site "$copy"
 }
 
-@test "publish.yml runs only while WEBSITE_PUBLISH_ENABLED is true, for both jobs" {
+@test "publish.yml runs only while WEBSITE_PUBLISH_ENABLED is true, for all three jobs" {
+  [ "$(jq '.jobs | length' "$PUBLISH_DOC")" = 3 ]
+  [ "$(jq -r '.jobs.predecessor.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
   [ "$(jq -r '.jobs.publish.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
   [ "$(jq -r '.jobs.smoke.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
 }
@@ -493,4 +495,50 @@ find_predecessor() { # find_predecessor <release.yaml body>
   run "$PROJECT_ROOT/scripts/ci/predecessor-build-inputs.sh" "$BATS_TEST_TMPDIR/absent.yaml"
   [ "$status" -ne 0 ]
   [[ "$output" == *'cannot read'* ]]
+}
+
+@test "publish.yml verifies the released image with the cosign of the smoke job before it is used" {
+  local step='.steps[] | select(.name == "Install the pinned cosign") | .run' condition
+  [ "$(jq -r ".jobs.predecessor | $step" "$PUBLISH_DOC")" = "$(jq -r ".jobs.smoke | $step" "$PUBLISH_DOC")" ]
+  [ "$(jq -c '.jobs.predecessor.env' "$PUBLISH_DOC")" = \
+    "$(jq -c '.jobs.smoke.env | {COSIGN_VERSION, COSIGN_SHA256}' "$PUBLISH_DOC")" ]
+  # Skipped only without a predecessor, and never allowed to fail quietly.
+  condition="$(jq -r '[.jobs.predecessor.steps[] | select(.name | test("cosign|signature")) | .if] | unique[]' \
+    "$PUBLISH_DOC")"
+  [ "$condition" = "steps.inputs.outputs.build-contexts != ''" ]
+  [ "$(grep -c 'continue-on-error' "$PUBLISH")" -eq 0 ]
+
+  local body
+  body="$(jq -er '.jobs.predecessor.steps[] | select(.name | startswith("Verify the keyless")) | .run' \
+    "$PUBLISH_DOC")"
+  setup_stub_dir
+  cat > "$STUB_BIN_DIR/cosign" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >> "$COMMAND_LOG"
+exit "${COSIGN_EXIT:-0}"
+EOF
+  chmod +x "$STUB_BIN_DIR/cosign"
+  export GITHUB_REPOSITORY=VilnaCRM-Org/website
+  export BUILD_CONTEXT="predecessor=docker-image://ghcr.io/vilnacrm-org/website@${RELEASED}"
+  run bash -e -c "$body"
+  [ "$status" -eq 0 ]
+  [ "$(tail -n 1 "$COMMAND_LOG")" = "ghcr.io/vilnacrm-org/website@${RELEASED}" ]
+  grep -qxF 'https://token.actions.githubusercontent.com' "$COMMAND_LOG"
+  grep -qxF 'VilnaCRM-Org/website' "$COMMAND_LOG"
+  grep -qxF 'refs/heads/main' "$COMMAND_LOG"
+  grep -qxF 'push' "$COMMAND_LOG"
+
+  # The signer: this workflow at a full commit SHA, and nothing around it.
+  local identity sha signer
+  signer='https://github.com/VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml'
+  sha="$(printf 'ab%.0s' $(seq 20))"
+  identity="$(grep -xF -A1 -- '--certificate-identity-regexp' "$COMMAND_LOG" | tail -n 1)"
+  [[ "$signer@$sha" =~ $identity ]]
+  [[ ! "$signer@refs/heads/main" =~ $identity ]] || return 1
+  [[ ! "https://evil.test/?$signer@$sha" =~ $identity ]] || return 1
+
+  export COSIGN_EXIT=1
+  run bash -e -c "$body"
+  [ "$status" -ne 0 ]
+  assert_output_contains '::error::cannot verify'
 }

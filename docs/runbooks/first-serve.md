@@ -114,10 +114,26 @@ Copy this list into the first-serve record, and let the owner accept each line.
   of the previous two builds since `publish.yml` passes the released image. Two parts are open:
   - The release flow does not refuse an image with a stale predecessor yet (platform,
     [`serving.md`](../serving.md#the-predecessor-of-a-published-image)). Until it does, compare the
-    two digests by hand before you merge a release pull request.
+    two digests before you merge a release pull request, with the command below.
   - The accessibility, memlab, load and Lighthouse suites run on the `serve` stack, not on this image
     (website, T19.7.2). Each needs numbers from before and after the move. The e2e and visual suites
     and the smoke test of every publish run on the image.
+
+  Set `PR` to the number of the release pull request. Merge it only when both lines show the same
+  digest; `none` means that the image was built without a predecessor.
+
+  ```bash
+  digest_at() {
+    gh api -H 'Accept: application/vnd.github.raw' \
+      "repos/VilnaCRM-Org/website/contents/deploy/chart/release.yaml?ref=$1" |
+      awk '/^image:/ { found = 1 } found && $1 == "digest:" { print $2; exit }'
+  }
+  echo "released:    $(digest_at main)"
+  echo "predecessor: $(docker buildx imagetools inspect --format '{{json .Provenance}}' \
+    "ghcr.io/vilnacrm-org/website@$(digest_at "refs/pull/$PR/head")" |
+    jq -r '[.[].SLSA.buildDefinition.externalParameters.request.args
+      | .["build-arg:PREDECESSOR_DIGEST"] // "none"] | unique | join(" ")')"
+  ```
 
   S19.7 belongs to M-WEB, so the owner must accept these two parts or wait.
 

@@ -329,6 +329,9 @@ context `predecessor` with the build arguments `PREDECESSOR_DIGEST` and
 - **A wrong value stops the publish.** A digest that is not `sha256:` and 64 hex characters, or a
   digest that is not under `image`, fails the job. An image that cannot be pulled fails the build
   with its full name in the error. The org workflow logs in to GHCR before it builds.
+- **Only a signed image is used.** Before the job passes the digest on, cosign checks that the org
+  `service-publish.yml` signed it for a push to `main` of this repository. An earlier pin signed the
+  released image, so any full commit SHA of that workflow counts.
 - **The end of service is the time of the build**, because the predecessor still serves then. It is
   a lower bound: the real end comes later. Only the 14-day window counts from it, so a release can
   leave the window earlier by the time between build and rollout. The two latest builds are always
@@ -423,7 +426,7 @@ release PR (`release-pr.yml`) and `promote.yml` are org workflows (S6.3, S37.2).
 
 ### The publishing switch
 
-Both jobs of `publish.yml` carry `if: vars.WEBSITE_PUBLISH_ENABLED == 'true'`. The repository
+All three jobs of `publish.yml` carry `if: vars.WEBSITE_PUBLISH_ENABLED == 'true'`. The repository
 variable is `true` since 2026-12-23, so every push to `main` publishes, except one that changes only
 `deploy/chart/release.yaml`. `ci-health-alerts.yml` watches `publish`: a failed build, signature,
 push or smoke test files a `ci-alert` issue. To stop publishing, set the variable to another value;
@@ -476,8 +479,8 @@ with `Cache-Control: no-store`, because the promotion to prod reads the running 
   ([above](#the-predecessor-of-a-published-image)). `release-pr.yml` does not compare it with the
   current release yet (bootstrap-infrastructure#586). Retention also runs for local and
   manually staged builds.
-- **No promote yet.** `release-pr.yml` exists, but it is off until the org switches it on, so
-  nothing writes `deploy/chart/release.yaml` before that. It looks for published commits by
+- **No promote yet.** `release-pr.yml` is on since 2026-12-23 and writes
+  `deploy/chart/release.yaml` through a pull request. It looks for published commits by
   itself, so this repository has no release-trigger job (T19.7.10). `promote.yml` is on the org's
   `main` too and has not promoted a release of the website yet.
 - **Signing key.** The pinned workflow holds the public key and stops before it builds anything when
@@ -507,7 +510,7 @@ or dependency that blocks it.
   dependency:_ Org `release-pr.yml` and `promote.yml` (bootstrap-infrastructure),
   the S19.5 chart.
 - **T19.7.4.** Superseding `release-provenance.yml` and amending ADR 0010. _Owner or dependency:_
-  After the org workflow attests the digest and publishing is switched on.
+  None: the org workflow attests the digest, and publishing is on since 2026-12-23.
 - **T19.7.5.** JSON access logs verified in k3d (WEB-NFR-8), the `deploy/` layout lint
   (WEB-NFR-9), the server licence record (WEB-NFR-11) and the memory and CPU measurement under k6
   (WEB-NFR-5). _Owner or dependency:_ The S19.5 chart and a k3d environment.

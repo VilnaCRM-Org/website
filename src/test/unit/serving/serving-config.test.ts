@@ -339,7 +339,7 @@ describe('the header rules', () => {
     expect(set.security).toHaveLength(6);
   });
 
-  test('are ordered ** then immutable then the uncached files then the two error paths so the later entry wins', () => {
+  test('go from ** to immutable, the uncached files and the error paths, so the later wins', () => {
     const rules = set.rules();
     expect(rules.map(rule => rule.source)).toEqual([
       '**',
@@ -382,7 +382,7 @@ describe('the header rules', () => {
     });
   });
 
-  test('cache classes: files whose old copy would name or run an old release are stored nowhere', () => {
+  test('cache classes: files that would name or run an old release are stored nowhere', () => {
     expect(policy.cacheClasses.uncached).toEqual({
       sources: ['/version.json', '/sw.js', '/layout/runtime-config.js'],
       cacheControl: 'no-store',
