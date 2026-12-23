@@ -45,6 +45,8 @@ function nextShape(key, shapeOrList) {
 }
 
 const server = http.createServer((request, response) => {
+  // The log lets a case assert under which name the script asked.
+  process.stdout.write(`UA=${request.headers['user-agent']} ${request.method} ${request.url}\n`);
   let shape;
   if (isPathMap) {
     const { pathname } = new URL(request.url, 'http://127.0.0.1');

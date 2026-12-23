@@ -150,9 +150,10 @@ Linting & Formatting
   make lint-security-txt: validates the RFC 9116 security.txt fields and Expires runway
   make lint-prod-guardrails: enforces the production-safety invariants (issue #383)
   make lint-placeholders: fails on template placeholder tokens in sources, env files and the README
+  make lint-env-domains: fails on a hard-coded environment domain outside its allow-list
   make lint: runs all linters (ESLint, TypeScript, markdownlint, dependency-cruiser,
     API versions, Docker policy, version pins, security headers, security.txt,
-    production guardrails, placeholder tokens)
+    production guardrails, placeholder tokens, environment domains)
   make lint-metrics: runs the rust-code-analysis complexity gate (host-only, not in make lint)
   make lint-contracts: validates the pinned user-service contracts (not in make lint; needs network)
   make lint-openapi: reports breaking upstream OpenAPI drift (host-only, needs network; advisory)
@@ -209,6 +210,7 @@ full CI run — or any single phase — locally:
   make ci-lint: runs the lint phase (ESLint, TypeScript, Markdown) in parallel with grouped output
   make ci-test: runs the dev-side tests (unit client/server, integration) in parallel
   make ci-mutation: runs Stryker mutation testing in isolation
+  make ci-quality: runs the website quality checks: ci-lint, ci-test, ci-mutation, in that order
   make ci-prod-setup: starts the prod stack and installs Chromium/LHCI for prod-side tests
   make ci-test-prod: runs the prod-side tests (e2e, visual, a11y, memory-leak, load, lighthouse) sequentially
   make ensure-dev: starts the dev service only when it is not already running

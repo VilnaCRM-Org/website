@@ -100,6 +100,7 @@ ci-test-unit-client	bats	tests/bats/makefile_targets.bats	Validated by invoking 
 ci-test-unit-server	bats	tests/bats/makefile_targets.bats	Validated by invoking Jest with TEST_ENV=server through a stubbed jest binary.
 ci-test-mutation	bats	tests/bats/makefile_targets.bats	Validated with a stubbed Stryker invocation via bun.
 ci-mutation	bats	tests/bats/makefile_targets.bats	Validated by delegating to ci-test-mutation with a stubbed Stryker invocation.
+ci-quality	bats	tests/bats/makefile_targets.bats	Validated against stubbed tooling: lint, unit, integration and mutation all run, in that order, and a failing phase stops the target.
 ci-prod-setup	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker Compose start-prod and Chromium install commands.
 ci-test-e2e	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker and Playwright commands.
 ci-test-visual	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker and Playwright commands.
@@ -145,6 +146,7 @@ generate-routes	bats	tests/bats/makefile_targets.bats	Validated host-only with a
 generate-sitemap	bats	tests/bats/makefile_targets.bats	Validated host-only with a stubbed node: the recipe invokes scripts/ci/generate-sitemap.mjs directly, never through Docker or the package manager, and SITEMAP_CHECK=1/true adds the generator's verify-only --check flag while any other value keeps the default write.
 lint-graphql-drift	bats	tests/bats/makefile_targets.bats	Validated host-only with a stubbed curl, a pinned UPSTREAM_REF and a stubbed node comparison helper: the recipe runs scripts/ci/graphql-drift.sh without touching the network.
 lint-placeholders	bats	tests/bats/check_placeholders.bats	Validated host-only in the Makefile sandbox over a runtime-assembled fixture tree: the recipe runs scripts/ci/check-placeholders.sh with plain bash (no Docker, no package manager) and propagates a red scan; the script itself is proved green on a clean tree, red on every audited token, and fail-closed on a missing or empty scan root in the same file.
+lint-env-domains	bats	tests/bats/lint_env_domains.bats	Validated over a fixture tree with seeded domains: green on the allowed set, red on every other name and on an unused allowance; the recipe runs the script with host node.
 generate-serving-config	bats	tests/bats/makefile_targets.bats	Validated host-only with a stubbed node: the recipe invokes scripts/ci/generate-serving-config.mjs directly, never through Docker or the package manager, and SERVING_CONFIG_CHECK=1 adds the generator's verify-only --check flag while any other value keeps the write.
 lint-serving-config	bats	tests/bats/makefile_targets.bats	Validated host-only with a stubbed node: always the generator's verify-only mode; a member of `make lint` and CI_LINT_TARGETS (S19.3, guardrail D2 re-checks the drift).
 build-served-root	bats	tests/bats/makefile_targets.bats	Validated host-only with a stubbed node: clears .serving/site, requires out/ and a release identity, and passes the manifest, release and release date to scripts/ci/build-served-root.mjs.

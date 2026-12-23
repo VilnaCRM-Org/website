@@ -469,13 +469,37 @@ pinned workflow identity, pulls the digest and runs `scripts/ci/test-image.sh` o
 bytes (read-only, uid 65532, route probes). There is **no website promote workflow**: the
 release PR (`release-pr.yml`) and `promote.yml` are org workflows (S6.3, S37.2).
 
+### The quality gate of a publish
+
+The job `quality` runs `make lint`, `make test-unit-all` (client, server and edge) and
+`make test-integration` on the pushed commit, side by side. The job `publish` needs all three, so a
+commit that fails one of them builds, signs and pushes nothing. The org workflow has no input for a
+quality target, so the gate is in `publish.yml` itself.
+
+Mutation testing is not part of the gate (open question OQ-11). The measured numbers:
+
+- Lint takes about 4 to 5 minutes, unit 5 to 8 and integration 2.5 to 4 (six pull request runs each,
+  2026-12-23, without the wait for a runner). The rest of a publish takes 5 to 7 minutes, so the
+  gate about doubles it.
+- Mutation took 13 and 16 minutes in two shards, about 35 runner minutes with its other jobs
+  ([ci.md](ci.md)). It would be the longest job of every publish, and more shards would take more
+  runners from a pool that the whole organisation shares.
+
+So mutation runs only on a developer's machine, as before. `make ci-quality` runs the full set
+there: `ci-lint`, `ci-test` and `ci-mutation`. **No job on GitHub checks the mutation score**, on
+pull requests or on a publish.
+
+Publishes of `main` run one at a time. When several commits wait, GitHub keeps only the newest one,
+and with the gate a publish takes longer, so this happens more often. The newest image holds the
+skipped commits too.
+
 ### The publishing switch
 
-All three jobs of `publish.yml` carry `if: vars.WEBSITE_PUBLISH_ENABLED == 'true'`. The repository
+All four jobs of `publish.yml` carry `if: vars.WEBSITE_PUBLISH_ENABLED == 'true'`. The repository
 variable is `true` since 2026-12-23, so every push to `main` publishes, except one that changes only
-`deploy/chart/release.yaml`. `ci-health-alerts.yml` watches `publish`: a failed build, signature,
-push or smoke test files a `ci-alert` issue. To stop publishing, set the variable to another value;
-the jobs are then skipped, not failed. What publishing needs:
+`deploy/chart/release.yaml`. `ci-health-alerts.yml` watches `publish`: a failed quality check,
+build, signature, push or smoke test files a `ci-alert` issue. To stop publishing, set the variable
+to another value; the jobs are then skipped, not failed. What publishing needs:
 
 1. The library `vilna-service` 0.8.0 is published, and its digest is in
    `deploy/chart/vilna-service.digest`. The workflow packages the chart with exactly that library.
@@ -593,6 +617,10 @@ Traefik does not watch `config/serving/edge-dynamic.yml` (`watch: false`). After
 `make generate-serving-config`, run `make start-serving` again: it recreates both containers,
 so the edge reads the regenerated headers and routes.
 
+In a browser, open <http://website.localhost:18081/>. Browsers resolve every `*.localhost` name to
+this machine, and neither layer routes by host, so nothing has to be configured. The local platform
+that will serve this name without a port does not exist yet (T19.2.2, org stories S10.1 and S10.3).
+
 `SERVING_SITE` (passed as its absolute path, `SERVING_SITE_ABS`, because Compose reads a bare
 `dir/site` as a named volume), `SERVING_DIRECT_PORT` and `SERVING_EDGE_PORT` are passed to
 Compose on its command line, which interpolates them (defaults `.serving/site`, `18080`,
@@ -635,6 +663,7 @@ What the spec covers:
   recorded as `allowPresent` and, when present, free of POST, PUT, PATCH, DELETE and
   TRACE (Q9 deviation); edge 403 or 405, never 200, six headers. `OPTIONS *` at the edge is
   the recorded exception (edge contract item 2).
+- `Host: website.localhost` gives `/` and `/en`, the same bytes as `127.0.0.1` (S19.2).
 - Cache classes, 304 on `If-Modified-Since` and pre-compressed siblings.
 - WEB-FR-13: the pinned image (read from `docker-compose.serving.yml`) started on a
   deliberately broken TOML reports its own parse diagnostic, exits non-zero within 30 seconds

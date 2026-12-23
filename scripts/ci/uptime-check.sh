@@ -28,6 +28,8 @@
 #
 # Usage: uptime-check.sh <base-url>
 set -euo pipefail
+# shellcheck source=scripts/ci/site-probe.sh
+source "$(dirname "${BASH_SOURCE[0]}")/site-probe.sh"
 
 BASE_URL="${1:-}"
 
@@ -85,7 +87,7 @@ fetch() {
   # curl writes its `%{http_code}` even on a transport failure — `000` — and THEN
   # exits non-zero, so an `|| echo '000'` fallback would print the code twice and
   # the operator would read `got 000000`. Capture it and default only when empty.
-  code="$(curl -s -o "$body" -D "$head" -w '%{http_code}' --max-time 15 "$url" 2>/dev/null || true)"
+  code="$(site_curl -s -o "$body" -D "$head" -w '%{http_code}' --max-time 15 "$url" 2>/dev/null || true)"
   printf '%s' "${code:-000}"
 }
 
@@ -127,6 +129,7 @@ probe() {
       return 0
     fi
     echo "… ${label} unhealthy (attempt ${attempt}/${UPTIME_ATTEMPTS}): ${gaps}"
+    [ "$status" = '200' ] || echo "  answered by: $(site_answered_by "$head")"
     if [ "$attempt" -lt "$UPTIME_ATTEMPTS" ]; then
       sleep "$UPTIME_DELAY"
     fi

@@ -200,3 +200,52 @@ TITLE='Uptime: the production site is failing its synthetic check'
   [ "$RUN_RESULT" = success ]
   grep -qx 'close' "$COMMAND_LOG"
 }
+
+# Run 51420519213: every request of the scheduled check was answered 403, and the log could not say
+# by whom. The origin here refuses every request in the way Cloudflare marks a refusal.
+REFUSED='{"status":403,"headers":{"content-type":"text/html; charset=UTF-8","cf-mitigated":"challenge","server":"cloudflare","cf-ray":"9b2f00c1d2e3f4a5-IAD"},"body":"<title>Just a moment...</title>"}'
+
+@test "every request of the scheduled check carries our own name" {
+  start_origin <<< "{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
+
+  run_workflow
+
+  [ "$RUN_RESULT" = success ]
+  # Two pages on two hosts, the missing path, and the page of the cache advisory.
+  [ "$(grep -c '^UA=vilna-website-check ' "$BATS_TEST_TMPDIR/origin.log")" -eq 6 ]
+  [ "$(grep -c '^UA=' "$BATS_TEST_TMPDIR/origin.log")" -eq 6 ]
+}
+
+@test "a refused check files the alert, and its log says who refused" {
+  start_origin <<< "{\"/\":${REFUSED},\"/swagger\":${REFUSED}}"
+
+  run_workflow
+
+  [ "$POSITIVE_OUTCOME" = failure ]
+  [ "$RUN_RESULT" = 'failed at: Fail the run' ]
+  grep -qxF "$TITLE" "$COMMAND_LOG"
+  [ "$(grep -cxF '  answered by: cf-mitigated: challenge, server: cloudflare, cf-ray: 9b2f00c1d2e3f4a5-IAD' \
+    "$BATS_TEST_TMPDIR/steps.log")" -eq 4 ]
+}
+
+@test "an answer without the three headers, and no answer at all, read as <none>" {
+  start_origin <<< "{\"/\":{\"status\":503,${PAGE},\"body\":\"down\"},\"/swagger\":${SWAGGER_OK}}"
+  run_workflow
+  grep -qxF '  answered by: cf-mitigated: <none>, server: <none>, cf-ray: <none>' "$BATS_TEST_TMPDIR/steps.log"
+
+  : > "$BATS_TEST_TMPDIR/steps.log"
+  kill "$ORIGIN_PID"
+  wait "$ORIGIN_PID" 2>/dev/null || true
+  run_workflow
+  # Two pages on two hosts, and the missing path.
+  [ "$(grep -cxF '  answered by: cf-mitigated: <none>, server: <none>, cf-ray: <none>' \
+    "$BATS_TEST_TMPDIR/steps.log")" -eq 5 ]
+}
+
+@test "a healthy answer prints no diagnostics" {
+  start_origin <<< "{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
+  run_workflow
+  [ "$RUN_RESULT" = success ]
+  run grep -c 'answered by' "$BATS_TEST_TMPDIR/steps.log"
+  [ "$output" -eq 0 ]
+}

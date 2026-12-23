@@ -575,3 +575,69 @@ run_smoke_prod() {
   [ -n "$home_line" ]
   [ "$verdict_line" -lt "$home_line" ]
 }
+
+# --- Our own name, and who gave an unexpected answer -------------------------------
+
+@test "all three requests carry our own name" {
+  start_origin <<< "{\"default\":${GOOD_404},\"paths\":{\"/\":{\"status\":200,\"headers\":{\"content-type\":\"text/html\"},\"body\":\"<script src=/_next/static/a.js>\"},\"/_next/static/a.js\":{\"status\":200,\"body\":\"x\"}}}"
+  run_smoke
+  [ "$status" -eq 0 ]
+  refute_output_contains 'answered by'
+  [ "$(grep '^UA=' "$ORIGIN_LOG")" = 'UA=vilna-website-check GET /smoke-nonexistent-fixture
+UA=vilna-website-check GET /
+UA=vilna-website-check HEAD /_next/static/a.js' ]
+}
+
+@test "a status other than 404 prints who answered" {
+  start_origin <<< '{"status":403,"headers":{"content-type":"text/html","CF-Mitigated":"challenge","Server":"cloudflare","CF-RAY":"9b2f00c1d2e3f4a5-IAD"},"body":"x"}'
+  run_smoke
+  [ "$status" -eq 1 ]
+  assert_output_contains '  answered by: cf-mitigated: challenge, server: cloudflare, cf-ray: 9b2f00c1d2e3f4a5-IAD'
+}
+
+@test "a 404 with another gap prints no diagnostics, because its status is the expected one" {
+  start_origin <<< '{"status":404,"headers":{"content-type":"text/html","server":"cloudflare"},"body":""}'
+  run_smoke
+  [ "$status" -eq 1 ]
+  refute_output_contains 'answered by'
+}
+
+@test "a refused page or asset of the cache advisory says who refused" {
+  local refused='{"status":403,"headers":{"cf-mitigated":"challenge","server":"cloudflare"},"body":"x"}'
+  start_origin <<< "{\"default\":${GOOD_404},\"paths\":{\"/\":[${refused},{\"status\":200,\"headers\":{\"content-type\":\"text/html\"},\"body\":\"<script src=/_next/static/a.js>\"}],\"/_next/static/a.js\":${refused}}}"
+  run_smoke
+  [ "$status" -eq 0 ]
+  assert_output_contains '/ returned 403 instead of 200 (cf-mitigated: challenge, server: cloudflare, cf-ray: <none>); skipped'
+  run_smoke
+  assert_output_contains '/_next/static/a.js returned 403 instead of 200 (cf-mitigated: challenge, server: cloudflare, cf-ray: <none>); skipped'
+}
+
+@test "a header value cannot start a workflow command and is cut to 80 characters" {
+  local file="$BATS_TEST_TMPDIR/headers"
+  source "$PROJECT_ROOT/scripts/ci/site-probe.sh"
+  printf 'HTTP/1.1 403 Forbidden\r\nserver: a\r::error::b ##[add-mask]c\033[31m%%0A\tz\r\ncf-ray: %s\r\ncf-mitigated:   \r\n' \
+    "$(printf 'a%.0s' $(seq 200))" > "$file"
+  [ "$(site_header "$file" server)" = 'aerrorb add-maskc31m0Az' ]
+  [ "$(site_header "$file" cf-ray)" = "$(printf 'a%.0s' $(seq 80))" ]
+  [ "$(site_header "$file" cf-mitigated)" = '<none>' ]
+  [ "$(site_header "$BATS_TEST_TMPDIR/absent" server)" = '<none>' ]
+}
+
+@test "only the last answer of a retried request counts" {
+  local file="$BATS_TEST_TMPDIR/headers"
+  source "$PROJECT_ROOT/scripts/ci/site-probe.sh"
+  printf 'HTTP/2 503\r\ncf-mitigated: challenge\r\nserver: old\r\n\r\nHTTP/2 403\r\nserver: new\r\n\r\n' > "$file"
+  [ "$(site_answered_by "$file")" = 'cf-mitigated: <none>, server: new, cf-ray: <none>' ]
+}
+
+@test "no script asks the public site under another name" {
+  local script
+  for script in uptime-check smoke-response-shape serving-release check-served-assets; do
+    run grep -nE '(^|[^_[:alnum:]])curl -' "$PROJECT_ROOT/scripts/ci/${script}.sh"
+    [ "$status" -eq 1 ]
+    grep -q 'site_curl -' "$PROJECT_ROOT/scripts/ci/${script}.sh"
+  done
+  # One home for the name.
+  run grep -rlF "'vilna-website-check'" "$PROJECT_ROOT/scripts"
+  [ "$output" = "$PROJECT_ROOT/scripts/ci/site-probe.sh" ]
+}

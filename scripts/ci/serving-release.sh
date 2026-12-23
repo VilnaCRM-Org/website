@@ -8,6 +8,8 @@
 #
 # Usage: serving-release.sh [<url>]
 set -euo pipefail
+# shellcheck source=scripts/ci/site-probe.sh
+source "$(dirname "${BASH_SOURCE[0]}")/site-probe.sh"
 
 url="${1:-https://vilnacrm.com/version.json}"
 
@@ -16,8 +18,11 @@ skip() {
   exit 0
 }
 
-body="$(curl --fail --silent --show-error --proto '=https' --tlsv1.2 --retry 2 --connect-timeout 5 \
-  --max-time 15 --max-filesize 4096 "$url")" || skip "cannot read ${url}"
+headers="$(mktemp)"
+trap 'rm -f "$headers"' EXIT
+body="$(site_curl --fail --silent --show-error --proto '=https' --tlsv1.2 --retry 2 --connect-timeout 5 \
+  --max-time 15 --max-filesize 4096 --dump-header "$headers" "$url")" ||
+  skip "cannot read ${url} ($(site_answered_by "$headers"))"
 commit="$(jq -er '.commit | strings' <<< "$body" 2> /dev/null)" || skip "${url} names no commit"
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || skip "${url} names no full commit SHA"
 echo "$commit"

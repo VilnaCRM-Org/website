@@ -18,6 +18,8 @@
 #
 # Usage: smoke-response-shape.sh <base-url> [--expect-noindex] [--require-branded]
 set -euo pipefail
+# shellcheck source=scripts/ci/site-probe.sh
+source "$(dirname "${BASH_SOURCE[0]}")/site-probe.sh"
 
 USAGE='usage: smoke-response-shape.sh <base-url> [--expect-noindex] [--require-branded]'
 
@@ -109,7 +111,7 @@ fetch() {
   # headers this script grades. curl still writes `%{http_code}` (`000`) on a
   # transport failure and then exits non-zero, so `|| echo '000'` would double the
   # code (`got 000000`) — capture it and default only when empty.
-  code="$(curl -s -o "$body" -D "$head" -w '%{http_code}' --max-time 15 "$url" 2>/dev/null || true)"
+  code="$(site_curl -s -o "$body" -D "$head" -w '%{http_code}' --max-time 15 "$url" 2>/dev/null || true)"
   printf '%s' "${code:-000}"
 }
 
@@ -153,6 +155,7 @@ for attempt in $(seq 1 "$SMOKE_ATTEMPTS"); do
   fi
 
   echo "… negative path not ready (attempt ${attempt}/${SMOKE_ATTEMPTS}): ${gaps}"
+  [ "$status" = '404' ] || echo "  answered by: $(site_answered_by "$head")"
   if [ "$attempt" -lt "$SMOKE_ATTEMPTS" ]; then
     sleep "$SMOKE_DELAY"
   fi
@@ -245,12 +248,12 @@ missing_cache_control_directives() {
 
 root_head="$work/root-headers.out"
 root_body="$work/root-body.out"
-root_status="$(curl -s -o "$root_body" -D "$root_head" -w '%{http_code}' --max-time 15 "${base}/" 2>/dev/null || true)"
+root_status="$(site_curl -s -o "$root_body" -D "$root_head" -w '%{http_code}' --max-time 15 "${base}/" 2>/dev/null || true)"
 root_status="${root_status:-000}"
 tr -d '\r' < "$root_head" > "$root_head.clean" 2> /dev/null && mv "$root_head.clean" "$root_head"
 
 if [ "$root_status" != '200' ]; then
-  echo "::warning::${base}/ returned ${root_status} instead of 200; skipped the cache-control advisory"
+  echo "::warning::${base}/ returned ${root_status} instead of 200 ($(site_answered_by "$root_head")); skipped the cache-control advisory"
 else
   class2_missing="$(missing_cache_control_directives "$root_head" 'public,max-age=0,must-revalidate')"
   if [ -n "$class2_missing" ]; then
@@ -267,11 +270,11 @@ else
   else
     asset_head="$work/asset-headers.out"
     # `-I`: only the headers are graded here.
-    asset_status="$(curl -s -o /dev/null -D "$asset_head" -I -w '%{http_code}' --max-time 15 "${base}${asset_path}" 2>/dev/null || true)"
+    asset_status="$(site_curl -s -o /dev/null -D "$asset_head" -I -w '%{http_code}' --max-time 15 "${base}${asset_path}" 2>/dev/null || true)"
     asset_status="${asset_status:-000}"
     tr -d '\r' < "$asset_head" > "$asset_head.clean" 2> /dev/null && mv "$asset_head.clean" "$asset_head"
     if [ "$asset_status" != '200' ]; then
-      echo "::warning::${base}${asset_path} returned ${asset_status} instead of 200; skipped the class-1 cache-control advisory"
+      echo "::warning::${base}${asset_path} returned ${asset_status} instead of 200 ($(site_answered_by "$asset_head")); skipped the class-1 cache-control advisory"
     else
       class1_missing="$(missing_cache_control_directives "$asset_head" 'public,max-age=31536000,immutable')"
       if [ -n "$class1_missing" ]; then

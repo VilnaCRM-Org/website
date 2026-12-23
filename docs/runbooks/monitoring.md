@@ -76,6 +76,37 @@ Two scripts run, and both always report:
   is only a `::warning::` here and files no incident; `make smoke-prod` passes
   `--require-branded`, so the same condition fails there.
 
+#### How our checks name themselves
+
+All our own requests to the public site send `User-Agent: vilna-website-check`. The name has one
+home, [`scripts/ci/site-probe.sh`](../../scripts/ci/site-probe.sh), and these scripts use it:
+`uptime-check.sh`, `smoke-response-shape.sh`, `check-served-assets.sh` and `serving-release.sh`,
+with which `publish.yml` asks prod for its release. The name lets a reader of the access log, or a
+rule of the bot protection, tell our check from a stranger. Anyone can send the same name, so it
+proves nothing and must never open anything that is closed to the public. Never let a check imitate
+a browser, and never switch the bot protection off to make a check green.
+
+When a probe gets an unexpected status, the log also says who answered:
+
+```text
+  answered by: cf-mitigated: challenge, server: cloudflare, cf-ray: 9b2f00c1d2e3f4a5-IAD
+```
+
+- `cf-mitigated: challenge`: Cloudflare challenged the request, and it never reached our server.
+  Look up the `cf-ray` value in the Cloudflare security events to find the rule.
+- `cf-mitigated: <none>` with a `cf-ray`: the answer passed through Cloudflare, but it is not a
+  challenge. A Cloudflare rule that blocks, or our own server, gave it. The `cf-ray` value tells
+  which.
+- All three `<none>`: no answer came, or it did not come through Cloudflare.
+
+**Open since 2026-12-23 (issue #549):** on GitHub's runners every request of the check got `403`
+(run 51420519213), while the same pages answered `200` elsewhere. The requests then carried curl's
+default name. Cloudflare's bot protection is the likely cause, but this is **not proven**, and so it
+is not known yet whether the new name helps. The next failing run prints the headers above. The next
+green scheduled run closes the issue by itself.
+
+#### Retries and the incident issue
+
 Each script retries four times, fifteen seconds apart, so one dropped connection is not
 an outage and a real outage is not hidden until the next run. On any failure the workflow
 files **one** issue titled `Uptime: the production site is failing its synthetic check`

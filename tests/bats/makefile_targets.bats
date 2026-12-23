@@ -711,6 +711,59 @@ STUB
   assert_log_contains 'bun x stryker run'
 }
 
+# T19.11.1: the target replaces the first batch of batch_unit_mutation_lint.sh, so every check of
+# that batch must run.
+@test "ci-quality runs lint, unit, integration and mutation, in that order" {
+  cat > "$STUB_BIN_DIR/jest" <<'STUB'
+#!/usr/bin/env bash
+printf 'jest TEST_ENV=%s\n' "${TEST_ENV:-unset}" >> "${COMMAND_LOG:?}"
+STUB
+  run_make_target ci-quality EXEC_MODE=host
+  [ "$status" -eq 0 ]
+
+  local entry
+  for entry in 'eslint' 'tsc' 'markdownlint' 'jest TEST_ENV=client' 'jest TEST_ENV=server' \
+    'jest TEST_ENV=integration' 'bun x stryker run'; do
+    assert_log_contains "$entry"
+  done
+  # The bundle that tsc needs comes first, and mutation starts after the last test.
+  [ "$(head -n 1 "$COMMAND_LOG")" = 'node scripts/generateLocalization.mjs' ]
+  local last_lint first_test last_test mutation
+  last_lint="$(grep -nE '^(eslint|tsc|markdownlint)' "$COMMAND_LOG" | tail -n 1 | cut -d: -f1)"
+  first_test="$(grep -n '^jest' "$COMMAND_LOG" | head -n 1 | cut -d: -f1)"
+  last_test="$(grep -n '^jest' "$COMMAND_LOG" | tail -n 1 | cut -d: -f1)"
+  mutation="$(grep -n 'stryker run' "$COMMAND_LOG" | cut -d: -f1)"
+  [ "$last_lint" -lt "$first_test" ]
+  [ "$last_test" -lt "$mutation" ]
+}
+
+@test "ci-quality stops at the phase that fails" {
+  printf '#!/usr/bin/env bash\necho "jest $TEST_ENV" >> "$COMMAND_LOG"\n[ "$TEST_ENV" != server ]\n' > "$STUB_BIN_DIR/jest"
+  run_make_target ci-quality EXEC_MODE=host
+  [ "$status" -ne 0 ]
+  assert_output_contains 'ci-test: ci-test-unit-server failed'
+  run grep -c 'stryker' "$COMMAND_LOG"
+  [ "$output" -eq 0 ]
+
+  reset_command_log
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$STUB_BIN_DIR/tsc"
+  run_make_target ci-quality EXEC_MODE=host
+  [ "$status" -ne 0 ]
+  assert_output_contains 'ci-lint: lint-tsc failed'
+  run grep -cE '^jest|stryker' "$COMMAND_LOG"
+  [ "$output" -eq 0 ]
+}
+
+@test "help lists the checks of ci-quality" {
+  run_make_target help
+  [ "$status" -eq 0 ]
+  run grep -F 'ci-quality' <<< "$output"
+  [ "$status" -eq 0 ]
+  assert_output_contains 'ci-lint'
+  assert_output_contains 'ci-test (unit client and server, integration, contract)'
+  assert_output_contains 'ci-mutation (Stryker)'
+}
+
 @test "test-mutation refuses a dev container bound to a different checkout" {
   # This target force-recreates with --renew-anon-volumes, so from a second
   # checkout it would DESTROY the other one's container and its anonymous

@@ -359,7 +359,7 @@ NETWORK_NAME                = website-network
 # Dev-side lint and test phases are grouped so local developers and agents can
 # run the same CI stages as the pipeline. The parallel runners execute each
 # target concurrently, group their output, and aggregate exit codes.
-CI_LINT_TARGETS             = lint-next lint-tsc lint-md lint-api-versions lint-ui-toolkit lint-headers lint-serving-config lint-prod-guardrails lint-pins lint-workflow-pins lint-placeholders
+CI_LINT_TARGETS             = lint-next lint-tsc lint-md lint-api-versions lint-ui-toolkit lint-headers lint-serving-config lint-prod-guardrails lint-pins lint-workflow-pins lint-placeholders lint-env-domains
 CI_TEST_TARGETS             = ci-test-unit-client ci-test-unit-server ci-test-integration ci-test-contract
 CI_LINT_RUNNER              = ./scripts/ci/run-parallel.sh ci-lint
 CI_TEST_RUNNER              = ./scripts/ci/run-parallel.sh ci-test
@@ -932,6 +932,7 @@ start-serving: ## Start the local static server (127.0.0.1:18080) and its Traefi
 		done; \
 		echo "✅ $$probe"; \
 	done
+	@echo "Open http://website.localhost:$(SERVING_EDGE_PORT)/ (every *.localhost name is this machine)"
 
 stop-serving: ## Stop the local static server and its edge (S19.3) — host-only
 	$(SERVING_COMPOSE) down
@@ -942,7 +943,7 @@ stop-serving: ## Stop the local static server and its edge (S19.3) — host-only
 test-serving: ## Run the live-server regression spec against the local static server and edge (S19.3) — host-only (needs host node_modules and Playwright)
 	env SERVING_DIRECT_URL="$(SERVING_DIRECT_URL)" SERVING_EDGE_URL="$(SERVING_EDGE_URL)" SERVING_SITE_ROOT="$(SERVING_SITE)" $(PLAYWRIGHT_BIN) test $(TEST_DIR_SERVING) --project=serving
 
-.PHONY: build-suite-images save-suite-images load-suite-images build-image test-image test-chart lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
+.PHONY: build-suite-images save-suite-images load-suite-images build-image test-image test-chart lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-env-domains lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
 
 # The user-service inventory invariant (issue #381, F4): every consumer of the
 # upstream contracts — the GraphQL schema behind the Apollo mock and the OpenAPI
@@ -1016,6 +1017,12 @@ lint-security-txt: ## Validate the published RFC 9116 security.txt (fields + Exp
 # token list in scripts/ci/check-placeholders.sh.
 lint-placeholders: ## Fail on template placeholder tokens in the shipped sources, env files and README (issue #327)
 	@bash scripts/ci/check-placeholders.sh
+
+# One image serves every environment, so src/, pages/, public/ and deploy/ may name an environment's
+# domain only where the reasoned list in the script says so. Host-only and dependency-free, like
+# lint-pins, and a member of `lint` and CI_LINT_TARGETS.
+lint-env-domains: ## Fail on a hard-coded environment domain (vilnacrm.com, vilnacrmtest.com) outside the allow-list (S19.2)
+	@node scripts/ci/lint-env-domains.mjs
 
 lint-prod-guardrails: ## Enforce the production-safety invariants (privileged-workflow alerting, fail-closed edge routing, no source maps, masked credentials, AWS-retirement guard)
 	$(DEV_READY) $(PM_EXEC) node scripts/ci/lint-prod-guardrails.mjs
@@ -1115,7 +1122,7 @@ render-runtime-config: ## Render the runtime-config data block into RUNTIME_CONF
 # `node` reading worktree Dockerfiles the dev image would only see stale — which
 # is why its YAML half split into lint-workflow-pins (#447), the one that needs
 # a node_modules import.
-lint: generate-localization lint-next lint-tsc lint-md lint-deps lint-api-versions lint-ui-toolkit lint-docker-policy lint-headers lint-serving-config lint-security-txt lint-prod-guardrails lint-pins lint-workflow-pins lint-placeholders ## Runs all linters: ESLint, TypeScript, Markdown, dependency-cruiser, the API version invariant, the Dockerfile registry/digest policy, the security-header gate, the generated server-config drift gate, the RFC 9116 security.txt gate, the production-safety guardrails, the version-pin drift gate, the workflow Node-pin gate and the placeholder-token gate in sequence.
+lint: generate-localization lint-next lint-tsc lint-md lint-deps lint-api-versions lint-ui-toolkit lint-docker-policy lint-headers lint-serving-config lint-security-txt lint-prod-guardrails lint-pins lint-workflow-pins lint-placeholders lint-env-domains ## Runs all linters: ESLint, TypeScript, Markdown, dependency-cruiser, the API version invariant, the Dockerfile registry/digest policy, the security-header gate, the generated server-config drift gate, the RFC 9116 security.txt gate, the production-safety guardrails, the version-pin drift gate, the workflow Node-pin gate, the placeholder-token gate and the environment-domain gate in sequence.
 
 # Diverges from the npm-tool lint gates (lint-next/tsc/md/deps), same reason as
 # lint-metrics below: not in `lint`/CI_LINT_TARGETS because the drift check
@@ -1554,7 +1561,7 @@ ci-test-contract: ## Run contract parity tests directly assuming deps are instal
 # lint-metrics WAS ported (issue #224) but adapted host-only — see that target.
 
 .PHONY: ci ci-setup ci-lint ci-test ci-test-unit-client ci-test-unit-server \
-	ci-test-mutation ci-mutation ci-prod-setup ci-test-e2e ci-test-visual \
+	ci-test-mutation ci-mutation ci-quality ci-prod-setup ci-test-e2e ci-test-visual \
 	ci-test-a11y ci-test-memory-leak ci-test-load ci-test-lighthouse-desktop \
 	ci-test-lighthouse-mobile ci-test-prod ensure-dev start-prod-clean \
 	test-a11y test-a11y-components test-a11y-routes \
@@ -1600,6 +1607,17 @@ ci-test-mutation: generate-localization ## Run mutation tests assuming ci-setup 
 
 ci-mutation: $(DEV_PREREQ) ## Run mutation testing in isolation after the parallel dev-side tests (heavy; not parallelized)
 	$(MAKE) ci-test-mutation
+
+# The website quality target (S19.11, issue #546): the three checks of
+# scripts/ci/batch_unit_mutation_lint.sh, one after the other, and the first failure stops it. The
+# contract leg of ci-test runs on the host, so the host needs a `bun install`. The localization
+# bundle is generated first, because tsc and ESLint fail without it on a clean checkout.
+# publish.yml runs lint, unit and integration as jobs of its own and not this target: mutation takes
+# about half an hour of tests (docs/serving.md, "The quality gate of a publish").
+ci-quality: generate-localization ## Run the website quality checks: ci-lint (all linters of the CI phase), ci-test (unit client and server, integration, contract), ci-mutation (Stryker)
+	$(MAKE) ci-lint
+	$(MAKE) ci-test
+	$(MAKE) ci-mutation
 
 ci-prod-setup: ## Prepare the prod + Chromium environment for prod-side CI tests
 	$(MAKE) start-suite-image

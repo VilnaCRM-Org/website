@@ -39,6 +39,8 @@ function shapesFor(host, pathname) {
 }
 
 const server = http.createServer((request, response) => {
+  // The log lets a case assert under which name the script asked.
+  process.stdout.write(`UA=${request.headers['user-agent']} ${request.method} ${request.url}\n`);
   const { pathname } = new URL(request.url, 'http://127.0.0.1');
   const responses = shapesFor(request.headers.host, pathname);
   const count = served.get(pathname) ?? 0;

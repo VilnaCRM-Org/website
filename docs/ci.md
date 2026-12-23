@@ -8,7 +8,8 @@ jobs and fewer runner minutes first, a shorter longest job second.
 ## What runs where
 
 - **Mutation testing (Stryker).** Not on pull requests, not nightly. Locally: `make ci`,
-  `make test-mutation`.
+  `make ci-quality`, `make test-mutation`. The publish on `main` checks lint, unit and integration
+  only ([serving.md](serving.md), "The quality gate of a publish").
 - **K6 load tests (homepage, Swagger).** Not on pull requests. Nightly (03:30 UTC) and
   `workflow_dispatch` through `load-testing.yml`. Locally: `make test-load`,
   `make test-load-swagger`.
