@@ -1,0 +1,9 @@
+# Written only by release-pr.yml of bootstrap-infrastructure. Do not edit.
+schemaVersion: 1
+service: website
+source-sha: "bede51ccb713dcc96a83b082aa54d3e3e8bc2123"
+image:
+  digest: sha256:71996128b498d2129af15654a229f1c837497e6c0ff1bc7a426320c34c71c152
+chart:
+  version: "0.1.0"
+  digest: sha256:2d22acfbe8668188cfeff4f23835b3f15df16064fbb1c76fdc858b6a49d4b539
