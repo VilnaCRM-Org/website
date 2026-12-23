@@ -180,7 +180,7 @@ routers and middlewares run (verified: even a local Yaegi plugin sees `/sw.js`;
 `sanitizePath: false` does not change it). Through the Traefik edge,
 `/%73w.js`, `/_next/%2E%2E/sw.js` and the raw, unencoded `/_next/../sw.js` are therefore
 RFC 3986 section 6.2.2 equivalents of `/sw.js` and are answered as `/sw.js` (200, the six
-headers, class 2 `public, max-age=0, must-revalidate`). Measured: the direct server answers
+headers, `no-store`). Measured: the direct server answers
 `/%73w.js` with 200 and the other two with 404; the edge answers all three with 200. Every
 other hostile row is the 404 shape.
 
@@ -188,7 +188,7 @@ This is a documented deviation from WEB-FR-11 at the local edge, and is visible 
 owner (the Cloudflare rule and the full hostile table at the edge are tracked as T19.5.12
 and T19.5.13 of the spec amendment in `specs/546-k8s-static-web-server/`): the spec
 records those three rows and asserts that a 200 body equals `/sw.js` byte for byte, with the
-six headers and the class 2 cache directive (or, if a later Traefik refuses, the 404 shape).
+six headers and `no-store` (or, if a later Traefik refuses, the 404 shape).
 The contract is held one layer out: a Cloudflare WAF custom rule that matches a raw path
 holding `%` or a dot segment (`/./`, `/../`, a trailing `/.` or `/..`) through
 `raw.http.request.uri.path`, and answers the branded 404 shape (no block page) before the
@@ -213,19 +213,19 @@ a real page (`/robots.txt`) of the edge, whose `/health` is the 404 shape.
 
 ## Retention model (summary)
 
-The image holds the allow-listed files of the current build plus the hashed
-`_next/static` files of earlier releases, so a visitor whose page predates a rollout still
-finds their chunks (ADR W-2). A release is kept while it is inside the 14-day window counted
-from the moment it stopped serving pages, and never fewer than the previous two releases are
+The image holds the allow-listed files of the current build plus the hashed `_next/static` files
+of earlier releases, so a visitor whose page predates a rollout still finds their chunks (ADR
+W-2). A release is kept while it is inside the 14-day window counted from its recorded end of
+service ([how it is set](#the-predecessor-of-a-published-image)), and never fewer than the
+previous two releases are
 kept (a release aborted before any user weight does not count toward those two). A retention
-manifest records, for each release, its date, its end of service and the sorted list of
-the hashed paths it references (its chunk index). Pruning takes the union of the indexes
-of the current build and every retained release and deletes only expired paths outside
-that union, so a path shared with a retained release stays. A `.br` or `.gz` sibling
-follows its original. The listing test fails on any path outside the allow-list, the
-indexes and the siblings. In the greenfield build (ADR W-23) the first image holds only
-its own chunks; the S3 seeding of the earlier design is void. S19.7 pulls the predecessor
-from the lineage head (next section).
+manifest records, for each release, its date, its end of service and the sorted list of the
+hashed paths it references (its chunk index). Pruning takes the union of the indexes of the
+current build and every retained release and deletes only expired paths outside that union, so a
+path shared with a retained release stays. A `.br` or `.gz` sibling follows its original. The
+listing test fails on any path outside the allow-list, the indexes and the siblings. In the
+greenfield build (ADR W-23) the first image holds only its own chunks; the S3 seeding of the
+earlier design is void. S19.7 pulls the predecessor from the lineage head (next section).
 
 ## The image (S19.7)
 
@@ -299,24 +299,61 @@ Local build and container test (host Docker and buildx; amd64 only):
 
 ```bash
 make build-image                                  # website-sws:local, linux/amd64
-make build-image SERVING_PREDECESSOR=ghcr.io/vilnacrm-org/website@sha256:<digest> \
-  SERVING_PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z
+make build-image SERVING_PREDECESSOR=ghcr.io/vilnacrm-org/website@sha256:<digest>
 make test-image                                   # read-only, uid 65532, probes, serving spec
 ```
 
 With no `SERVING_PREDECESSOR`, `make build-image` reads the digest from
 `deploy/chart/release.yaml` (`digest: sha256:...`, the lineage head the org release PR
 writes) when that file exists; otherwise the image holds only its own chunks. A predecessor is
-the default for a local build but **opt-in for pull-request builds**: a PR has no
-rollout-completion record, so `image-testing.yml` builds with `SERVING_PREDECESSOR=` (empty)
-and the image holds only its own chunks. Whenever a predecessor is used,
-`SERVING_PREDECESSOR_END_OF_SERVICE` (the ISO-8601 instant it stopped serving pages, never
-guessed) is required, and `make build-image` fails before invoking Docker with a message when
-it is missing; add `SERVING_PREDECESSOR_ABORTED=1` when the predecessor never took user traffic
+the default for a local build but **opt-in for pull-request builds**: a PR image is
+never released, so `image-testing.yml` builds with `SERVING_PREDECESSOR=` (empty)
+and the image holds only its own chunks. Add
+`SERVING_PREDECESSOR_ABORTED=1` when the predecessor never took user traffic
 (the builder's `--predecessor-aborted`, which takes it out of the two-release minimum). The
 in-image wrapper fails closed too: a predecessor that was asked for (a digest) or supplied (a
 non-empty `/predecessor`) but has no `retention-manifest.json` is a build error, never a silent
 build without its chunks.
+
+### The predecessor of a published image
+
+The job `predecessor` of `publish.yml` reads `image.digest` from `deploy/chart/release.yaml` of the
+published commit (`scripts/ci/released-image.sh`) and hands the org workflow the build
+context `predecessor` with the build argument `PREDECESSOR_DIGEST`.
+
+- **No release yet.** The placeholder names no digest, so the image holds only its own chunks.
+- **A wrong value stops the publish.** A digest that is not `sha256:` and 64 hex characters, or a
+  digest that is not under `image`, fails the job. An image that cannot be pulled fails the build
+  with its full name in the error. The org workflow logs in to GHCR before it builds.
+- **Only a signed image is used.** Before the job passes the digest on, cosign checks that the org
+  `service-publish.yml` signed it for a push to `main` of this repository. An earlier pin signed the
+  released image, so any full commit SHA of that workflow counts.
+- **A release that may still serve does not expire.** The predecessor still serves while the next
+  image is built, so it has no end of service (`endOfService: null`) and does not expire. When C
+  is the released image, the first build on C sees that C replaced B. It records its own time plus
+  7 days as the end of service of B, and the 14-day window counts from there.
+- **The margin of 7 days** covers the time from the release in `release.yaml` to the last page of
+  the old release in prod: the rollout in test, at least two hours there, the canary in prod,
+  which is aborted after 60 minutes, and a promotion that waits some days. A promotion held for
+  more than 7 days, or a rollback in prod, is not seen by the build; T19.7.3 covers it.
+- **The image stays bounded.** It holds the current build, its predecessor, the releases replaced in
+  the last 21 days, and never fewer than two previous releases. With a release every day that is 24
+  builds of about 9 MB of chunks each, less what they share.
+- **A build can carry a stale predecessor.** Two commits that are published between two releases
+  name the same predecessor. When the first is released, the image of the second lacks its scripts,
+  and must not be released.
+
+The release side can see that. The signed SLSA provenance (`https://slsa.dev/provenance/v1`) of each
+platform holds, at
+`predicate.buildDefinition.externalParameters.request.args["build-arg:PREDECESSOR_DIGEST"]`, the
+string `sha256:<64 hex>`. The org workflow fails a publish that does not record it. The key is absent
+when the image has no predecessor. The image holds the same value in
+`/srv/website/retention-manifest.json`, key `predecessorDigest`, `null` without a predecessor.
+
+A release is right when this value equals `image.digest` of `release.yaml` on `main`, or when both are
+absent. A new run of `publish` for the same commit does not repair a stale image, because the commit
+still holds the old `release.yaml`. The next push to `main` does.
+
 `make test-image` uses no compose network (the host's address pools can be exhausted): it runs
 the image on the default bridge with `--read-only --user 65532:65532 --cap-drop ALL`, probes
 `/health` and the routes, starts the same pinned Traefik edge in the server's network
@@ -359,11 +396,14 @@ environments from `out/` itself.
 
 Everything else that the browser loads is the image. The one visible difference is the answer to
 an unknown path: the image sends the generated 404 document (Q5), and `serve` sends the exported
-page in the main language. WEB-FR-12 asks for a branded page with `Page not found - VilnaCRM`;
-that the document is in English only is a choice of `config/serving-policy.json`, not of the
-requirement. `src/test/e2e/not-found.spec.ts` checks both and learns the
-server from `SITE_SERVER`. The accessibility scans stay on `prod`; under `HOST_STACK=1` the
-suites stay on the host-served export, because the image needs Docker.
+page in the main language. The generated document says it in Ukrainian first and then in English,
+because the server has one file for every unknown path. A unit test compares its words with
+`src/features/not-found/i18n/`. Its title keeps `Page not found - VilnaCRM`, which WEB-FR-12, the
+smoke test and the uptime check look for. `/uk` is such an unknown path on purpose: the Ukrainian
+page is `/` ([ADR 0006](adr/0006-route-scoped-locale.md)), and `/uk` was never published,
+so a redirect would only add a second address. `src/test/e2e/not-found.spec.ts` checks both documents
+and learns the server from `SITE_SERVER`. The accessibility scans stay on `prod`; under
+`HOST_STACK=1` the suites stay on the host-served export, because the image needs Docker.
 
 ### Registry policy
 
@@ -389,7 +429,7 @@ release PR (`release-pr.yml`) and `promote.yml` are org workflows (S6.3, S37.2).
 
 ### The publishing switch
 
-Both jobs of `publish.yml` carry `if: vars.WEBSITE_PUBLISH_ENABLED == 'true'`. The repository
+All three jobs of `publish.yml` carry `if: vars.WEBSITE_PUBLISH_ENABLED == 'true'`. The repository
 variable is `true` since 2026-12-23, so every push to `main` publishes, except one that changes only
 `deploy/chart/release.yaml`. `ci-health-alerts.yml` watches `publish`: a failed build, signature,
 push or smoke test files a `ci-alert` issue. To stop publishing, set the variable to another value;
@@ -439,20 +479,14 @@ with `Cache-Control: no-store`, because the promotion to prod reads the running 
   builds `linux/amd64,linux/arm64` in one solve and has no `platforms` input. Contabo is x86 and
   arm64 follows in S24.2, so nothing here waits for it, and nothing runs the arm64 image yet. It
   costs little: the site is built once ([Platforms](#platforms)).
-- **No predecessor context yet.** A CI publish builds with the empty `predecessor` stage, so the
-  image carries only its own chunks (the safe degrade, never a failure). The org workflow accepts
-  the predecessor through `build-contexts` and `build-args`; the caller passes it once its end of
-  service is known at build time (next but one item). Until then retention runs only for local and
+- **A stale predecessor is not refused yet.** `publish.yml` passes the released image as predecessor
+  ([above](#the-predecessor-of-a-published-image)). `release-pr.yml` does not compare it with the
+  current release yet (bootstrap-infrastructure#586). Retention also runs for local and
   manually staged builds.
 - **No promote yet.** `release-pr.yml` is on since 2026-12-23 and writes
   `deploy/chart/release.yaml` through a pull request. It looks for published commits by
   itself, so this repository has no release-trigger job (T19.7.10). `promote.yml` is on the org's
   `main` too and has not promoted a release of the website yet.
-- **No end of service at build time.** The builder closes the predecessor's open entry only with
-  its recorded rollout completion, but in the ordinary sequence the predecessor is still serving
-  when its successor is built, and after a rollback the entry it closed earlier has to be
-  corrected. The planner and the rollout pipeline have to agree on both before CI passes a
-  predecessor (T19.7.3); until then CI passes none.
 - **Signing key.** The pinned workflow holds the public key and stops before it builds anything when
   the environment `publish` lacks the private key or its password. The first publish
   (2026-12-23) passed this check and failed later, in the build ([Platforms](#platforms)).
@@ -463,7 +497,8 @@ with `Cache-Control: no-store`, because the promotion to prod reads the running 
 
 ## Not in this PR
 
-S19.7 (issue #586) is delivered in part. Each task below is **not done** here, with the owner
+S19.7 (issue #556, in the platform bootstrap-infrastructure#586) is delivered in part. Each task
+below is **not done** here, with the owner
 or dependency that blocks it.
 
 - **T19.7.1.** The compose `prod` healthcheck (it goes when no suite needs `prod`); all six
@@ -473,12 +508,13 @@ or dependency that blocks it.
 - **T19.7.2.** Moving the a11y, memory-leak, load and Lighthouse stacks onto this image, with
   before and after numbers; the e2e and visual suites are done. _Owner or dependency:_ A
   follow-up of S19.7: Memlab, K6 and Lighthouse run inside or beside the `prod` container.
-- **T19.7.3.** The promotion compare-and-swap, the rollout watcher that records the end of
-  service, and the fake-registry fixture test (current, stale-predecessor, concurrent release
-  PRs). _Owner or dependency:_ Org `release-pr.yml` and `promote.yml` (bootstrap-infrastructure),
-  the S19.5 chart and its rollout watcher.
+- **T19.7.3.** The compare-and-swap of the release (it refuses a stale predecessor) and its
+  fake-registry fixture test (current, stale-predecessor, concurrent release PRs). The rollout
+  watcher that records the real end of service in prod: until it exists, the build uses the bound
+  above, which a promotion held for more than 7 days or a rollback in prod can exceed. _Owner or
+  dependency:_ Org `release-pr.yml` and `promote.yml` (bootstrap-infrastructure), the S19.5 chart.
 - **T19.7.4.** Superseding `release-provenance.yml` and amending ADR 0010. _Owner or dependency:_
-  After the org workflow attests the digest and publishing is switched on.
+  None: the org workflow attests the digest, and publishing is on since 2026-12-23.
 - **T19.7.5.** JSON access logs verified in k3d (WEB-NFR-8), the `deploy/` layout lint
   (WEB-NFR-9), the server licence record (WEB-NFR-11) and the memory and CPU measurement under k6
   (WEB-NFR-5). _Owner or dependency:_ The S19.5 chart and a k3d environment.
@@ -496,7 +532,7 @@ or dependency that blocks it.
   2026-12-22. _Owner or dependency:_ None.
 - **T19.7.11.** Void in the greenfield build; not planned. _Owner or dependency:_ None.
 
-Also open: switching publishing on and the gaps against the org workflows (both above).
+Also open: the gaps against the org workflows (above).
 
 ## Running it locally
 

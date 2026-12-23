@@ -27,9 +27,11 @@ jobs and fewer runner minutes first, a shorter longest job second.
   runner is a trend, not a per-change verdict. A failing nightly run files or refreshes the shared
   `ci-alert` issue through `ci-health-alerts.yml` (both workflow names are listed there) and the next
   green run closes it.
-- **Memory leak testing** is nightly for now, scenarios and baseline unchanged. **Until the short
-  Playwright leak check lands in the e2e job (a separate pull request), pull requests have no leak
-  check.** A leak introduced by a pull request is found by the next nightly run, one day later.
+- **Memory leak testing** with memlab is nightly, scenarios and baseline unchanged. Pull requests
+  run a short check instead, `src/test/e2e/leak/`, in the Chromium project of the e2e shards. It
+  opens and closes the drawer, a tooltip and a Swagger operation 15 times, and fails when DOM nodes
+  or event listeners grow with every cycle. One test leaks on purpose, so the check cannot go
+  blind. A leak that memlab finds by its heap clusters alone is still found one day later.
 
 ## The browser suites
 

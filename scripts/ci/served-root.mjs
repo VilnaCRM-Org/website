@@ -16,6 +16,10 @@
  *
  * Retention (ADR W-2, greenfield build ADR W-23):
  *  - the window counts from the END OF SERVICE of a release, never its release date;
+ *  - no build knows that end. The first build on a predecessor sees that every release before the
+ *    predecessor was replaced, and records its own time plus ROLLOUT_MARGIN_DAYS, the longest
+ *    rollout to prod that the window allows for. The predecessor still serves, has no end and
+ *    does not expire (docs/serving.md, "The predecessor of a published image");
  *  - the two most recent previous releases (by end of service) are always kept, however old;
  *    a release aborted before any user weight never counts toward that minimum;
  *  - pruning removes only paths that no current or retained release indexes, because the
@@ -45,6 +49,7 @@ const COMPRESSIBLE_EXTENSIONS = Object.freeze([
 const REFUSED_EXTENSIONS = Object.freeze(['json', 'map']);
 const MANIFEST_SCHEMA = 1;
 const DAY_MS = 86_400_000;
+const ROLLOUT_MARGIN_DAYS = 7;
 const DIRECTORY_MODE = 0o755;
 const FILE_MODE = 0o644;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f\\%]/;
@@ -271,17 +276,16 @@ export class RetentionPlanner {
   /**
    * Plans the retained set of one build.
    *
-   * `predecessorEndOfService` is the rollout completion recorded by the pipeline (T19.7.3):
-   * it closes the predecessor's open entry and is never guessed. `predecessorAborted` marks
-   * that entry as aborted before any user weight, which takes it out of the two-release
-   * minimum. Returns the new manifest, the sorted chunk paths to keep, the sorted paths to
-   * delete (originals only; their siblings follow) and the expired release ids.
+   * The last entry of the predecessor manifest is the predecessor itself and stays open; an open
+   * entry before it is closed. `predecessorAborted` marks the predecessor as aborted before any
+   * user weight, which takes it out of the two-release minimum. Returns the new manifest, the
+   * sorted chunk paths to keep, the sorted paths to delete (originals only; their siblings
+   * follow) and the expired release ids.
    */
   static plan({
     current,
     predecessorManifest,
     predecessorDigest,
-    predecessorEndOfService = null,
     predecessorAborted = false,
     now,
     windowDays = 14,
@@ -308,22 +312,25 @@ export class RetentionPlanner {
     if (prior.some(entry => entry.release === currentEntry.release)) {
       throw new Error(`release ${currentEntry.release} is already in the predecessor manifest`);
     }
-    const closed = RetentionPlanner.#close(prior, predecessorEndOfService, predecessorAborted);
+    const previous = RetentionPlanner.#closeReplaced(prior, predecessorAborted, nowMs);
 
-    const ranked = closed
+    // An open entry still serves, so it ranks as the most recent one.
+    const endOf = entry =>
+      entry.endOfService === null ? Number.MAX_SAFE_INTEGER : Date.parse(entry.endOfService);
+    const ranked = previous
       .filter(entry => !entry.abortedBeforeUserWeight)
       .map(entry => ({
         entry,
-        endMs: Date.parse(entry.endOfService),
+        endMs: endOf(entry),
         dateMs: Date.parse(entry.releaseDate),
       }))
       .sort((a, b) => b.endMs - a.endMs || b.dateMs - a.dateMs);
     const guaranteed = new Set(ranked.slice(0, minPrevious).map(item => item.entry));
     const windowMs = windowDays * DAY_MS;
-    const expired = closed.filter(
-      entry => !guaranteed.has(entry) && nowMs - Date.parse(entry.endOfService) > windowMs
+    const expired = previous.filter(
+      entry => !guaranteed.has(entry) && nowMs - endOf(entry) > windowMs
     );
-    const retained = closed.filter(entry => !expired.includes(entry));
+    const retained = previous.filter(entry => !expired.includes(entry));
 
     const keep = new Set([...currentEntry.chunkIndex, ...retained.flatMap(e => e.chunkIndex)]);
     const remove = new Set(
@@ -354,32 +361,18 @@ export class RetentionPlanner {
     return RetentionManifest.parse(predecessorManifest).entries;
   }
 
-  static #close(prior, endOfService, aborted) {
-    const open = prior.filter(entry => entry.endOfService === null);
-    if (open.length > 1) {
-      throw new Error('the predecessor manifest holds more than one open entry');
+  static #closeReplaced(prior, aborted, nowMs) {
+    const predecessor = prior.at(-1);
+    if (aborted && predecessor?.endOfService !== null) {
+      throw new Error('the predecessor manifest has no open entry to mark as aborted');
     }
-    if (open.length === 0) {
-      if (endOfService !== null || aborted) {
-        throw new Error('the predecessor manifest has no open entry to close');
+    const endOfService = new Date(nowMs + ROLLOUT_MARGIN_DAYS * DAY_MS).toISOString();
+    return prior.map(entry => {
+      if (entry === predecessor) {
+        return { ...entry, abortedBeforeUserWeight: entry.abortedBeforeUserWeight || aborted };
       }
-      return prior;
-    }
-    if (endOfService === null) {
-      throw new Error(
-        'the predecessor has an open entry: the recorded rollout completion is required'
-      );
-    }
-    Timestamp.parse(endOfService, 'predecessor end of service');
-    return prior.map(entry =>
-      entry === open[0]
-        ? {
-            ...entry,
-            endOfService,
-            abortedBeforeUserWeight: entry.abortedBeforeUserWeight || aborted,
-          }
-        : entry
-    );
+      return entry.endOfService === null ? { ...entry, endOfService } : entry;
+    });
   }
 }
 
@@ -650,7 +643,6 @@ export class ServedRootBuilder {
       current: { release, releaseDate, chunkIndex: ChunkIndex.of(currentOriginals) },
       predecessorManifest: predecessor === null ? null : predecessor.manifest,
       predecessorDigest: predecessor === null ? null : predecessor.digest,
-      predecessorEndOfService: predecessor === null ? null : predecessor.endOfService,
       predecessorAborted: predecessor === null ? false : predecessor.aborted,
       now,
     });
@@ -760,7 +752,6 @@ const VALUE_OPTIONS = Object.freeze([
   'predecessor',
   'predecessor-manifest',
   'predecessor-digest',
-  'predecessor-end-of-service',
   'now',
   'policy',
   'routes',
@@ -775,7 +766,7 @@ const PREDECESSOR_OPTIONS = Object.freeze([
 export const USAGE =
   'usage: build-served-root.mjs <out> <dest> --manifest <file> --release <id> ' +
   '--release-date <iso> [--predecessor <dir> --predecessor-manifest <file> ' +
-  '--predecessor-digest <sha256> [--predecessor-end-of-service <iso>] [--predecessor-aborted]] ' +
+  '--predecessor-digest <sha256> [--predecessor-aborted]] ' +
   '[--now <iso>] [--policy <file>] [--routes <file>] [--require-siblings]';
 
 export class CliArguments {
@@ -813,11 +804,8 @@ export class CliArguments {
       throw new Error(`${PREDECESSOR_OPTIONS.map(n => `--${n}`).join(', ')} go together`);
     }
     const hasPredecessor = grouped.length !== 0;
-    if (
-      !hasPredecessor &&
-      (values.has('predecessor-end-of-service') || flags.has('predecessor-aborted'))
-    ) {
-      throw new Error('--predecessor-end-of-service and --predecessor-aborted need --predecessor');
+    if (!hasPredecessor && flags.has('predecessor-aborted')) {
+      throw new Error('--predecessor-aborted needs --predecessor');
     }
     if (hasPredecessor && !IMAGE_DIGEST.test(values.get('predecessor-digest'))) {
       throw new Error('--predecessor-digest must be a sha256 digest');
@@ -837,7 +825,6 @@ export class CliArguments {
             dir: values.get('predecessor'),
             manifestPath: values.get('predecessor-manifest'),
             digest: values.get('predecessor-digest'),
-            endOfService: values.get('predecessor-end-of-service') ?? null,
             aborted: flags.has('predecessor-aborted'),
           }
         : null,
@@ -871,7 +858,6 @@ export class ServedRootCli {
                 dir: path.resolve(cwd, args.predecessor.dir),
                 manifest: ServedRootCli.#json(path.resolve(cwd, args.predecessor.manifestPath)),
                 digest: args.predecessor.digest,
-                endOfService: args.predecessor.endOfService,
                 aborted: args.predecessor.aborted,
               },
       });

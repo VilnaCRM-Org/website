@@ -40,13 +40,19 @@ test.describe('generated 404 document', () => {
     ).toContain('color-contrast');
   });
 
-  test('keeps the robots noindex meta, a language, a title and one h1', async ({ page }) => {
+  test('keeps the robots noindex meta, both languages, a title and one h1', async ({ page }) => {
     await page.setContent(readFileSync(GENERATED_404, 'utf8'), { waitUntil: 'load' });
 
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
-    await expect(page.locator('html')).toHaveAttribute('lang', /^[a-z]{2}/);
-    await expect(page).toHaveTitle('Page not found - VilnaCRM');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'uk');
+    await expect(page).toHaveTitle('Сторінку не знайдено | Page not found - VilnaCRM');
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
-    await expect(page.getByRole('link', { name: /home/i })).toHaveAttribute('href', '/');
+    await expect(page.getByRole('link', { name: 'Повернутися на головну' })).toHaveAttribute(
+      'href',
+      '/'
+    );
+    await expect(
+      page.locator('section[lang="en"]').getByRole('link', { name: 'Back to the home page' })
+    ).toHaveAttribute('href', '/en');
   });
 });

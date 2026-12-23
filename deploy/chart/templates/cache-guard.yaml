@@ -3,6 +3,7 @@ Keeps prod off until a 404 under /_next/static/ can no longer be cached. The ser
 the one-year header of the path, so during a rollout Cloudflare and browsers would keep a missing
 script. docs/helm-chart.md holds the Cloudflare rule that must exist first.
 */ -}}
-{{- if and (has "vilnacrm.com" (index .Values "vilna-service").httpRoute.hostnames) (not .Values.missingChunksNotCached) -}}
+{{- $hosts := (index .Values "vilna-service").httpRoute.hostnames -}}
+{{- if and (or (has "vilnacrm.com" $hosts) (has "www.vilnacrm.com" $hosts)) (not .Values.missingChunksNotCached) -}}
 {{- fail "website: a missing file under /_next/static/ is still cached for a year, so prod stays off; add and check the Cloudflare rule in docs/helm-chart.md, then set missingChunksNotCached in values-prod.yaml" -}}
 {{- end -}}

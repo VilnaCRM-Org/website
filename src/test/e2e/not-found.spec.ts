@@ -22,6 +22,7 @@ const EXPORTED_PAGE_STATUS: number = SERVED_BY_IMAGE ? 200 : 404;
 const EXPORTED_PAGE_PATH: string = SERVED_BY_IMAGE ? '/404.html' : UNKNOWN_PATH;
 
 const t: FixedT = i18n.getFixedT(DEFAULT_LOCALE);
+const inEnglish: FixedT = i18n.getFixedT('en');
 
 async function openPath(page: Page, path: string, status: number): Promise<Response | null> {
   const response: Response | null = await page.goto(path);
@@ -83,7 +84,20 @@ test.describe('Not-found answer of the published image', () => {
       // The server drops the final newline of the file.
       const document: string = readFileSync('config/serving/404.html', 'utf8').trimEnd();
       expect((await response?.text())?.trimEnd()).toBe(document);
-      await followHomeLink(page, 'Back to the home page');
+      await followHomeLink(page, t('not_found.home_link'));
     });
+  });
+
+  test('offers the English home page in English', async ({ page }) => {
+    await openPath(page, UNKNOWN_PATH, 404);
+
+    const english: Locator = page.locator('section[lang="en"]');
+    await expect(
+      english.getByRole('heading', { name: inEnglish('not_found.heading') })
+    ).toBeVisible();
+    await english.getByRole('link', { name: inEnglish('not_found.home_link') }).click();
+
+    await expect(page).toHaveURL(url => url.pathname === '/en');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   });
 });

@@ -57,8 +57,9 @@ setup() {
 @test "publish.yml grants nothing at workflow level and exactly what each job needs" {
   [ "$(jq -c '.permissions' "$PUBLISH_DOC")" = '{}' ]
   [ "$(jq -cS '.jobs.publish.permissions' "$PUBLISH_DOC")" = '{"contents":"read","id-token":"write","packages":"write"}' ]
+  [ "$(jq -cS '.jobs.predecessor.permissions' "$PUBLISH_DOC")" = '{"contents":"read"}' ]
   [ "$(jq -cS '.jobs.smoke.permissions' "$PUBLISH_DOC")" = '{"contents":"read","packages":"read"}' ]
-  [ "$(jq -r '.jobs | keys | join(",")' "$PUBLISH_DOC")" = "publish,smoke" ]
+  [ "$(jq -r '.jobs | keys | join(",")' "$PUBLISH_DOC")" = "predecessor,publish,smoke" ]
 }
 
 @test "publish.yml uses no static or AWS credential" {
@@ -71,7 +72,7 @@ setup() {
 @test "publish.yml passes the signing key by name, because GitHub gives the environment's value only then" {
   [ "$(jq -r '.jobs.publish.secrets.COSIGN_PRIVATE_KEY' "$PUBLISH_DOC")" = '${{ secrets.COSIGN_PRIVATE_KEY }}' ]
   [ "$(jq -r '.jobs.publish.secrets.COSIGN_PASSWORD' "$PUBLISH_DOC")" = '${{ secrets.COSIGN_PASSWORD }}' ]
-  [ "$(jq -r '.jobs.publish.with["build-args"]' "$PUBLISH_DOC")" = 'COMMIT_SHA=${{ github.sha }}' ]
+  [ "$(jq -r '.jobs.publish.with["build-args"]' "$PUBLISH_DOC")" = $'COMMIT_SHA=${{ github.sha }}\n${{ needs.predecessor.outputs.digest-arg }}' ]
   [ "$(jq -r '.jobs.publish.with.chart' "$PUBLISH_DOC")" = 'deploy/chart' ]
   # No other workflow may read the key: it would have to exist outside the environment.
   run grep -rlE 'COSIGN_(PRIVATE_KEY|PASSWORD)' "$PROJECT_ROOT/.github"
@@ -156,7 +157,7 @@ echo call >> "$BATS_TEST_TMPDIR/sed-calls"
 printf 'sha256:%064d\n' "$(wc -l < "$BATS_TEST_TMPDIR/sed-calls")"
 EOF
   chmod +x "$STUB_BIN_DIR/sed"
-  run make -s -n -C "$PROJECT_ROOT" build-image SERVING_PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z
+  run make -s -n -C "$PROJECT_ROOT" build-image
   [ "$status" -eq 0 ]
   context="$(grep -oE 'docker-image://[^"]+' <<<"$output" | grep -oE 'sha256:[0-9]{64}')"
   digest="$(grep -oE 'PREDECESSOR_DIGEST=sha256:[0-9]{64}' <<<"$output" | cut -d= -f2)"
@@ -298,13 +299,11 @@ run_version_writer() {
 
 # The predecessor branch of the same script: an image that was asked for must be consumed or the
 # build fails, never silently built without its retained chunks.
-@test "build-served-root-image.sh passes a present predecessor manifest, digest and end of service to the builder" {
+@test "build-served-root-image.sh passes a present predecessor manifest, digest and aborted flag to the builder" {
   PREDECESSOR_FIXTURE=manifest PREDECESSOR_DIGEST="sha256:$(printf 'cd%.0s' $(seq 32))" \
-    PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z PREDECESSOR_ABORTED=1 \
-    run run_version_writer unknown
+    PREDECESSOR_ABORTED=1 run run_version_writer unknown
   [ "$status" -eq 0 ]
   jq -e 'index("--predecessor-digest") as $i | .[$i + 1] | startswith("sha256:cdcd")' "$BATS_TEST_TMPDIR/app/builder-args.json"
-  jq -e 'index("--predecessor-end-of-service") as $i | .[$i + 1] == "2026-12-20T10:00:00Z"' "$BATS_TEST_TMPDIR/app/builder-args.json"
   jq -e 'index("--predecessor-aborted") != null and index("--predecessor-manifest") != null' "$BATS_TEST_TMPDIR/app/builder-args.json"
 }
 
@@ -384,7 +383,9 @@ shipped_stage_copies_only_the_site() {
   shipped_stage_copies_only_the_site "$copy"
 }
 
-@test "publish.yml runs only while WEBSITE_PUBLISH_ENABLED is true, for both jobs" {
+@test "publish.yml runs only while WEBSITE_PUBLISH_ENABLED is true, for all three jobs" {
+  [ "$(jq '.jobs | length' "$PUBLISH_DOC")" = 3 ]
+  [ "$(jq -r '.jobs.predecessor.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
   [ "$(jq -r '.jobs.publish.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
   [ "$(jq -r '.jobs.smoke.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
 }
@@ -419,20 +420,11 @@ shipped_stage_copies_only_the_site() {
   [ "$(jq -r '.jobs.image."runs-on"' "$IMAGE_TESTING_DOC")" = "ubuntu-24.04" ]
 }
 
-@test "make build-image refuses a predecessor with no end of service before invoking docker" {
-  run make -s -C "$PROJECT_ROOT" build-image \
-    SERVING_PREDECESSOR="ghcr.io/vilnacrm-org/website@sha256:$(printf 'ab%.0s' $(seq 32))"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"needs SERVING_PREDECESSOR_END_OF_SERVICE"* ]]
-  [[ "$output" == *"SERVING_PREDECESSOR_ABORTED=1"* ]]
-}
-
-@test "make build-image passes the end of service and the aborted flag to the build" {
+@test "make build-image passes the aborted flag to the build" {
   run make -s -n -C "$PROJECT_ROOT" build-image \
     SERVING_PREDECESSOR="ghcr.io/vilnacrm-org/website@sha256:$(printf 'ab%.0s' $(seq 32))" \
-    SERVING_PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z SERVING_PREDECESSOR_ABORTED=1
+    SERVING_PREDECESSOR_ABORTED=1
   [ "$status" -eq 0 ]
-  [[ "$output" == *'--build-arg "PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z"'* ]]
   [[ "$output" == *'--build-arg "PREDECESSOR_ABORTED=1"'* ]]
 }
 
@@ -441,4 +433,99 @@ shipped_stage_copies_only_the_site() {
   run make -s -n -C "$PROJECT_ROOT" build-image SERVING_RELEASE_FILE="$BATS_TEST_TMPDIR/release.yaml" SERVING_PREDECESSOR=
   [ "$status" -eq 0 ]
   [[ "$output" != *"--build-context"* ]]
+}
+
+# The `predecessor` job: its own run body against a release file, and the two inputs checked with
+# the rules of the org workflow's "Resolve and validate inputs" step.
+RELEASED="sha256:$(printf 'e1%.0s' $(seq 32))"
+
+find_predecessor() { # find_predecessor <release.yaml body>
+  mkdir -p "$BATS_TEST_TMPDIR/checkout/deploy/chart"
+  ln -sfn "$PROJECT_ROOT/scripts" "$BATS_TEST_TMPDIR/checkout/scripts"
+  printf '%s\n' "$1" > "$BATS_TEST_TMPDIR/checkout/deploy/chart/release.yaml"
+  export GITHUB_OUTPUT="$BATS_TEST_TMPDIR/github-output"
+  : > "$GITHUB_OUTPUT"
+  local body
+  body="$(jq -er '.jobs.predecessor.steps[] | select(.id == "inputs") | .run' "$PUBLISH_DOC")"
+  run env -C "$BATS_TEST_TMPDIR/checkout" bash -e -c "$body"
+}
+
+@test "publish.yml builds on the image that release.yaml names, in the format the org workflow accepts" {
+  find_predecessor "$(printf 'image:\n  digest: %s\nchart:\n  digest: sha256:%064d' "$RELEASED" 0)"
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 1p "$GITHUB_OUTPUT")" = "build-contexts=predecessor=docker-image://ghcr.io/vilnacrm-org/website@${RELEASED}" ]
+  grep -qE '^build-contexts=([a-z][a-z0-9_-]*)=docker-image://[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$' "$GITHUB_OUTPUT"
+  [ "$(sed -n 2p "$GITHUB_OUTPUT")" = "digest-arg=PREDECESSOR_DIGEST=${RELEASED}" ]
+  [ "$(wc -l < "$GITHUB_OUTPUT")" -eq 2 ]
+  [ "$(jq -r '.jobs.publish.needs' "$PUBLISH_DOC")" = predecessor ]
+  [ "$(jq -r '.jobs.publish.with["build-contexts"]' "$PUBLISH_DOC")" = '${{ needs.predecessor.outputs.build-contexts }}' ]
+}
+
+@test "publish.yml builds without a predecessor while no release is recorded" {
+  local body
+  for body in $'schemaVersion: 1\nservice: website' $'image:\n  digest: ""' $'image:\n  digest:'; do
+    find_predecessor "$body"
+    [ "$status" -eq 0 ]
+    [ ! -s "$GITHUB_OUTPUT" ]
+  done
+}
+
+@test "publish.yml stops when release.yaml names something that is no digest" {
+  local body
+  for body in $'image:\n  digest: latest' "image: {digest: ${RELEASED}}" $'image:\n  digest: sha256:abc' \
+    "$(printf 'chart:\n  digest: %s' "$RELEASED")"; do
+    find_predecessor "$body"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *'::error::'* ]]
+    [ ! -s "$GITHUB_OUTPUT" ]
+  done
+  run "$PROJECT_ROOT/scripts/ci/released-image.sh" "$BATS_TEST_TMPDIR/absent.yaml"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *'cannot read'* ]]
+}
+
+@test "publish.yml verifies the released image with the cosign of the smoke job before it is used" {
+  local step='.steps[] | select(.name == "Install the pinned cosign") | .run' condition
+  [ "$(jq -r ".jobs.predecessor | $step" "$PUBLISH_DOC")" = "$(jq -r ".jobs.smoke | $step" "$PUBLISH_DOC")" ]
+  [ "$(jq -c '.jobs.predecessor.env' "$PUBLISH_DOC")" = \
+    "$(jq -c '.jobs.smoke.env | {COSIGN_VERSION, COSIGN_SHA256}' "$PUBLISH_DOC")" ]
+  # Skipped only without a predecessor, and never allowed to fail quietly.
+  condition="$(jq -r '[.jobs.predecessor.steps[] | select(.name | test("cosign|signature")) | .if] | unique[]' \
+    "$PUBLISH_DOC")"
+  [ "$condition" = "steps.inputs.outputs.build-contexts != ''" ]
+  [ "$(grep -c 'continue-on-error' "$PUBLISH")" -eq 0 ]
+
+  local body
+  body="$(jq -er '.jobs.predecessor.steps[] | select(.name | startswith("Verify the keyless")) | .run' \
+    "$PUBLISH_DOC")"
+  setup_stub_dir
+  cat > "$STUB_BIN_DIR/cosign" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >> "$COMMAND_LOG"
+exit "${COSIGN_EXIT:-0}"
+EOF
+  chmod +x "$STUB_BIN_DIR/cosign"
+  export GITHUB_REPOSITORY=VilnaCRM-Org/website
+  export BUILD_CONTEXT="predecessor=docker-image://ghcr.io/vilnacrm-org/website@${RELEASED}"
+  run bash -e -c "$body"
+  [ "$status" -eq 0 ]
+  [ "$(tail -n 1 "$COMMAND_LOG")" = "ghcr.io/vilnacrm-org/website@${RELEASED}" ]
+  grep -qxF 'https://token.actions.githubusercontent.com' "$COMMAND_LOG"
+  grep -qxF 'VilnaCRM-Org/website' "$COMMAND_LOG"
+  grep -qxF 'refs/heads/main' "$COMMAND_LOG"
+  grep -qxF 'push' "$COMMAND_LOG"
+
+  # The signer: this workflow at a full commit SHA, and nothing around it.
+  local identity sha signer
+  signer='https://github.com/VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml'
+  sha="$(printf 'ab%.0s' $(seq 20))"
+  identity="$(grep -xF -A1 -- '--certificate-identity-regexp' "$COMMAND_LOG" | tail -n 1)"
+  [[ "$signer@$sha" =~ $identity ]]
+  [[ ! "$signer@refs/heads/main" =~ $identity ]] || return 1
+  [[ ! "https://evil.test/?$signer@$sha" =~ $identity ]] || return 1
+
+  export COSIGN_EXIT=1
+  run bash -e -c "$body"
+  [ "$status" -ne 0 ]
+  assert_output_contains '::error::cannot verify'
 }

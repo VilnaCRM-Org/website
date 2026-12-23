@@ -74,6 +74,16 @@ image=(--set "vilna-service.image.digest=sha256:$(printf 'ab%.0s' $(seq 32))")
 # helm-unittest reads the tests from the chart; the packaged chart leaves them out.
 "$helm" unittest "$chart"
 
+# The schema refuses one prod host alone before the cache guard runs. Without the schema, the guard
+# must refuse each of them by itself.
+for host in vilnacrm.com www.vilnacrm.com; do
+  if refusal="$("$helm" template website "$chart" --namespace website --skip-schema-validation \
+    -f "$chart/values-prod.yaml" "${image[@]}" --set "vilna-service.httpRoute.hostnames={$host}" 2>&1)"; then
+    fail "the cache guard lets $host render"
+  fi
+  grep -q 'prod stays off' <<< "$refusal" || fail "$host is refused, but not by the cache guard: $refusal"
+done
+
 for environment in test prod; do
   namespace=website
   [ "$environment" = prod ] || namespace="website-$environment"

@@ -747,11 +747,9 @@ build-out: $(ECR_MIRROR_PREREQ) ## Build production artifacts to ./out directory
 # build context so the image also carries the hashed chunks of the previous two builds; with no
 # release file, or SERVING_PREDECESSOR= (empty), the image holds only its own chunks. A
 # predecessor is the default locally and opt-in for pull-request builds: image-testing.yml
-# builds with SERVING_PREDECESSOR= because a PR has no rollout-completion record to give. Set
+# builds with SERVING_PREDECESSOR= because a PR image is never released. Set
 # SERVING_PREDECESSOR to a `<ref>@sha256:<digest>` to build against another predecessor.
-# A predecessor needs SERVING_PREDECESSOR_END_OF_SERVICE, the instant it stopped serving pages
-# (ISO-8601, never guessed): `build-image` fails before invoking Docker without it. Add
-# SERVING_PREDECESSOR_ABORTED=1 when the predecessor never took user traffic (builder flag
+# Add SERVING_PREDECESSOR_ABORTED=1 when the predecessor never took user traffic (builder flag
 # `--predecessor-aborted`).
 # Host-only: it needs the host Docker and buildx.
 SERVING_IMAGE                ?= website-sws:local
@@ -761,16 +759,14 @@ SERVING_RELEASE_FILE         ?= deploy/chart/release.yaml
 # digest always come from the same read of the release file.
 SERVING_PREDECESSOR_DIGEST    = $(eval SERVING_PREDECESSOR_DIGEST := $(shell sed -n 's/^[[:space:]]*digest:[[:space:]]*\(sha256:[0-9a-f]\{64\}\)[[:space:]]*$$/\1/p' "$(SERVING_RELEASE_FILE)" 2>/dev/null | head -n 1))$(SERVING_PREDECESSOR_DIGEST)
 SERVING_PREDECESSOR          ?= $(if $(SERVING_PREDECESSOR_DIGEST),$(SERVING_IMAGE_REPOSITORY)@$(SERVING_PREDECESSOR_DIGEST))
-SERVING_PREDECESSOR_END_OF_SERVICE ?=
 SERVING_PREDECESSOR_ABORTED  ?=
-unexport SERVING_IMAGE SERVING_PREDECESSOR SERVING_PREDECESSOR_END_OF_SERVICE SERVING_PREDECESSOR_ABORTED
+unexport SERVING_IMAGE SERVING_PREDECESSOR SERVING_PREDECESSOR_ABORTED
 
 build-image: $(ECR_MIRROR_PREREQ) ## Build the linux/amd64 static-web-server image $(SERVING_IMAGE) with the retained chunks of the previous builds (S19.7) — host-only
-	@[ -z "$(SERVING_PREDECESSOR)" ] || [ -n "$(SERVING_PREDECESSOR_END_OF_SERVICE)" ] || { echo "build-image: the predecessor $(SERVING_PREDECESSOR) needs SERVING_PREDECESSOR_END_OF_SERVICE=<ISO-8601 instant it stopped serving pages> (add SERVING_PREDECESSOR_ABORTED=1 if it never took user traffic), or build without one with SERVING_PREDECESSOR=" >&2; exit 1; }
 	docker buildx build --platform linux/amd64 --load -t "$(SERVING_IMAGE)" -f Dockerfile$(ECR_MIRROR_BUILD_FLAGS) \
 		--build-arg COMMIT_SHA=$$(git rev-parse HEAD 2>/dev/null || echo unknown) \
 		--build-arg SOURCE_DATE=$$(TZ=UTC git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd HEAD 2>/dev/null) \
-		$(if $(SERVING_PREDECESSOR),--build-context "predecessor=docker-image://$(SERVING_PREDECESSOR)" --build-arg "PREDECESSOR_DIGEST=$(lastword $(subst @, ,$(SERVING_PREDECESSOR)))" --build-arg "PREDECESSOR_END_OF_SERVICE=$(SERVING_PREDECESSOR_END_OF_SERVICE)" $(if $(SERVING_PREDECESSOR_ABORTED),--build-arg "PREDECESSOR_ABORTED=1")) \
+		$(if $(SERVING_PREDECESSOR),--build-context "predecessor=docker-image://$(SERVING_PREDECESSOR)" --build-arg "PREDECESSOR_DIGEST=$(lastword $(subst @, ,$(SERVING_PREDECESSOR)))" $(if $(SERVING_PREDECESSOR_ABORTED),--build-arg "PREDECESSOR_ABORTED=1")) \
 		.
 
 # Runs the image read-only as 65532 and probes it (scripts/ci/test-image.sh): declared user and
@@ -1249,6 +1245,9 @@ smoke-prod: ## Probe SITE_URL's branded 404, homepage and /swagger by hand (host
 		./scripts/ci/uptime-check.sh "$(SITE_URL)" || rc=$$?; \
 	exit $$rc
 
+check-served-assets: ## Check that every page and hashed asset of SITE_URL answers, optionally of COMMIT (host-only; S19.6)
+	./scripts/ci/check-served-assets.sh "$(SITE_URL)" $(COMMIT)
+
 # DELIBERATE DIVERGENCE FROM THE npm-tool LINT GATES (lint-next/tsc/md/deps),
 # for the same reasons as lint-contracts and lint-metrics above:
 #   * Host-only: zizmor is a Rust CLI shipped as a container image, absent from
@@ -1553,7 +1552,7 @@ ci-test-contract: ## Run contract parity tests directly assuming deps are instal
 	mutation-file-list test-mutation-changed \
 	test-e2e-burnin check-e2e-flakes pr-comments lint lint-api-versions \
 	lint-security-txt lint-prod-guardrails release-audit-dry-run rollback-info \
-	smoke-prod \
+	smoke-prod check-served-assets \
 	lint-vulns scan-vulns-census lint-actionlint generate-localization generate-routes \
 	generate-sitemap
 

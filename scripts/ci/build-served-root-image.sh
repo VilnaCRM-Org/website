@@ -5,7 +5,8 @@
 # release's image root as predecessor when the `predecessor` build context supplied one
 # (/predecessor holds that image's filesystem, empty otherwise). Inputs are the Dockerfile ARGs
 # as environment variables: COMMIT_SHA, SOURCE_DATE, PREDECESSOR_DIGEST,
-# PREDECESSOR_END_OF_SERVICE, PREDECESSOR_ABORTED (1 marks it aborted before user weight). Runs inside the build only (cwd /app).
+# PREDECESSOR_ABORTED (1 marks it aborted before user weight). Runs inside the build only
+# (cwd /app).
 set -euo pipefail
 
 release="${COMMIT_SHA:-unknown}"
@@ -47,9 +48,6 @@ if [ -f "$predecessor_manifest" ]; then
   args+=(--predecessor /predecessor/srv/website/site
     --predecessor-manifest "$predecessor_manifest"
     --predecessor-digest "$PREDECESSOR_DIGEST")
-  if [ -n "${PREDECESSOR_END_OF_SERVICE:-}" ]; then
-    args+=(--predecessor-end-of-service "$PREDECESSOR_END_OF_SERVICE")
-  fi
   if [ "${PREDECESSOR_ABORTED:-}" = 1 ]; then
     args+=(--predecessor-aborted)
   fi

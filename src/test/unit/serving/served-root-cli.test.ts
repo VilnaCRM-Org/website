@@ -121,8 +121,6 @@ describe('CliArguments.parse', () => {
       'prev.json',
       '--predecessor-digest',
       DIGEST,
-      '--predecessor-end-of-service',
-      '2026-02-28T00:00:00Z',
       '--predecessor-aborted',
       ...base,
     ]);
@@ -140,13 +138,12 @@ describe('CliArguments.parse', () => {
         dir: 'prev',
         manifestPath: 'prev.json',
         digest: DIGEST,
-        endOfService: '2026-02-28T00:00:00Z',
         aborted: true,
       },
     });
   });
 
-  test('a predecessor without an end of service parses with null', () => {
+  test('a predecessor is not aborted by default', () => {
     const parsed = CliArguments.parse([
       ...base,
       '--predecessor',
@@ -160,7 +157,6 @@ describe('CliArguments.parse', () => {
       dir: 'prev',
       manifestPath: 'prev.json',
       digest: 'f'.repeat(64),
-      endOfService: null,
       aborted: false,
     });
   });
@@ -222,14 +218,9 @@ describe('CliArguments.parse', () => {
       /go together/,
     ],
     [
-      'an end of service without a predecessor',
-      [...base, '--predecessor-end-of-service', FIXED_NOW],
-      /need --predecessor/,
-    ],
-    [
       'an abort flag without a predecessor',
       [...base, '--predecessor-aborted'],
-      /need --predecessor/,
+      /needs --predecessor/,
     ],
     [
       'a malformed digest',
@@ -270,7 +261,6 @@ describe('CliArguments.parse', () => {
       '--predecessor <dir>',
       '--predecessor-manifest <file>',
       '--predecessor-digest <sha256>',
-      '--predecessor-end-of-service <iso>',
       '--predecessor-aborted',
       '--now <iso>',
       '--policy <file>',
@@ -351,15 +341,10 @@ describe('ServedRootCli.run', () => {
   });
 
   describe('--now overrides the clock', () => {
-    // Four releases in a chain: r1 ends service a week before FIXED_NOW, r2 and r3 after it.
-    // The two newest closed releases are guaranteed, so only r1 can expire, and only once the
-    // clock is more than fourteen days past its end of service.
-    // Each step builds a release and closes its predecessor at the paired end of service.
-    const STEPS: ReadonlyArray<readonly [release: string, predecessorEndOfService: string]> = [
-      ['r2', '2026-01-25T00:00:00Z'],
-      ['r3', '2026-01-26T00:00:00Z'],
-      ['r4', '2026-01-27T00:00:00Z'],
-    ];
+    // Four releases in a chain. The build of r3 sees that r1 was replaced and closes it a week
+    // after FIXED_NOW, the build of r4 closes r2, and r3 still serves. The two newest previous
+    // releases are guaranteed, so only r1 can expire, more than fourteen days past its end.
+    const STEPS: readonly string[] = ['r2', 'r3', 'r4'];
 
     function buildChain(
       f: ReturnType<typeof fixture>,
@@ -369,7 +354,7 @@ describe('ServedRootCli.run', () => {
       let previous = { dest: f.dest, manifest: f.manifest };
       let result = { code: 0, lines: [] as string[] };
 
-      for (const [release, predecessorEndOfService] of STEPS) {
+      for (const release of STEPS) {
         const out = `out-${release}`;
         const kept = Object.fromEntries(
           Object.entries(OUT_FILES).filter(([file]) => file !== '/_next/static/chunks/a.js')
@@ -397,8 +382,6 @@ describe('ServedRootCli.run', () => {
             previous.manifest,
             '--predecessor-digest',
             DIGEST,
-            '--predecessor-end-of-service',
-            predecessorEndOfService,
           ],
           environment(f.cwd)
         );
@@ -421,7 +404,7 @@ describe('ServedRootCli.run', () => {
 
     test('expires the oldest release once --now is past its window', () => {
       const f = fixture();
-      expect(buildChain(f, ['--now', '2026-02-20T00:00:00Z'])).toEqual({
+      expect(buildChain(f, ['--now', '2026-02-23T00:00:00Z'])).toEqual({
         code: 0,
         lines: [
           'served root ready: 10 files, 2 retained release(s), 1 expired, 1 chunk path(s) pruned',
@@ -462,8 +445,6 @@ describe('ServedRootCli.run', () => {
         f.manifest,
         '--predecessor-digest',
         DIGEST,
-        '--predecessor-end-of-service',
-        FIXED_NOW,
       ],
       environment(f.cwd)
     );

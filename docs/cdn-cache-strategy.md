@@ -16,8 +16,13 @@ generator, not requested from infrastructure: `config/serving-policy.json` holds
 and class 2 (everything else, `public, max-age=0, must-revalidate`), and
 `scripts/ci/generate-serving-config.mjs` writes them as `[[advanced.headers]]` rules of
 `config/serving/static-web-server.toml`, class 1 after class 2 because the later entry
-wins (spike Q10). One file, `/version.json`, is `no-store`: the promotion to prod reads the
-running commit there, so a stored copy would name the wrong release. The built-in cache headers
+wins (spike Q10). Three files are `no-store`. `/version.json`: the promotion to prod reads the
+running commit there, so a stored copy would name the wrong release. `/sw.js` and
+`/layout/runtime-config.js`: Cloudflare stores scripts and raises their `max-age=0` to its own
+browser TTL of four hours (seen on test, 2026-12-23), so a browser would keep an old worker or old
+settings after a release. Cloudflare stores no `no-store` answer. Other files outside
+`/_next/static/`, such as `robots.txt` and the icons, still get the four hours until the zone is set
+to "Respect Existing Headers"; that setting is not in this repository. The built-in cache headers
 are off. The synthetic 404 (class 3) is `public, max-age=60`, and `no-store` under
 `/_next/static/`, served by the gateway's `errors` middleware from two internal paths of the
 server, so a chunk miss during a

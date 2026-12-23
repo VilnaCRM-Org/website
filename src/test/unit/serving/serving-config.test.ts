@@ -9,8 +9,8 @@
  * `scripts/cloudfront_routing.js` through `node:vm` so the parity checks hold the policy
  * to the file CloudFront actually runs.
  *
- * It reads its subjects from disk and imports nothing from `src/`, so it adds no files to
- * the client coverage denominator.
+ * It reads its subjects from disk. From `src/` it imports only the locale list and the approved
+ * words of the 404 page.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -19,6 +19,8 @@ import path from 'node:path';
 import vm from 'node:vm';
 
 import yaml from 'js-yaml';
+
+import { DEFAULT_LOCALE } from '@/config/locales';
 
 import {
   Annotation,
@@ -45,6 +47,8 @@ import {
   YamlWriter,
   runServingConfig,
 } from '../../../../scripts/ci/serving-config.mjs';
+import enNotFound from '../../../features/not-found/i18n/en.json';
+import ukNotFound from '../../../features/not-found/i18n/uk.json';
 
 const REPO_ROOT: string = path.resolve(__dirname, '../../../..');
 const CLI_PATH: string = path.join(REPO_ROOT, 'scripts/ci/generate-serving-config.mjs');
@@ -196,15 +200,6 @@ describe('the policy is held to the allow-lists CloudFront runs', () => {
     expect(policy.notFound.cacheControl).toBe(response.headers['cache-control']?.value);
     expect(policy.notFound.contentType).toBe(response.headers['content-type']?.value);
     expect(policy.notFound.hashedMissCacheControl).toBe('no-store');
-    expect(policy.notFound.title).toBe('Page not found - VilnaCRM');
-  });
-
-  test('the 404 document is the CloudFront body plus the generated notice', () => {
-    const { html } = generated();
-    expect(html.replace(`\n<!-- ${GENERATED_NOTICE} -->\n`, '')).toBe(`${edge.NOT_FOUND_BODY}\n`);
-    expect(html).toContain('<meta name="robots" content="noindex">');
-    expect(html).toContain('<title>Page not found - VilnaCRM</title>');
-    expect(html.startsWith('<!DOCTYPE html>\n<!-- GENERATED')).toBe(true);
   });
 
   test('the security headers equal the edge SECURITY_HEADERS in the same order', () => {
@@ -287,7 +282,7 @@ describe('the rewrite table', () => {
     const custom = new ServingPolicy(
       policyWith([
         'files',
-        ['/en.html', '/zzz.html', '/robots.txt', '/dir/nested.html', '/version.json'],
+        ['/en.html', '/zzz.html', '/robots.txt', '/dir/nested.html', '/version.json', '/sw.js'],
       ])
     );
     const derived = new RewriteTable({ '/en': '/en.html' }, custom);
@@ -344,12 +339,14 @@ describe('the header rules', () => {
     expect(set.security).toHaveLength(6);
   });
 
-  test('are ordered ** then immutable then version.json then the two error paths so the later entry wins', () => {
+  test('go from ** to immutable, the uncached files and the error paths, so the later wins', () => {
     const rules = set.rules();
     expect(rules.map(rule => rule.source)).toEqual([
       '**',
       '/_next/static/**',
       '/version.json',
+      '/sw.js',
+      '/layout/runtime-config.js',
       '/__errors/404-page',
       '/__errors/404-static',
     ]);
@@ -358,9 +355,11 @@ describe('the header rules', () => {
       ['cache-control', 'public, max-age=0, must-revalidate'],
     ]);
     expect(rules[1]?.headers).toEqual([['cache-control', 'public, max-age=31536000, immutable']]);
-    expect(rules[2]?.headers).toEqual([['cache-control', 'no-store']]);
-    expect(rules[3]?.headers).toEqual([['cache-control', 'public, max-age=60']]);
-    expect(rules[4]?.headers).toEqual([['cache-control', 'no-store']]);
+    for (const uncached of rules.slice(2, 5)) {
+      expect(uncached.headers).toEqual([['cache-control', 'no-store']]);
+    }
+    expect(rules[5]?.headers).toEqual([['cache-control', 'public, max-age=60']]);
+    expect(rules[6]?.headers).toEqual([['cache-control', 'no-store']]);
   });
 
   test('only the six security headers and cache-control appear in any rule', () => {
@@ -383,9 +382,9 @@ describe('the header rules', () => {
     });
   });
 
-  test('cache classes: version.json is stored nowhere, so it always names the running release', () => {
+  test('cache classes: files that would name or run an old release are stored nowhere', () => {
     expect(policy.cacheClasses.uncached).toEqual({
-      source: '/version.json',
+      sources: ['/version.json', '/sw.js', '/layout/runtime-config.js'],
       cacheControl: 'no-store',
     });
   });
@@ -493,10 +492,13 @@ describe('the generated TOML', () => {
         'Cache-Control = "public, max-age=31536000, immutable"',
         '',
         '[[advanced.headers]]',
-        'source = "/version.json"',
-        '[advanced.headers.headers]',
-        'Cache-Control = "no-store"',
-        '',
+        ...['/version.json', '/sw.js', '/layout/runtime-config.js'].flatMap(source => [
+          ...(source === '/version.json' ? [] : ['[[advanced.headers]]']),
+          `source = "${source}"`,
+          '[advanced.headers.headers]',
+          'Cache-Control = "no-store"',
+          '',
+        ]),
         '[[advanced.headers]]',
         'source = "/__errors/404-page"',
         '[advanced.headers.headers]',
@@ -524,14 +526,57 @@ describe('the generated TOML', () => {
 });
 
 describe('the generated 404 document', () => {
+  const { html: document } = generated();
+
+  test.each([
+    ['uk', ukNotFound.not_found, '/'],
+    ['en', enNotFound.not_found, '/en'],
+  ])('says it in %s with the approved words of the site', (lang, words, linkHref) => {
+    const { copies } = new ServingPolicy(rawPolicy).notFound;
+    expect(copies.find(copy => copy.lang === lang)).toEqual({
+      lang,
+      heading: words.heading,
+      message: words.hint,
+      linkText: words.home_link,
+      linkHref,
+    });
+    for (const text of [words.heading, words.hint, `<a href="${linkHref}"`, words.home_link]) {
+      expect(document).toContain(text);
+    }
+  });
+
+  test('is written in the main language and marks the other one', () => {
+    expect(document).toContain(`<html lang="${DEFAULT_LOCALE}">`);
+    expect(document.match(/<h1/g)).toHaveLength(1);
+    expect(document.indexOf(ukNotFound.not_found.heading)).toBeLessThan(
+      document.indexOf('<section lang="en"')
+    );
+    expect(document.indexOf('<section lang="en"')).toBeLessThan(
+      document.indexOf(enNotFound.not_found.heading)
+    );
+  });
+
+  test('keeps noindex and the title that the smoke test and the uptime check look for', () => {
+    expect(document).toContain('<meta name="robots" content="noindex">');
+    expect(document).toContain('<title>Сторінку не знайдено | Page not found - VilnaCRM</title>');
+    expect(document.startsWith('<!DOCTYPE html>\n<!-- GENERATED')).toBe(true);
+  });
+
+  test('renders a single language without a translation section', () => {
+    const { notFound } = new ServingPolicy(rawPolicy);
+    const html = new NotFoundDocument({
+      ...notFound,
+      copies: notFound.copies.slice(0, 1),
+    }).render();
+    expect(html).not.toContain('<section');
+    expect(html).toContain('</a></main></body></html>\n');
+  });
+
   test('escapes policy text so markup in the policy cannot break the page', () => {
     const html = new NotFoundDocument({
       ...new ServingPolicy(rawPolicy).notFound,
       title: `<T> & "q" 'a'`,
-      heading: '<h>',
-      message: 'a & b',
-      linkText: '</a>',
-      linkHref: '/x',
+      copies: [{ lang: 'uk', heading: '<h>', message: 'a & b', linkText: '</a>', linkHref: '/x' }],
     }).render();
     expect(html).toContain('<title>&lt;T&gt; &amp; &quot;q&quot; &#39;a&#39;</title>');
     expect(html).toContain('>&lt;h&gt;</h1>');
@@ -554,7 +599,7 @@ describe('the generated 404 document', () => {
     expect(notFound.contentType).toBe('text/html; charset=utf-8');
     expect(notFound.charset).toBe('utf-8');
     expect(new NotFoundDocument(notFound).render()).toContain(
-      '<html lang="en"><head><meta charset="utf-8"><meta name="viewport"'
+      '<html lang="uk"><head><meta charset="utf-8"><meta name="viewport"'
     );
     const upper = new ServingPolicy(
       policyWith(['notFound.contentType', 'text/html; charset=UTF-8'])
@@ -794,13 +839,23 @@ describe('policy validation refuses hostile or malformed input', () => {
     ],
     [
       'uncached source that is not a served file',
-      ['cacheClasses.uncached.source', '/versions.json'],
-      /uncached\.source must be an entry of policy\.files/,
+      ['cacheClasses.uncached.sources', ['/versions.json']],
+      /uncached\.sources entry is not a served file: \/versions\.json/,
     ],
     [
       'uncached source with a glob',
-      ['cacheClasses.uncached.source', '**'],
-      /uncached\.source must be an entry of policy\.files/,
+      ['cacheClasses.uncached.sources', ['/**']],
+      /uncached\.sources entry contains characters outside/,
+    ],
+    [
+      'no uncached sources',
+      ['cacheClasses.uncached.sources', []],
+      /uncached\.sources must be a non-empty array/,
+    ],
+    [
+      'the same uncached source twice',
+      ['cacheClasses.uncached.sources', ['/sw.js', '/sw.js']],
+      /uncached\.sources must not contain duplicates/,
     ],
     [
       'empty uncached cache-control',
@@ -870,10 +925,20 @@ describe('policy validation refuses hostile or malformed input', () => {
       /notFound\.hashedMissCacheControl must be a non-empty/,
     ],
     ['title', ['notFound.title', 5], /notFound\.title must be a non-empty/],
-    ['heading', ['notFound.heading', ''], /notFound\.heading must be a non-empty/],
-    ['message', ['notFound.message', ''], /notFound\.message must be a non-empty/],
-    ['link text', ['notFound.linkText', ''], /notFound\.linkText must be a non-empty/],
-    ['link href', ['notFound.linkHref', 'x'], /notFound\.linkHref must start with "\/"/],
+    ['no copies', ['notFound.copies', []], /notFound\.copies must be a non-empty array/],
+    ['copy', ['notFound.copies.1', 'x'], /notFound\.copies\[1\] must be a JSON object/],
+    ['no language', ['notFound.copies.0.lang', undefined], /copies\[0\]\.lang must be a non-empty/],
+    ['language', ['notFound.copies.0.lang', 'uk"'], /copies\[0\]\.lang must be a two-letter/],
+    ['long language', ['notFound.copies.0.lang', 'ukr'], /copies\[0\]\.lang must be a two-letter/],
+    ['one language twice', ['notFound.copies.1.lang', 'uk'], /languages must not contain dupl/],
+    ['heading', ['notFound.copies.0.heading', ''], /copies\[0\]\.heading must be a non-empty/],
+    ['message', ['notFound.copies.0.message', ''], /copies\[0\]\.message must be a non-empty/],
+    ['link text', ['notFound.copies.1.linkText', ''], /copies\[1\]\.linkText must be a non-empty/],
+    [
+      'link href',
+      ['notFound.copies.1.linkHref', 'x'],
+      /copies\[1\]\.linkHref must start with "\/"/,
+    ],
     ['background', ['notFound.background', 'white'], /notFound\.background must be a hex colour/],
     ['background with a prefix', ['notFound.background', 'x#fff'], /must be a hex colour/],
     ['background with a suffix', ['notFound.background', '#fff;x'], /must be a hex colour/],

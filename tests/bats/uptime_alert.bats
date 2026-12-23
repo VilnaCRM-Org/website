@@ -52,7 +52,8 @@ start_origin() {
     sleep 0.1
   done
   [ -n "$port" ]
-  export SITE_URL="http://127.0.0.1:${port}"
+  # curl resolves every name under localhost to this machine, so `www.localhost` answers too.
+  export SITE_URL="http://localhost:${port}"
 }
 
 # Run one step the way the runner does (`bash -e`, from the checkout) and print its outcome.
@@ -111,7 +112,7 @@ TITLE='Uptime: the production site is failing its synthetic check'
   [ "$(grep -cx 'create' "$COMMAND_LOG")" -eq 2 ] # the label, then the issue
   grep -qx 'uptime-alert' "$COMMAND_LOG"
   grep -qxF "$TITLE" "$COMMAND_LOG"
-  grep -qF "against ${SITE_URL} failed" "$COMMAND_LOG"
+  grep -qF "against the apex and www hosts of ${SITE_URL} failed" "$COMMAND_LOG"
   grep -qF 'actions/runs/42' "$COMMAND_LOG"
   ! grep -qx 'close' "$COMMAND_LOG"
 }
@@ -128,6 +129,36 @@ TITLE='Uptime: the production site is failing its synthetic check'
   [ "$RUN_RESULT" = 'failed at: Fail the run' ]
   grep -qxF "$TITLE" "$COMMAND_LOG"
   grep -qF 'positive path (/ and /swagger): failure; negative path (404 shape): failure' "$COMMAND_LOG"
+}
+
+@test "a www host that is down alone files the alert" {
+  start_origin <<< "{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK},\"www\":{}}"
+
+  run_workflow
+
+  [ "$POSITIVE_OUTCOME" = failure ]
+  [ "$NEGATIVE_OUTCOME" = success ]
+  [ "$RUN_RESULT" = 'failed at: Fail the run' ]
+  grep -qxF "$TITLE" "$COMMAND_LOG"
+}
+
+@test "an origin configured with www probes the same pair" {
+  # The fixture answers any `www.` host, so the addresses are compared, not only the outcome.
+  start_origin <<< "{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
+  local body apex="$SITE_URL"
+  body="$(jq -er '.jobs.probe.steps[] | select(.id == "positive") | .run' "$DOC")"
+  mkdir -p "$BATS_TEST_TMPDIR/checkout/scripts/ci"
+  printf '#!/usr/bin/env bash\necho "$1"\n' > "$BATS_TEST_TMPDIR/checkout/scripts/ci/uptime-check.sh"
+  chmod +x "$BATS_TEST_TMPDIR/checkout/scripts/ci/uptime-check.sh"
+  for SITE_URL in "$apex" "${apex/:\/\//://www.}"; do
+    run env -C "$BATS_TEST_TMPDIR/checkout" SITE_URL="$SITE_URL" bash -e -c "$body"
+    [ "$status" -eq 0 ]
+    [ "$output" = "${apex}"$'\n'"${apex/:\/\//://www.}" ]
+  done
+
+  run_workflow
+  [ "$RUN_RESULT" = success ]
+  [ ! -s "$COMMAND_LOG" ]
 }
 
 @test "a second failing run comments on the open alert instead of filing another" {

@@ -230,8 +230,8 @@ test.describe('serving stack', () => {
 
             expect(response.body.equals(worker.body)).toBe(true);
             expectSixHeaders(response);
-            // /sw.js is class 2 (revalidated on every use), whatever spelling reached it.
-            expect(headerValue(response.headers, 'cache-control')).toBe(CLASS_2_CACHE);
+            // The edge normalised the path, so the server applies the rule of /sw.js.
+            expect(headerValue(response.headers, 'cache-control')).toBe(UNCACHED);
           } else {
             expectNotFoundShape(response, { hashed: false, head: false });
           }
@@ -249,7 +249,7 @@ test.describe('serving stack', () => {
 
         if (row.swEquivalent === true && response.status === 200) {
           expectSixHeaders(response);
-          expect(headerValue(response.headers, 'cache-control')).toBe(CLASS_2_CACHE);
+          expect(headerValue(response.headers, 'cache-control')).toBe(UNCACHED);
           expect(response.body.length).toBe(0);
 
           return;
@@ -347,7 +347,7 @@ test.describe('serving stack', () => {
         expectSixHeaders(response);
       });
 
-      for (const path of ['/', '/sw.js', '/robots.txt']) {
+      for (const path of ['/', '/robots.txt']) {
         test(`${path} is revalidated (class 2)`, async () => {
           const response: RawResponse = await rawRequest(layer.url, path);
 
@@ -359,15 +359,18 @@ test.describe('serving stack', () => {
         });
       }
 
-      test('/version.json is stored nowhere', async () => {
-        const response: RawResponse = await rawRequest(layer.url, '/version.json');
+      // scripts/ci/test-image.sh checks /layout/runtime-config.js, which only a mount provides.
+      for (const path of ['/version.json', '/sw.js']) {
+        test(`${path} is stored nowhere`, async () => {
+          const response: RawResponse = await rawRequest(layer.url, path);
 
-        recorder.record(`${layer.name}.cache`, '/version.json', summary(response));
+          recorder.record(`${layer.name}.cache`, path, summary(response));
 
-        expect(response.status).toBe(200);
-        expect(headerValue(response.headers, 'cache-control')).toBe(UNCACHED);
-        expectSixHeaders(response);
-      });
+          expect(response.status).toBe(200);
+          expect(headerValue(response.headers, 'cache-control')).toBe(UNCACHED);
+          expectSixHeaders(response);
+        });
+      }
 
       test('If-Modified-Since answers 304 with the six headers', async () => {
         const fresh: RawResponse = await rawRequest(layer.url, '/robots.txt');

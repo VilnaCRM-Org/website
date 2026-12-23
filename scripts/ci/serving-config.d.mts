@@ -19,6 +19,19 @@ export interface CacheClass {
   readonly cacheControl: string;
 }
 
+export interface UncachedClass {
+  readonly sources: readonly string[];
+  readonly cacheControl: string;
+}
+
+export interface NotFoundCopy {
+  readonly lang: string;
+  readonly heading: string;
+  readonly message: string;
+  readonly linkText: string;
+  readonly linkHref: string;
+}
+
 export interface NotFoundPolicy {
   readonly status: 404;
   readonly contentType: string;
@@ -26,10 +39,7 @@ export interface NotFoundPolicy {
   readonly cacheControl: string;
   readonly hashedMissCacheControl: string;
   readonly title: string;
-  readonly heading: string;
-  readonly message: string;
-  readonly linkText: string;
-  readonly linkHref: string;
+  readonly copies: readonly NotFoundCopy[];
   readonly background: string;
   readonly foreground: string;
 }
@@ -57,7 +67,7 @@ export interface ServingPolicyInstance {
   readonly cacheClasses: {
     readonly revalidate: CacheClass;
     readonly immutable: CacheClass;
-    readonly uncached: CacheClass;
+    readonly uncached: UncachedClass;
   };
   readonly notFound: NotFoundPolicy;
   readonly server: ServerPolicy;
@@ -142,6 +152,7 @@ export declare const EdgeConfig: {
 export type EdgeConfig = EdgeConfigInstance;
 
 export interface NotFoundDocumentInstance {
+  copy(copy: NotFoundCopy, level: number): string;
   render(): string;
 }
 
