@@ -401,9 +401,10 @@ the jobs are then skipped, not failed. What publishing needs:
    repository. Never create them as
    repository or organisation secrets: any workflow of a branch could read them
    (bootstrap-infrastructure `docs/service-publish.md`, "Owner key set-up").
-3. `publish.yml` pins `v0.51.1`, whose file holds the cosign public key as a constant. Since that
-   version the org workflow repeats the push of the chart when GHCR cannot find the manifest that it
-   has just stored. For a new key or a newer workflow, move the `service-publish.yml@<sha>` pin and
+3. `publish.yml` pins `v0.53.0`, whose file holds the cosign public key as a constant. Since that
+   version the org workflow repeats every read of the registry that fails because GHCR cannot find
+   yet what it has just stored; `v0.51.1` did so only for the push of the chart. For a new key or a
+   newer workflow, move the `service-publish.yml@<sha>` pin and
    `SIGNER_REF` in the smoke job together. Keep the two lines under `secrets:`. GitHub hands a called
    workflow an environment secret only if the caller names it
    ([GitHub docs](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)).
@@ -426,7 +427,7 @@ request. `config/main-ruleset.json` does not list the check, because `pr-check-n
 
 ### Gaps against the org workflows
 
-Recorded rather than papered over. Checked on 2026-12-23 against the pinned `v0.51.1` of
+Recorded rather than papered over. Checked on 2026-12-23 against the pinned `v0.53.0` of
 bootstrap-infrastructure. The caller passes `chart: deploy/chart`, which the org workflow packages
 with the library `vilna-service` at the digest in `deploy/chart/vilna-service.digest`, and
 `build-args: COMMIT_SHA`, which the published `/version.json` reports. The server answers that file
@@ -443,8 +444,8 @@ with `Cache-Control: no-store`, because the promotion to prod reads the running 
   the predecessor through `build-contexts` and `build-args`; the caller passes it once its end of
   service is known at build time (next but one item). Until then retention runs only for local and
   manually staged builds.
-- **No promote yet.** `release-pr.yml` exists, but it is off until the org switches it on, so
-  nothing writes `deploy/chart/release.yaml` before that. It looks for published commits by
+- **No promote yet.** `release-pr.yml` is on since 2026-12-23 and writes
+  `deploy/chart/release.yaml` through a pull request. It looks for published commits by
   itself, so this repository has no release-trigger job (T19.7.10). `promote.yml` is on the org's
   `main` too and has not promoted a release of the website yet.
 - **No end of service at build time.** The builder closes the predecessor's open entry only with
