@@ -57,8 +57,9 @@ setup() {
 @test "publish.yml grants nothing at workflow level and exactly what each job needs" {
   [ "$(jq -c '.permissions' "$PUBLISH_DOC")" = '{}' ]
   [ "$(jq -cS '.jobs.publish.permissions' "$PUBLISH_DOC")" = '{"contents":"read","id-token":"write","packages":"write"}' ]
+  [ "$(jq -cS '.jobs.predecessor.permissions' "$PUBLISH_DOC")" = '{"contents":"read"}' ]
   [ "$(jq -cS '.jobs.smoke.permissions' "$PUBLISH_DOC")" = '{"contents":"read","packages":"read"}' ]
-  [ "$(jq -r '.jobs | keys | join(",")' "$PUBLISH_DOC")" = "publish,smoke" ]
+  [ "$(jq -r '.jobs | keys | join(",")' "$PUBLISH_DOC")" = "predecessor,publish,smoke" ]
 }
 
 @test "publish.yml uses no static or AWS credential" {
@@ -71,7 +72,7 @@ setup() {
 @test "publish.yml passes the signing key by name, because GitHub gives the environment's value only then" {
   [ "$(jq -r '.jobs.publish.secrets.COSIGN_PRIVATE_KEY' "$PUBLISH_DOC")" = '${{ secrets.COSIGN_PRIVATE_KEY }}' ]
   [ "$(jq -r '.jobs.publish.secrets.COSIGN_PASSWORD' "$PUBLISH_DOC")" = '${{ secrets.COSIGN_PASSWORD }}' ]
-  [ "$(jq -r '.jobs.publish.with["build-args"]' "$PUBLISH_DOC")" = 'COMMIT_SHA=${{ github.sha }}' ]
+  [ "$(jq -r '.jobs.publish.with["build-args"]' "$PUBLISH_DOC")" = $'COMMIT_SHA=${{ github.sha }}\n${{ needs.predecessor.outputs.build-args }}' ]
   [ "$(jq -r '.jobs.publish.with.chart' "$PUBLISH_DOC")" = 'deploy/chart' ]
   # No other workflow may read the key: it would have to exist outside the environment.
   run grep -rlE 'COSIGN_(PRIVATE_KEY|PASSWORD)' "$PROJECT_ROOT/.github"
@@ -441,4 +442,55 @@ shipped_stage_copies_only_the_site() {
   run make -s -n -C "$PROJECT_ROOT" build-image SERVING_RELEASE_FILE="$BATS_TEST_TMPDIR/release.yaml" SERVING_PREDECESSOR=
   [ "$status" -eq 0 ]
   [[ "$output" != *"--build-context"* ]]
+}
+
+# The `predecessor` job: its own run body against a release file, and the two inputs checked with
+# the rules of the org workflow's "Resolve and validate inputs" step.
+RELEASED="sha256:$(printf 'e1%.0s' $(seq 32))"
+
+find_predecessor() { # find_predecessor <release.yaml body>
+  mkdir -p "$BATS_TEST_TMPDIR/checkout/deploy/chart"
+  ln -sfn "$PROJECT_ROOT/scripts" "$BATS_TEST_TMPDIR/checkout/scripts"
+  printf '%s\n' "$1" > "$BATS_TEST_TMPDIR/checkout/deploy/chart/release.yaml"
+  export GITHUB_OUTPUT="$BATS_TEST_TMPDIR/github-output"
+  : > "$GITHUB_OUTPUT"
+  local body
+  body="$(jq -er '.jobs.predecessor.steps[] | select(.id == "inputs") | .run' "$PUBLISH_DOC")"
+  run env -C "$BATS_TEST_TMPDIR/checkout" bash -e -c "$body"
+}
+
+@test "publish.yml builds on the image that release.yaml names, in the format the org workflow accepts" {
+  find_predecessor "$(printf 'image:\n  digest: %s\nchart:\n  digest: sha256:%064d' "$RELEASED" 0)"
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 1p "$GITHUB_OUTPUT")" = "build-contexts=predecessor=docker-image://ghcr.io/vilnacrm-org/website@${RELEASED}" ]
+  grep -qE '^build-contexts=([a-z][a-z0-9_-]*)=docker-image://[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$' "$GITHUB_OUTPUT"
+  [[ "$(sed -n 2p "$GITHUB_OUTPUT")" == 'build-args<<'* ]]
+  [ "$(sed -n 3p "$GITHUB_OUTPUT")" = "PREDECESSOR_DIGEST=${RELEASED}" ]
+  [[ "$(sed -n 4p "$GITHUB_OUTPUT")" =~ ^PREDECESSOR_END_OF_SERVICE=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]]
+  [ "$(wc -l < "$GITHUB_OUTPUT")" -eq 5 ]
+  [ "$(jq -r '.jobs.publish.needs' "$PUBLISH_DOC")" = predecessor ]
+  [ "$(jq -r '.jobs.publish.with["build-contexts"]' "$PUBLISH_DOC")" = '${{ needs.predecessor.outputs.build-contexts }}' ]
+}
+
+@test "publish.yml builds without a predecessor while no release is recorded" {
+  local body
+  for body in $'schemaVersion: 1\nservice: website' $'image:\n  digest: ""' $'image:\n  digest:'; do
+    find_predecessor "$body"
+    [ "$status" -eq 0 ]
+    [ -z "$(tr -d '\n' < "$GITHUB_OUTPUT")" ]
+  done
+}
+
+@test "publish.yml stops when release.yaml names something that is no digest" {
+  local body
+  for body in $'image:\n  digest: latest' "image: {digest: ${RELEASED}}" $'image:\n  digest: sha256:abc' \
+    "$(printf 'chart:\n  digest: %s' "$RELEASED")"; do
+    find_predecessor "$body"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *'::error::'* ]]
+    [ ! -s "$GITHUB_OUTPUT" ]
+  done
+  run "$PROJECT_ROOT/scripts/ci/predecessor-build-inputs.sh" "$BATS_TEST_TMPDIR/absent.yaml"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *'cannot read'* ]]
 }

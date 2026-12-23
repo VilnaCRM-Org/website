@@ -212,6 +212,6 @@ the build gets the previous image (`predecessor`, [`serving.md`](serving.md)).
 
 - **The first release needs none.** Before it the holding page serves the hosts, and that page loads
   no script.
-- **The second release does.** `publish.yml` cannot pass the previous image yet; the input
-  `build-contexts` comes with bootstrap-infrastructure#844. S19.7 (T19.7.3) must use it, with the
-  time the previous release stopped serving, before a second release rolls out by itself.
+- **The second release does.** `publish.yml` passes the released image to the build
+  ([`serving.md`](serving.md), "The predecessor of a published image"). Do not release an image that
+  was published before that change, or one with a stale predecessor.

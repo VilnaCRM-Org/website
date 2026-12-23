@@ -307,16 +307,47 @@ make test-image                                   # read-only, uid 65532, probes
 With no `SERVING_PREDECESSOR`, `make build-image` reads the digest from
 `deploy/chart/release.yaml` (`digest: sha256:...`, the lineage head the org release PR
 writes) when that file exists; otherwise the image holds only its own chunks. A predecessor is
-the default for a local build but **opt-in for pull-request builds**: a PR has no
-rollout-completion record, so `image-testing.yml` builds with `SERVING_PREDECESSOR=` (empty)
+the default for a local build but **opt-in for pull-request builds**: a PR image is
+never released, so `image-testing.yml` builds with `SERVING_PREDECESSOR=` (empty)
 and the image holds only its own chunks. Whenever a predecessor is used,
-`SERVING_PREDECESSOR_END_OF_SERVICE` (the ISO-8601 instant it stopped serving pages, never
-guessed) is required, and `make build-image` fails before invoking Docker with a message when
+`SERVING_PREDECESSOR_END_OF_SERVICE` (the ISO-8601 instant it stopped serving pages) is
+required, and `make build-image` fails before invoking Docker with a message when
 it is missing; add `SERVING_PREDECESSOR_ABORTED=1` when the predecessor never took user traffic
 (the builder's `--predecessor-aborted`, which takes it out of the two-release minimum). The
 in-image wrapper fails closed too: a predecessor that was asked for (a digest) or supplied (a
 non-empty `/predecessor`) but has no `retention-manifest.json` is a build error, never a silent
 build without its chunks.
+
+### The predecessor of a published image
+
+The job `predecessor` of `publish.yml` reads `image.digest` from `deploy/chart/release.yaml` of the
+published commit (`scripts/ci/predecessor-build-inputs.sh`) and hands the org workflow the build
+context `predecessor` with the build arguments `PREDECESSOR_DIGEST` and
+`PREDECESSOR_END_OF_SERVICE`.
+
+- **No release yet.** The placeholder names no digest, so the image holds only its own chunks.
+- **A wrong value stops the publish.** A digest that is not `sha256:` and 64 hex characters, or a
+  digest that is not under `image`, fails the job. An image that cannot be pulled fails the build
+  with its full name in the error. The org workflow logs in to GHCR before it builds.
+- **The end of service is the time of the build**, because the predecessor still serves then. It is
+  a lower bound: the real end comes later. Only the 14-day window counts from it, so a release can
+  leave the window earlier by the time between build and rollout. The two latest builds are always
+  kept, whatever their time.
+- **A build can carry a stale predecessor.** Two commits that are published between two releases
+  name the same predecessor. When the first is released, the image of the second lacks its scripts,
+  and must not be released.
+
+The release side can see that. The signed SLSA provenance (`https://slsa.dev/provenance/v1`) of each
+platform holds, at
+`predicate.buildDefinition.externalParameters.request.args["build-arg:PREDECESSOR_DIGEST"]`, the
+string `sha256:<64 hex>`. The org workflow fails a publish that does not record it. The key is absent
+when the image has no predecessor. The image holds the same value in
+`/srv/website/retention-manifest.json`, key `predecessorDigest`, `null` without a predecessor.
+
+A release is right when this value equals `image.digest` of `release.yaml` on `main`, or when both are
+absent. A new run of `publish` for the same commit does not repair a stale image, because the commit
+still holds the old `release.yaml`. The next push to `main` does.
+
 `make test-image` uses no compose network (the host's address pools can be exhausted): it runs
 the image on the default bridge with `--read-only --user 65532:65532 --cap-drop ALL`, probes
 `/health` and the routes, starts the same pinned Traefik edge in the server's network
@@ -441,20 +472,14 @@ with `Cache-Control: no-store`, because the promotion to prod reads the running 
   builds `linux/amd64,linux/arm64` in one solve and has no `platforms` input. Contabo is x86 and
   arm64 follows in S24.2, so nothing here waits for it, and nothing runs the arm64 image yet. It
   costs little: the site is built once ([Platforms](#platforms)).
-- **No predecessor context yet.** A CI publish builds with the empty `predecessor` stage, so the
-  image carries only its own chunks (the safe degrade, never a failure). The org workflow accepts
-  the predecessor through `build-contexts` and `build-args`; the caller passes it once its end of
-  service is known at build time (next but one item). Until then retention runs only for local and
+- **A stale predecessor is not refused yet.** `publish.yml` passes the released image as predecessor
+  ([above](#the-predecessor-of-a-published-image)). `release-pr.yml` does not compare it with the
+  current release yet (bootstrap-infrastructure#586). Retention also runs for local and
   manually staged builds.
 - **No promote yet.** `release-pr.yml` exists, but it is off until the org switches it on, so
   nothing writes `deploy/chart/release.yaml` before that. It looks for published commits by
   itself, so this repository has no release-trigger job (T19.7.10). `promote.yml` is on the org's
   `main` too and has not promoted a release of the website yet.
-- **No end of service at build time.** The builder closes the predecessor's open entry only with
-  its recorded rollout completion, but in the ordinary sequence the predecessor is still serving
-  when its successor is built, and after a rollback the entry it closed earlier has to be
-  corrected. The planner and the rollout pipeline have to agree on both before CI passes a
-  predecessor (T19.7.3); until then CI passes none.
 - **Signing key.** The pinned workflow holds the public key and stops before it builds anything when
   the environment `publish` lacks the private key or its password. The first publish
   (2026-12-23) passed this check and failed later, in the build ([Platforms](#platforms)).
@@ -465,7 +490,8 @@ with `Cache-Control: no-store`, because the promotion to prod reads the running 
 
 ## Not in this PR
 
-S19.7 (issue #586) is delivered in part. Each task below is **not done** here, with the owner
+S19.7 (issue #556, in the platform bootstrap-infrastructure#586) is delivered in part. Each task
+below is **not done** here, with the owner
 or dependency that blocks it.
 
 - **T19.7.1.** The compose `prod` healthcheck (it goes when no suite needs `prod`); all six
@@ -475,10 +501,11 @@ or dependency that blocks it.
 - **T19.7.2.** Moving the a11y, memory-leak, load and Lighthouse stacks onto this image, with
   before and after numbers; the e2e and visual suites are done. _Owner or dependency:_ A
   follow-up of S19.7: Memlab, K6 and Lighthouse run inside or beside the `prod` container.
-- **T19.7.3.** The promotion compare-and-swap, the rollout watcher that records the end of
-  service, and the fake-registry fixture test (current, stale-predecessor, concurrent release
-  PRs). _Owner or dependency:_ Org `release-pr.yml` and `promote.yml` (bootstrap-infrastructure),
-  the S19.5 chart and its rollout watcher.
+- **T19.7.3.** The compare-and-swap of the release (it refuses a stale predecessor) and its
+  fake-registry fixture test (current, stale-predecessor, concurrent release PRs). A rollout watcher
+  that records the end of service is not needed: the time of the build stands in for it. _Owner or
+  dependency:_ Org `release-pr.yml` and `promote.yml` (bootstrap-infrastructure),
+  the S19.5 chart.
 - **T19.7.4.** Superseding `release-provenance.yml` and amending ADR 0010. _Owner or dependency:_
   After the org workflow attests the digest and publishing is switched on.
 - **T19.7.5.** JSON access logs verified in k3d (WEB-NFR-8), the `deploy/` layout lint
@@ -498,7 +525,7 @@ or dependency that blocks it.
   2026-12-22. _Owner or dependency:_ None.
 - **T19.7.11.** Void in the greenfield build; not planned. _Owner or dependency:_ None.
 
-Also open: switching publishing on and the gaps against the org workflows (both above).
+Also open: the gaps against the org workflows (above).
 
 ## Running it locally
 

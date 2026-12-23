@@ -135,8 +135,8 @@ ARG SOURCE_DATE=
 # Digest of the predecessor image, recorded in the manifest as the compare-and-swap input of
 # ADR W-2; required exactly when the predecessor stage is not empty.
 ARG PREDECESSOR_DIGEST=
-# When the predecessor stopped serving pages (ISO-8601), the rollout-completion record of
-# T19.7.3; the builder refuses a predecessor whose own entry is still open without it.
+# When the predecessor stopped serving pages (ISO-8601). A publish passes the time of the build, a
+# lower bound (docs/serving.md, "The predecessor of a published image"); the builder refuses a predecessor whose own entry is still open without it.
 ARG PREDECESSOR_END_OF_SERVICE=
 # `1` marks the predecessor as aborted before any user weight (`--predecessor-aborted`), which
 # takes it out of the two-release minimum.

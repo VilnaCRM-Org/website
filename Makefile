@@ -747,10 +747,10 @@ build-out: $(ECR_MIRROR_PREREQ) ## Build production artifacts to ./out directory
 # build context so the image also carries the hashed chunks of the previous two builds; with no
 # release file, or SERVING_PREDECESSOR= (empty), the image holds only its own chunks. A
 # predecessor is the default locally and opt-in for pull-request builds: image-testing.yml
-# builds with SERVING_PREDECESSOR= because a PR has no rollout-completion record to give. Set
+# builds with SERVING_PREDECESSOR= because a PR image is never released. Set
 # SERVING_PREDECESSOR to a `<ref>@sha256:<digest>` to build against another predecessor.
 # A predecessor needs SERVING_PREDECESSOR_END_OF_SERVICE, the instant it stopped serving pages
-# (ISO-8601, never guessed): `build-image` fails before invoking Docker without it. Add
+# (ISO-8601; a publish passes the time of the build): `build-image` fails before invoking Docker without it. Add
 # SERVING_PREDECESSOR_ABORTED=1 when the predecessor never took user traffic (builder flag
 # `--predecessor-aborted`).
 # Host-only: it needs the host Docker and buildx.

@@ -110,10 +110,17 @@ fails the first one, as it should.
 
 Copy this list into the first-serve record, and let the owner accept each line.
 
-- **S19.7, issue #556 (platform and website):** the image does not carry the hashed files of the
-  previous two builds. A tab that was open before a release can fail to load a script until it is
-  reloaded. The first serve has no earlier build, so it is not affected; the second release is.
-  S19.7 belongs to M-WEB, so the owner must accept this or wait.
+- **S19.7, issue #556, in the platform bootstrap-infrastructure#586:** an image carries the scripts
+  of the previous two builds since `publish.yml` passes the released image. Two parts are open:
+  - The release flow does not refuse an image with a stale predecessor yet (platform,
+    [`serving.md`](../serving.md#the-predecessor-of-a-published-image)). Until it does, compare the
+    two digests by hand before you merge a release pull request.
+  - The accessibility, memlab, load and Lighthouse suites run on the `serve` stack, not on this image
+    (website, T19.7.2). Each needs numbers from before and after the move. The e2e and visual suites
+    and the smoke test of every publish run on the image.
+
+  S19.7 belongs to M-WEB, so the owner must accept these two parts or wait.
+
 - **Canary and hashed files (platform):** the gateway splits by request, not by visitor. During a
   canary a new page can ask an old pod for a script and get a 404. The Cloudflare rule only keeps
   that 404 from being stored.

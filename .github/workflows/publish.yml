@@ -2,14 +2,14 @@
 #
 # The build, SBOM, SLSA provenance, cosign signatures (key and keyless) and the push by digest
 # are the org reusable workflow `service-publish.yml` of bootstrap-infrastructure, pinned by a
-# full commit SHA. This file adds only what that workflow does not do for the website: a smoke
-# test of the signed digest. The website has NO promote workflow: `release.yaml` is written by
+# full commit SHA. This file adds only what that workflow does not do for the website: the previous
+# release as an input of the build, and a smoke test of the signed digest. The website has NO promote workflow: `release.yaml` is written by
 # the org `release-pr.yml` and `deploy/prod` is moved by the org `promote.yml` (ADR W-2, T19.7.3).
 # `release-pr.yml` finds a published commit by itself, so nothing here dispatches it
 # (docs/serving.md, "Gaps against the org workflows").
 #
 # The repository variable WEBSITE_PUBLISH_ENABLED is the switch, `true` since 2026-12-23. With any
-# other value both jobs are skipped, not failed. The pinned commit carries the cosign public key; the
+# other value every job is skipped, not failed. The pinned commit carries the cosign public key; the
 # private one is only in the environment `publish` (O1/S6.3). ci-health-alerts.yml watches this
 # workflow by its name (docs/serving.md, "The publishing switch").
 name: publish
@@ -31,8 +31,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The image also carries the scripts of the previous two builds, which the build takes from the
+  # released image. When that image cannot be read, the build of `publish` fails and names it.
+  predecessor:
+    name: Find the released image
+    if: ${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      build-contexts: ${{ steps.inputs.outputs.build-contexts }}
+      build-args: ${{ steps.inputs.outputs.build-args }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the released digest
+        id: inputs
+        run: |
+          set -euo pipefail
+          inputs="$(./scripts/ci/predecessor-build-inputs.sh)"
+          printf '%s\n' "$inputs" >> "$GITHUB_OUTPUT"
+
   publish:
     name: Build, sign and push
+    needs: predecessor
     if: ${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}
     # A called workflow cannot exceed the permissions of its caller.
     permissions:
@@ -47,6 +73,8 @@ jobs:
       # Reported by /version.json, which the promotion to prod reads.
       build-args: |
         COMMIT_SHA=${{ github.sha }}
+        ${{ needs.predecessor.outputs.build-args }}
+      build-contexts: ${{ needs.predecessor.outputs.build-contexts }}
     # The key exists only in this repository's environment `publish`, which admits only `main` and
     # which the org workflow's job enters. Never create these two as repository or organisation
     # secrets: a workflow of any branch could read them. Both lines stay, because GitHub gives a

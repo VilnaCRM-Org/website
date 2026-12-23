@@ -271,8 +271,8 @@ export class RetentionPlanner {
   /**
    * Plans the retained set of one build.
    *
-   * `predecessorEndOfService` is the rollout completion recorded by the pipeline (T19.7.3):
-   * it closes the predecessor's open entry and is never guessed. `predecessorAborted` marks
+   * `predecessorEndOfService` closes the predecessor's open entry. A publish passes the time of
+   * its build, a lower bound, because the predecessor still serves then (docs/serving.md). `predecessorAborted` marks
    * that entry as aborted before any user weight, which takes it out of the two-release
    * minimum. Returns the new manifest, the sorted chunk paths to keep, the sorted paths to
    * delete (originals only; their siblings follow) and the expired release ids.
