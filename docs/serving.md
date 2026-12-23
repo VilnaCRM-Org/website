@@ -328,10 +328,10 @@ context `predecessor` with the build argument `PREDECESSOR_DIGEST`.
 - **Only a signed image is used.** Before the job passes the digest on, cosign checks that the org
   `service-publish.yml` signed it for a push to `main` of this repository. An earlier pin signed the
   released image, so any full commit SHA of that workflow counts.
-- **A release that may still serve does not expire.** The predecessor still serves while the
-  next image is built, so it has no end of service (`endOfService: null`) and does not expire. When C is the released image,
-  the first build on C sees that C replaced B. It records its own time plus 7 days as the end of
-  service of B, and the 14-day window counts from there.
+- **A release that may still serve does not expire.** The predecessor still serves while the next
+  image is built, so it has no end of service (`endOfService: null`) and does not expire. When C
+  is the released image, the first build on C sees that C replaced B. It records its own time plus
+  7 days as the end of service of B, and the 14-day window counts from there.
 - **The margin of 7 days** covers the time from the release in `release.yaml` to the last page of
   the old release in prod: the rollout in test, at least two hours there, the canary in prod,
   which is aborted after 60 minutes, and a promotion that waits some days. A promotion held for
