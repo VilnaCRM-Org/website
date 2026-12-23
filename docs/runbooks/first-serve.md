@@ -25,6 +25,13 @@ Do not start until every line is true. "Owner" is the platform owner.
 - **Website:** the pages and files of that commit are complete in test. Proof:
   `make check-served-assets`, below.
 
+- **Owner:** "Always Use HTTPS", TLS 1.2 as the lowest version and the free managed firewall rules
+  are on for `vilnacrm.com` (S36.9). Off for the apex or `www` blocks the first serve.
+- **Platform:** the alerts and the error budget of the website are ready to be switched on (S9.2,
+  S0.12).
+- **Owner:** every story of milestone M-WEB is merged. An open one blocks the first serve. See
+  "Open items" for the one that is known.
+
 Two things can be checked on prod only, at platform step 22, before the apex moves:
 
 - `curl -sI https://www.vilnacrm.com/` has no `x-robots-tag`, so search engines may list the site.
@@ -98,6 +105,19 @@ must not be. Test has no rollback; revert on `main` and release again.
 
 After any way back, run `make check-served-assets` and `make smoke-prod` again. The holding page
 fails the first one, as it should.
+
+## Open items
+
+Copy this list into the first-serve record, and let the owner accept each line.
+
+- **S19.7, issue #556 (platform and website):** the image does not carry the hashed files of the
+  previous two builds. A tab that was open before a release can fail to load a script until it is
+  reloaded. The first serve has no earlier build, so it is not affected; the second release is.
+  S19.7 belongs to M-WEB, so the owner must accept this or wait.
+- **Canary and hashed files (platform):** the gateway splits by request, not by visitor. During a
+  canary a new page can ask an old pod for a script and get a 404. The Cloudflare rule only keeps
+  that 404 from being stored.
+- **S19.4 and S19.10 to S19.13 (website):** they follow the first serve and do not block it.
 
 ## Afterwards
 
