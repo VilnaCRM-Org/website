@@ -1,3 +1,12 @@
+# [1.10.0](https://github.com/VilnaCRM-Org/website/compare/v1.9.0...v1.10.0) (2026-12-23)
+
+
+### Features
+
+* **#555:** allow the website chart in prod ([#601](https://github.com/VilnaCRM-Org/website/issues/601)) ([bede51c](https://github.com/VilnaCRM-Org/website/commit/bede51ccb713dcc96a83b082aa54d3e3e8bc2123)), closes [#555](https://github.com/VilnaCRM-Org/website/issues/555)
+
+
+
 # [1.9.0](https://github.com/VilnaCRM-Org/website/compare/v1.8.0...v1.9.0) (2026-12-23)
 
 
@@ -79,15 +88,6 @@
 ### Bug Fixes
 
 * add home navigation via navbar logo ([#265](https://github.com/VilnaCRM-Org/website/issues/265)) ([40dd08a](https://github.com/VilnaCRM-Org/website/commit/40dd08a01d41b678b20f42b5e8854710f5dac145))
-
-
-
-## [0.2.12](https://github.com/VilnaCRM-Org/website/compare/v0.2.11...v0.2.12) (2025-10-18)
-
-
-### Bug Fixes
-
-* **#253:** add public ecr usage into the dockerfiles ([#254](https://github.com/VilnaCRM-Org/website/issues/254)) ([259c1eb](https://github.com/VilnaCRM-Org/website/commit/259c1eba2a037f1f9e9a56997d058036a4837997)), closes [#253](https://github.com/VilnaCRM-Org/website/issues/253)
 
 
 
