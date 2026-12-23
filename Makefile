@@ -749,9 +749,7 @@ build-out: $(ECR_MIRROR_PREREQ) ## Build production artifacts to ./out directory
 # predecessor is the default locally and opt-in for pull-request builds: image-testing.yml
 # builds with SERVING_PREDECESSOR= because a PR image is never released. Set
 # SERVING_PREDECESSOR to a `<ref>@sha256:<digest>` to build against another predecessor.
-# A predecessor needs SERVING_PREDECESSOR_END_OF_SERVICE, the instant it stopped serving pages
-# (ISO-8601; a publish passes the time of the build): `build-image` fails before invoking Docker without it. Add
-# SERVING_PREDECESSOR_ABORTED=1 when the predecessor never took user traffic (builder flag
+# Add SERVING_PREDECESSOR_ABORTED=1 when the predecessor never took user traffic (builder flag
 # `--predecessor-aborted`).
 # Host-only: it needs the host Docker and buildx.
 SERVING_IMAGE                ?= website-sws:local
@@ -761,16 +759,14 @@ SERVING_RELEASE_FILE         ?= deploy/chart/release.yaml
 # digest always come from the same read of the release file.
 SERVING_PREDECESSOR_DIGEST    = $(eval SERVING_PREDECESSOR_DIGEST := $(shell sed -n 's/^[[:space:]]*digest:[[:space:]]*\(sha256:[0-9a-f]\{64\}\)[[:space:]]*$$/\1/p' "$(SERVING_RELEASE_FILE)" 2>/dev/null | head -n 1))$(SERVING_PREDECESSOR_DIGEST)
 SERVING_PREDECESSOR          ?= $(if $(SERVING_PREDECESSOR_DIGEST),$(SERVING_IMAGE_REPOSITORY)@$(SERVING_PREDECESSOR_DIGEST))
-SERVING_PREDECESSOR_END_OF_SERVICE ?=
 SERVING_PREDECESSOR_ABORTED  ?=
-unexport SERVING_IMAGE SERVING_PREDECESSOR SERVING_PREDECESSOR_END_OF_SERVICE SERVING_PREDECESSOR_ABORTED
+unexport SERVING_IMAGE SERVING_PREDECESSOR SERVING_PREDECESSOR_ABORTED
 
 build-image: $(ECR_MIRROR_PREREQ) ## Build the linux/amd64 static-web-server image $(SERVING_IMAGE) with the retained chunks of the previous builds (S19.7) — host-only
-	@[ -z "$(SERVING_PREDECESSOR)" ] || [ -n "$(SERVING_PREDECESSOR_END_OF_SERVICE)" ] || { echo "build-image: the predecessor $(SERVING_PREDECESSOR) needs SERVING_PREDECESSOR_END_OF_SERVICE=<ISO-8601 instant it stopped serving pages> (add SERVING_PREDECESSOR_ABORTED=1 if it never took user traffic), or build without one with SERVING_PREDECESSOR=" >&2; exit 1; }
 	docker buildx build --platform linux/amd64 --load -t "$(SERVING_IMAGE)" -f Dockerfile$(ECR_MIRROR_BUILD_FLAGS) \
 		--build-arg COMMIT_SHA=$$(git rev-parse HEAD 2>/dev/null || echo unknown) \
 		--build-arg SOURCE_DATE=$$(TZ=UTC git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd HEAD 2>/dev/null) \
-		$(if $(SERVING_PREDECESSOR),--build-context "predecessor=docker-image://$(SERVING_PREDECESSOR)" --build-arg "PREDECESSOR_DIGEST=$(lastword $(subst @, ,$(SERVING_PREDECESSOR)))" --build-arg "PREDECESSOR_END_OF_SERVICE=$(SERVING_PREDECESSOR_END_OF_SERVICE)" $(if $(SERVING_PREDECESSOR_ABORTED),--build-arg "PREDECESSOR_ABORTED=1")) \
+		$(if $(SERVING_PREDECESSOR),--build-context "predecessor=docker-image://$(SERVING_PREDECESSOR)" --build-arg "PREDECESSOR_DIGEST=$(lastword $(subst @, ,$(SERVING_PREDECESSOR)))" $(if $(SERVING_PREDECESSOR_ABORTED),--build-arg "PREDECESSOR_ABORTED=1")) \
 		.
 
 # Runs the image read-only as 65532 and probes it (scripts/ci/test-image.sh): declared user and

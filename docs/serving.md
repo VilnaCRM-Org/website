@@ -213,19 +213,19 @@ a real page (`/robots.txt`) of the edge, whose `/health` is the 404 shape.
 
 ## Retention model (summary)
 
-The image holds the allow-listed files of the current build plus the hashed
-`_next/static` files of earlier releases, so a visitor whose page predates a rollout still
-finds their chunks (ADR W-2). A release is kept while it is inside the 14-day window counted
-from the moment it stopped serving pages, and never fewer than the previous two releases are
+The image holds the allow-listed files of the current build plus the hashed `_next/static` files
+of earlier releases, so a visitor whose page predates a rollout still finds their chunks (ADR
+W-2). A release is kept while it is inside the 14-day window counted from its recorded end of
+service ([how it is set](#the-predecessor-of-a-published-image)), and never fewer than the
+previous two releases are
 kept (a release aborted before any user weight does not count toward those two). A retention
-manifest records, for each release, its date, its end of service and the sorted list of
-the hashed paths it references (its chunk index). Pruning takes the union of the indexes
-of the current build and every retained release and deletes only expired paths outside
-that union, so a path shared with a retained release stays. A `.br` or `.gz` sibling
-follows its original. The listing test fails on any path outside the allow-list, the
-indexes and the siblings. In the greenfield build (ADR W-23) the first image holds only
-its own chunks; the S3 seeding of the earlier design is void. S19.7 pulls the predecessor
-from the lineage head (next section).
+manifest records, for each release, its date, its end of service and the sorted list of the
+hashed paths it references (its chunk index). Pruning takes the union of the indexes of the
+current build and every retained release and deletes only expired paths outside that union, so a
+path shared with a retained release stays. A `.br` or `.gz` sibling follows its original. The
+listing test fails on any path outside the allow-list, the indexes and the siblings. In the
+greenfield build (ADR W-23) the first image holds only its own chunks; the S3 seeding of the
+earlier design is void. S19.7 pulls the predecessor from the lineage head (next section).
 
 ## The image (S19.7)
 
@@ -299,8 +299,7 @@ Local build and container test (host Docker and buildx; amd64 only):
 
 ```bash
 make build-image                                  # website-sws:local, linux/amd64
-make build-image SERVING_PREDECESSOR=ghcr.io/vilnacrm-org/website@sha256:<digest> \
-  SERVING_PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z
+make build-image SERVING_PREDECESSOR=ghcr.io/vilnacrm-org/website@sha256:<digest>
 make test-image                                   # read-only, uid 65532, probes, serving spec
 ```
 
@@ -309,10 +308,8 @@ With no `SERVING_PREDECESSOR`, `make build-image` reads the digest from
 writes) when that file exists; otherwise the image holds only its own chunks. A predecessor is
 the default for a local build but **opt-in for pull-request builds**: a PR image is
 never released, so `image-testing.yml` builds with `SERVING_PREDECESSOR=` (empty)
-and the image holds only its own chunks. Whenever a predecessor is used,
-`SERVING_PREDECESSOR_END_OF_SERVICE` (the ISO-8601 instant it stopped serving pages) is
-required, and `make build-image` fails before invoking Docker with a message when
-it is missing; add `SERVING_PREDECESSOR_ABORTED=1` when the predecessor never took user traffic
+and the image holds only its own chunks. Add
+`SERVING_PREDECESSOR_ABORTED=1` when the predecessor never took user traffic
 (the builder's `--predecessor-aborted`, which takes it out of the two-release minimum). The
 in-image wrapper fails closed too: a predecessor that was asked for (a digest) or supplied (a
 non-empty `/predecessor`) but has no `retention-manifest.json` is a build error, never a silent
@@ -322,8 +319,7 @@ build without its chunks.
 
 The job `predecessor` of `publish.yml` reads `image.digest` from `deploy/chart/release.yaml` of the
 published commit (`scripts/ci/released-image.sh`) and hands the org workflow the build
-context `predecessor` with the build arguments `PREDECESSOR_DIGEST` and
-`PREDECESSOR_END_OF_SERVICE`.
+context `predecessor` with the build argument `PREDECESSOR_DIGEST`.
 
 - **No release yet.** The placeholder names no digest, so the image holds only its own chunks.
 - **A wrong value stops the publish.** A digest that is not `sha256:` and 64 hex characters, or a
@@ -332,10 +328,17 @@ context `predecessor` with the build arguments `PREDECESSOR_DIGEST` and
 - **Only a signed image is used.** Before the job passes the digest on, cosign checks that the org
   `service-publish.yml` signed it for a push to `main` of this repository. An earlier pin signed the
   released image, so any full commit SHA of that workflow counts.
-- **The end of service is the time of the build**, because the predecessor still serves then. It is
-  a lower bound: the real end comes later. Only the 14-day window counts from it, so a release can
-  leave the window earlier by the time between build and rollout. The two latest builds are always
-  kept, whatever their time.
+- **A release that may still serve does not expire.** The predecessor still serves while the
+  next image is built, so it has no end of service (`endOfService: null`) and does not expire. When C is the released image,
+  the first build on C sees that C replaced B. It records its own time plus 7 days as the end of
+  service of B, and the 14-day window counts from there.
+- **The margin of 7 days** covers the time from the release in `release.yaml` to the last page of
+  the old release in prod: the rollout in test, at least two hours there, the canary in prod,
+  which is aborted after 60 minutes, and a promotion that waits some days. A promotion held for
+  more than 7 days, or a rollback in prod, is not seen by the build; T19.7.3 covers it.
+- **The image stays bounded.** It holds the current build, its predecessor, the releases replaced in
+  the last 21 days, and never fewer than two previous releases. With a release every day that is 24
+  builds of about 9 MB of chunks each, less what they share.
 - **A build can carry a stale predecessor.** Two commits that are published between two releases
   name the same predecessor. When the first is released, the image of the second lacks its scripts,
   and must not be released.
@@ -505,10 +508,10 @@ or dependency that blocks it.
   before and after numbers; the e2e and visual suites are done. _Owner or dependency:_ A
   follow-up of S19.7: Memlab, K6 and Lighthouse run inside or beside the `prod` container.
 - **T19.7.3.** The compare-and-swap of the release (it refuses a stale predecessor) and its
-  fake-registry fixture test (current, stale-predecessor, concurrent release PRs). A rollout watcher
-  that records the end of service is not needed: the time of the build stands in for it. _Owner or
-  dependency:_ Org `release-pr.yml` and `promote.yml` (bootstrap-infrastructure),
-  the S19.5 chart.
+  fake-registry fixture test (current, stale-predecessor, concurrent release PRs). The rollout
+  watcher that records the real end of service in prod: until it exists, the build uses the bound
+  above, which a promotion held for more than 7 days or a rollback in prod can exceed. _Owner or
+  dependency:_ Org `release-pr.yml` and `promote.yml` (bootstrap-infrastructure), the S19.5 chart.
 - **T19.7.4.** Superseding `release-provenance.yml` and amending ADR 0010. _Owner or dependency:_
   None: the org workflow attests the digest, and publishing is on since 2026-12-23.
 - **T19.7.5.** JSON access logs verified in k3d (WEB-NFR-8), the `deploy/` layout lint

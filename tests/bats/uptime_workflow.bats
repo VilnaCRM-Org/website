@@ -151,8 +151,8 @@ setup() {
   positive="$(jq -r '.jobs.probe.steps[] | select(.id == "positive") | .run' "$DOC")"
   negative="$(jq -r '.jobs.probe.steps[] | select(.id == "negative") | .run' "$DOC")"
   [ "$(grep -c 'uptime-check.sh' <<< "$positive")" -eq 2 ]
-  grep -qxF './scripts/ci/uptime-check.sh "$SITE_URL" || rc=1' <<< "$positive"
-  grep -qxF './scripts/ci/uptime-check.sh "${SITE_URL%%://*}://www.${SITE_URL#*://}" || rc=1' <<< "$positive"
+  grep -qxF './scripts/ci/uptime-check.sh "${scheme}://${apex}" || rc=1' <<< "$positive"
+  grep -qxF './scripts/ci/uptime-check.sh "${scheme}://www.${apex}" || rc=1' <<< "$positive"
   [ "$(tail -n 1 <<< "$positive")" = 'exit "$rc"' ]
   [ "$negative" = './scripts/ci/smoke-response-shape.sh "$SITE_URL"' ]
   # Both are invoked by path, so a lost exec bit is a silent break no YAML

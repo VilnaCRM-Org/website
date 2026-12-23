@@ -4,8 +4,8 @@
  *
  * Measured on 2026-12-23 against https://vilnacrmtest.com (commit 614bbbba): every clean
  * scenario grew by at most 0.14 nodes and 0.14 listeners per cycle, and the deliberate leak of the
- * self-test exceeded both limits. The limits sit just above zero, so one stray node or
- * listener in the whole run is tolerated and one per cycle is not.
+ * self-test exceeded both limits. Each limit sits above that measured noise and below one, so a
+ * scenario that keeps one node or one listener per cycle fails.
  */
 export interface GrowthLimits {
   /** DOM nodes (attached and detached, as counted by the browser) gained per cycle. */
@@ -15,7 +15,7 @@ export interface GrowthLimits {
 }
 
 export const GROWTH_LIMITS: Readonly<GrowthLimits> = {
-  nodesPerCycle: 1,
+  nodesPerCycle: 0.5,
   listenersPerCycle: 0.25,
 };
 

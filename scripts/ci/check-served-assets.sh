@@ -34,12 +34,15 @@ fail() {
   failures=$((failures + 1))
 }
 
-# Saves the body and the headers of $1; prints the status, `000` when there is no answer.
+# Saves the body and the headers of $1; prints the status, `000` when there is no answer. The exit
+# status of curl follows when the transfer failed, so a body that breaks off is never a plain `200`.
 fetch() {
-  local code
+  local code rc=0
   code="$(curl -s --max-time 20 --retry 2 --retry-connrefused -o "$work/body" -D "$work/headers" \
-    -w '%{http_code}' "$base$1" 2> /dev/null || true)"
-  printf '%s' "${code:-000}"
+    -w '%{http_code}' "$base$1" 2> /dev/null)" || rc=$?
+  code="${code:-000}"
+  [ "$rc" -eq 0 ] || code="${code} (curl exit ${rc})"
+  printf '%s' "$code"
 }
 
 # /offline is precached by the service worker under its file name and has no route of its own.
@@ -60,7 +63,13 @@ done <<< "$routes"
 
 while IFS= read -r manifest; do
   : > "$work/body"
-  [ "$(fetch "$manifest")" = 200 ] || continue # reported with the other assets below
+  # A failure counts here too: the asset loop asks again and could get an answer, but it does not
+  # collect the chunks that only the manifest names.
+  status="$(fetch "$manifest")"
+  if [ "$status" != 200 ] || [ ! -s "$work/body" ]; then
+    fail "build manifest ${manifest}: expected 200 and a body, got ${status}"
+    continue
+  fi
   grep -oE 'static/[A-Za-z0-9_.~/-]+\.(js|css)' "$work/body" | sed 's|^|/_next/|' >> "$work/assets" || true
 done < <(grep '/_buildManifest\.js$' "$work/assets" | sort -u)
 

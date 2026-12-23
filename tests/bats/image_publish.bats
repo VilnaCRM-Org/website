@@ -72,7 +72,7 @@ setup() {
 @test "publish.yml passes the signing key by name, because GitHub gives the environment's value only then" {
   [ "$(jq -r '.jobs.publish.secrets.COSIGN_PRIVATE_KEY' "$PUBLISH_DOC")" = '${{ secrets.COSIGN_PRIVATE_KEY }}' ]
   [ "$(jq -r '.jobs.publish.secrets.COSIGN_PASSWORD' "$PUBLISH_DOC")" = '${{ secrets.COSIGN_PASSWORD }}' ]
-  [ "$(jq -r '.jobs.publish.with["build-args"]' "$PUBLISH_DOC")" = $'COMMIT_SHA=${{ github.sha }}\n${{ needs.predecessor.outputs.digest-arg }}\n${{ needs.predecessor.outputs.end-arg }}' ]
+  [ "$(jq -r '.jobs.publish.with["build-args"]' "$PUBLISH_DOC")" = $'COMMIT_SHA=${{ github.sha }}\n${{ needs.predecessor.outputs.digest-arg }}' ]
   [ "$(jq -r '.jobs.publish.with.chart' "$PUBLISH_DOC")" = 'deploy/chart' ]
   # No other workflow may read the key: it would have to exist outside the environment.
   run grep -rlE 'COSIGN_(PRIVATE_KEY|PASSWORD)' "$PROJECT_ROOT/.github"
@@ -157,7 +157,7 @@ echo call >> "$BATS_TEST_TMPDIR/sed-calls"
 printf 'sha256:%064d\n' "$(wc -l < "$BATS_TEST_TMPDIR/sed-calls")"
 EOF
   chmod +x "$STUB_BIN_DIR/sed"
-  run make -s -n -C "$PROJECT_ROOT" build-image SERVING_PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z
+  run make -s -n -C "$PROJECT_ROOT" build-image
   [ "$status" -eq 0 ]
   context="$(grep -oE 'docker-image://[^"]+' <<<"$output" | grep -oE 'sha256:[0-9]{64}')"
   digest="$(grep -oE 'PREDECESSOR_DIGEST=sha256:[0-9]{64}' <<<"$output" | cut -d= -f2)"
@@ -299,13 +299,11 @@ run_version_writer() {
 
 # The predecessor branch of the same script: an image that was asked for must be consumed or the
 # build fails, never silently built without its retained chunks.
-@test "build-served-root-image.sh passes a present predecessor manifest, digest and end of service to the builder" {
+@test "build-served-root-image.sh passes a present predecessor manifest, digest and aborted flag to the builder" {
   PREDECESSOR_FIXTURE=manifest PREDECESSOR_DIGEST="sha256:$(printf 'cd%.0s' $(seq 32))" \
-    PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z PREDECESSOR_ABORTED=1 \
-    run run_version_writer unknown
+    PREDECESSOR_ABORTED=1 run run_version_writer unknown
   [ "$status" -eq 0 ]
   jq -e 'index("--predecessor-digest") as $i | .[$i + 1] | startswith("sha256:cdcd")' "$BATS_TEST_TMPDIR/app/builder-args.json"
-  jq -e 'index("--predecessor-end-of-service") as $i | .[$i + 1] == "2026-12-20T10:00:00Z"' "$BATS_TEST_TMPDIR/app/builder-args.json"
   jq -e 'index("--predecessor-aborted") != null and index("--predecessor-manifest") != null' "$BATS_TEST_TMPDIR/app/builder-args.json"
 }
 
@@ -422,20 +420,11 @@ shipped_stage_copies_only_the_site() {
   [ "$(jq -r '.jobs.image."runs-on"' "$IMAGE_TESTING_DOC")" = "ubuntu-24.04" ]
 }
 
-@test "make build-image refuses a predecessor with no end of service before invoking docker" {
-  run make -s -C "$PROJECT_ROOT" build-image \
-    SERVING_PREDECESSOR="ghcr.io/vilnacrm-org/website@sha256:$(printf 'ab%.0s' $(seq 32))"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"needs SERVING_PREDECESSOR_END_OF_SERVICE"* ]]
-  [[ "$output" == *"SERVING_PREDECESSOR_ABORTED=1"* ]]
-}
-
-@test "make build-image passes the end of service and the aborted flag to the build" {
+@test "make build-image passes the aborted flag to the build" {
   run make -s -n -C "$PROJECT_ROOT" build-image \
     SERVING_PREDECESSOR="ghcr.io/vilnacrm-org/website@sha256:$(printf 'ab%.0s' $(seq 32))" \
-    SERVING_PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z SERVING_PREDECESSOR_ABORTED=1
+    SERVING_PREDECESSOR_ABORTED=1
   [ "$status" -eq 0 ]
-  [[ "$output" == *'--build-arg "PREDECESSOR_END_OF_SERVICE=2026-12-20T10:00:00Z"'* ]]
   [[ "$output" == *'--build-arg "PREDECESSOR_ABORTED=1"'* ]]
 }
 
@@ -467,8 +456,7 @@ find_predecessor() { # find_predecessor <release.yaml body>
   [ "$(sed -n 1p "$GITHUB_OUTPUT")" = "build-contexts=predecessor=docker-image://ghcr.io/vilnacrm-org/website@${RELEASED}" ]
   grep -qE '^build-contexts=([a-z][a-z0-9_-]*)=docker-image://[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$' "$GITHUB_OUTPUT"
   [ "$(sed -n 2p "$GITHUB_OUTPUT")" = "digest-arg=PREDECESSOR_DIGEST=${RELEASED}" ]
-  [[ "$(sed -n 3p "$GITHUB_OUTPUT")" =~ ^end-arg=PREDECESSOR_END_OF_SERVICE=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]]
-  [ "$(wc -l < "$GITHUB_OUTPUT")" -eq 3 ]
+  [ "$(wc -l < "$GITHUB_OUTPUT")" -eq 2 ]
   [ "$(jq -r '.jobs.publish.needs' "$PUBLISH_DOC")" = predecessor ]
   [ "$(jq -r '.jobs.publish.with["build-contexts"]' "$PUBLISH_DOC")" = '${{ needs.predecessor.outputs.build-contexts }}' ]
 }

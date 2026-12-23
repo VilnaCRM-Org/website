@@ -18,6 +18,15 @@ describe('the verdict of the short leak check', () => {
   });
 
   test.each(['nodesPerCycle', 'listenersPerCycle'] as const)(
+    'fails one %s with no other growth',
+    counter => {
+      const verdict = judgeGrowth({ ...steady, [counter]: 1 });
+      expect(verdict.leaking).toBe(true);
+      expect(verdict.reasons).toHaveLength(1);
+    }
+  );
+
+  test.each(['nodesPerCycle', 'listenersPerCycle'] as const)(
     'refuses a %s that is not finite instead of passing it as no growth',
     counter => {
       for (const value of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {

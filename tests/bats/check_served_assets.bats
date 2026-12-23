@@ -84,6 +84,27 @@ check_site() {
   assert_output_contains 'page /: names no file under /_next/static/'
 }
 
+@test "blocks when the build manifest fails first and answers later" {
+  # The later answer satisfies the asset check, but the chunk that only it names was never collected.
+  check_site '.["/_next/static/b1/_buildManifest.js"] |= [{status: 404}, .] | del(.["/_next/static/chunks/lazy.js"])'
+  [ "$status" -eq 1 ]
+  assert_output_contains 'build manifest /_next/static/b1/_buildManifest.js: expected 200 and a body, got 404'
+}
+
+@test "blocks on a body that breaks off after a 200, whoever asks for it" {
+  # A content-length above the body and a closed connection: curl exits 18 with status 200.
+  local broken='{"content-length": "999", "connection": "close"}'
+  check_site ".[\"/offline.html\"].headers = $broken
+    | .[\"/_next/static/css/a.css\"].headers += $broken
+    | .[\"/_next/static/b1/_buildManifest.js\"].headers += $broken
+    | .[\"/version.json\"].headers = $broken" "$COMMIT"
+  [ "$status" -eq 1 ]
+  assert_output_contains 'page /offline.html: expected 200, got 200 (curl exit 18)'
+  assert_output_contains 'asset /_next/static/css/a.css: expected 200, got 200 (curl exit 18)'
+  assert_output_contains 'build manifest /_next/static/b1/_buildManifest.js: expected 200 and a body, got 200 (curl exit 18)'
+  assert_output_contains "expected commit ${COMMIT}, got '${COMMIT}' (status 200 (curl exit 18))"
+}
+
 @test "blocks when another release answers" {
   check_site '.["/version.json"].body = "{\"commit\":\"other\"}"' "$COMMIT"
   [ "$status" -eq 1 ]

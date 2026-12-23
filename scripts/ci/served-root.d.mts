@@ -38,9 +38,7 @@ export interface PlanInput {
   current: { release: string; releaseDate: string; chunkIndex: readonly string[] };
   predecessorManifest: unknown;
   predecessorDigest: string | null;
-  /** The recorded rollout completion; closes the predecessor's open entry. Never guessed. */
-  predecessorEndOfService?: string | null;
-  /** Marks the closed entry as aborted before any user weight. */
+  /** Marks the predecessor's own entry as aborted before any user weight. */
   predecessorAborted?: boolean;
   now: string;
   windowDays?: number;
@@ -61,7 +59,6 @@ export interface PredecessorInput {
   dir: string;
   manifest: unknown;
   digest: string;
-  endOfService: string | null;
   aborted: boolean;
 }
 
@@ -99,7 +96,6 @@ export interface ParsedArguments {
     dir: string;
     manifestPath: string;
     digest: string;
-    endOfService: string | null;
     aborted: boolean;
   } | null;
 }

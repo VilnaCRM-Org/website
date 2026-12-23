@@ -494,7 +494,6 @@ describe('RetentionPlanner', () => {
     const result = plan({
       predecessorManifest: predecessor,
       predecessorDigest: DIGEST,
-      predecessorEndOfService: daysBefore(1),
     });
     expect(result.expired).toEqual(['r1', 'r2']);
     expect(result.deletePaths).toEqual([chunk('r1'), chunk('r2')]);
@@ -524,7 +523,6 @@ describe('RetentionPlanner', () => {
         entry('r3', null, [chunk('r3')])
       ),
       predecessorDigest: DIGEST,
-      predecessorEndOfService: daysBefore(1),
     });
     expect(result.expired).toEqual(['old']);
     expect(result.manifest.entries.map(e => e.release)).toEqual(['older', 'r3', 'current']);
@@ -613,7 +611,7 @@ describe('RetentionPlanner', () => {
     expect(result.keepPaths).toContain(chunk('aborted'));
   });
 
-  test('the closed predecessor is marked aborted on request and then stops counting', () => {
+  test('the predecessor is marked aborted on request and then stops counting', () => {
     const prior = () =>
       manifestOf(
         entry('a', daysBefore(60), [chunk('a')]),
@@ -623,42 +621,109 @@ describe('RetentionPlanner', () => {
     const counted = plan({
       predecessorManifest: prior(),
       predecessorDigest: DIGEST,
-      predecessorEndOfService: daysBefore(1),
     });
     expect(counted.expired).toEqual(['a']);
     const aborted = plan({
       predecessorManifest: prior(),
       predecessorDigest: DIGEST,
-      predecessorEndOfService: daysBefore(1),
       predecessorAborted: true,
     });
     expect(aborted.expired).toEqual([]);
-    const closed = aborted.manifest.entries.find(e => e.release === 'p');
-    expect(closed).toEqual(
-      expect.objectContaining({ endOfService: daysBefore(1), abortedBeforeUserWeight: true })
+    const predecessor = aborted.manifest.entries.find(e => e.release === 'p');
+    expect(predecessor).toEqual(
+      expect.objectContaining({ endOfService: null, abortedBeforeUserWeight: true })
     );
   });
 
-  test('closing an open entry keeps an abort flag it already carries', () => {
+  test('an entry keeps an abort flag it already carries', () => {
     const result = plan({
       predecessorManifest: manifestOf(
         entry('p', null, [chunk('p')], { abortedBeforeUserWeight: true })
       ),
       predecessorDigest: DIGEST,
-      predecessorEndOfService: daysBefore(1),
     });
     expect(result.manifest.entries[0]?.abortedBeforeUserWeight).toBe(true);
   });
 
-  test('the closed entry receives the supplied end of service verbatim', () => {
-    const when = '2026-12-19T10:11:12.123Z';
+  test('the predecessor stays open and never expires, whatever its age', () => {
     const result = plan({
+      minPrevious: 0,
       predecessorManifest: manifestOf(entry('p', null, [chunk('p')])),
       predecessorDigest: DIGEST,
-      predecessorEndOfService: when,
     });
-    expect(result.manifest.entries[0]?.endOfService).toBe(when);
-    expect(result.manifest.entries[1]?.endOfService).toBeNull();
+    expect(result.expired).toEqual([]);
+    expect(result.manifest.entries.map(e => e.endOfService)).toEqual([null, null]);
+  });
+
+  test('every open entry before the predecessor is closed a week after the build', () => {
+    const result = plan({
+      predecessorManifest: manifestOf(
+        entry('a', null, [chunk('a')]),
+        entry('b', daysBefore(3), [chunk('b')]),
+        entry('c', null, [chunk('c')], { abortedBeforeUserWeight: true }),
+        entry('p', null, [chunk('p')])
+      ),
+      predecessorDigest: DIGEST,
+    });
+    const observed = daysBefore(-7);
+    expect(result.manifest.entries.map(e => e.endOfService)).toEqual([
+      observed,
+      daysBefore(3),
+      observed,
+      null,
+      null,
+    ]);
+    expect(result.manifest.entries[2]?.abortedBeforeUserWeight).toBe(true);
+  });
+
+  describe('over a series of releases', () => {
+    function release(
+      name: string,
+      now: string,
+      predecessorManifest: RetentionManifestDocument | null
+    ) {
+      return RetentionPlanner.plan({
+        current: { release: name, releaseDate: now, chunkIndex: [chunk(name)] },
+        predecessorManifest,
+        predecessorDigest: predecessorManifest === null ? null : DIGEST,
+        now,
+      });
+    }
+
+    test('a long wait between build and rollout does not shorten the window', () => {
+      // B is built on 1 December and replaces A only on the 15th; C and D follow within two days.
+      const a = release('a', '2026-11-20T00:00:00Z', null).manifest;
+      const b = release('b', '2026-12-01T00:00:00Z', a).manifest;
+      const c = release('c', '2026-12-15T12:00:00Z', b).manifest;
+      const d = release('d', '2026-12-17T00:00:00Z', c);
+      expect(d.expired).toEqual([]);
+      expect(d.keepPaths).toContain(chunk('a'));
+
+      // A left on the 15th: the first build that may drop it comes 14 days and the margin later.
+      const last = release('e', '2027-01-05T12:00:00Z', d.manifest);
+      expect(last.keepPaths).toContain(chunk('a'));
+      expect(release('e', '2027-01-05T12:00:00.001Z', d.manifest).expired).toEqual(['a']);
+    });
+
+    test('builds that are never released do not start the clock', () => {
+      const a = release('a', '2026-10-01T00:00:00Z', null).manifest;
+      const b = release('b', '2026-10-02T00:00:00Z', a).manifest;
+      release('unreleased', '2026-10-03T00:00:00Z', b);
+      const c = release('c', '2026-12-01T00:00:00Z', b).manifest;
+      expect(c.entries[0]?.endOfService).toBe('2026-12-08T00:00:00.000Z');
+    });
+
+    test('the retained set stays bounded when a release goes out every day', () => {
+      let manifest: RetentionManifestDocument | null = null;
+      const sizes: number[] = [];
+      for (let day = 0; day < 90; day += 1) {
+        manifest = release(`r${day}`, daysBefore(90 - day), manifest).manifest;
+        sizes.push(manifest.entries.length);
+      }
+      // The current build, its predecessor and the releases of the last 14 + 7 days.
+      expect(Math.max(...sizes)).toBe(24);
+      expect(sizes.at(-1)).toBe(24);
+    });
   });
 
   test('minPrevious sets how many previous releases are guaranteed', () => {
@@ -709,7 +774,6 @@ describe('RetentionPlanner', () => {
       current,
       predecessorManifest: predecessor,
       predecessorDigest: DIGEST,
-      predecessorEndOfService: daysBefore(1),
     });
     expect(JSON.stringify(predecessor)).toBe(snapshot);
     expect(result.manifest.entries[1]?.chunkIndex).not.toBe(current.chunkIndex);
@@ -724,36 +788,12 @@ describe('RetentionPlanner', () => {
     expect(result.manifest.predecessorDigest).toBe(other);
   });
 
-  const open = entry('p', null, []);
   const closedEntry = entry('p', daysBefore(1), []);
   test.each([
     [
-      'a predecessor open entry without an end of service',
-      { predecessorManifest: manifestOf(open) },
-      /rollout completion is required/,
-    ],
-    [
-      'an end of service with nothing to close',
-      { predecessorManifest: manifestOf(closedEntry), predecessorEndOfService: daysBefore(1) },
-      /no open entry to close/,
-    ],
-    [
-      'an abort flag with nothing to close',
+      'an abort flag for a predecessor that is not open',
       { predecessorManifest: manifestOf(closedEntry), predecessorAborted: true },
-      /no open entry to close/,
-    ],
-    [
-      'a malformed end of service',
-      { predecessorManifest: manifestOf(open), predecessorEndOfService: 'soon' },
-      /^predecessor end of service must be an ISO/,
-    ],
-    [
-      'two open entries',
-      {
-        predecessorManifest: manifestOf(open, entry('q', null, [])),
-        predecessorEndOfService: daysBefore(1),
-      },
-      /more than one open entry/,
+      /no open entry to mark as aborted/,
     ],
     [
       'the current release twice',
@@ -1260,8 +1300,7 @@ describe('ServedRootBuilder', () => {
     const run = (
       name: string,
       now: string,
-      previous: { dest: string; manifestPath: string } | null,
-      endOfService: string | null
+      previous: { dest: string; manifestPath: string } | null
     ) => {
       const base = tmp();
       const dest = path.join(base, 'site');
@@ -1279,30 +1318,29 @@ describe('ServedRootBuilder', () => {
                 dir: previous.dest,
                 manifest: JSON.parse(fs.readFileSync(previous.manifestPath, 'utf8')) as unknown,
                 digest: DIGEST,
-                endOfService,
                 aborted: false,
               },
       });
       return { dest, manifestPath, result };
     };
 
-    const r1 = run('r1', '2026-01-01T00:00:00Z', null, null);
-    const r2 = run('r2', '2026-01-03T00:00:00Z', r1, '2026-01-02T00:00:00Z');
+    const r1 = run('r1', '2026-01-01T00:00:00Z', null);
+    const r2 = run('r2', '2026-01-03T00:00:00Z', r1);
     expect(r2.result.errors).toEqual([]);
     expect(fs.existsSync(path.join(r2.dest, '_next/static/chunks/r1.js'))).toBe(true);
     expect(fs.existsSync(path.join(r2.dest, '_next/static/chunks/r1.js.br'))).toBe(true);
     expect(r2.result.manifest.predecessorDigest).toBe(DIGEST);
     expect(r2.result.manifest.entries).toEqual([
-      expect.objectContaining({ release: 'r1', endOfService: '2026-01-02T00:00:00Z' }),
+      expect.objectContaining({ release: 'r1', endOfService: null }),
       expect.objectContaining({ release: 'r2', endOfService: null }),
     ]);
 
-    const r3 = run('r3', '2026-01-04T00:00:00Z', r2, '2026-01-04T00:00:00Z');
+    const r3 = run('r3', '2026-01-04T00:00:00Z', r2);
     expect(r3.result.errors).toEqual([]);
     expect(r3.result.plan.expired).toEqual([]);
 
     // Thirty-six days on: r1 is the third previous release and long out of the window.
-    const r4 = run('r4', '2026-02-10T00:00:00Z', r3, '2026-02-09T00:00:00Z');
+    const r4 = run('r4', '2026-02-10T00:00:00Z', r3);
     expect(r4.result.errors).toEqual([]);
     expect(r4.result.plan.expired).toEqual(['r1']);
     expect(r4.result.manifest.entries.map(e => e.release)).toEqual(['r2', 'r3', 'r4']);
@@ -1451,7 +1489,6 @@ describe('ServedRootBuilder', () => {
             dir: link,
             manifest: { schema: 1, predecessorDigest: null, entries: [] },
             digest: DIGEST,
-            endOfService: NOW,
             aborted: false,
           },
         })
@@ -1833,7 +1870,6 @@ describe('ServedRootBuilder', () => {
           dir: overrides.dir ?? previous.dest,
           manifest: overrides.manifest ?? previous.manifest,
           digest: DIGEST,
-          endOfService: '2026-01-02T00:00:00Z',
           aborted: false,
         },
       });
@@ -1919,7 +1955,6 @@ describe('ServedRootBuilder', () => {
             dir: previous.dest,
             manifest: previous.manifest,
             digest: DIGEST,
-            endOfService: '2026-01-02T00:00:00Z',
             aborted: false,
           },
         });
@@ -1962,7 +1997,7 @@ describe('ServedRootBuilder', () => {
       ]);
     });
 
-    test('marks the closed predecessor aborted when the caller says so', () => {
+    test('marks the predecessor aborted when the caller says so', () => {
       const previous = seed();
       const result = build({
         out: makeOut('p2'),
@@ -1972,7 +2007,6 @@ describe('ServedRootBuilder', () => {
           dir: previous.dest,
           manifest: previous.manifest,
           digest: DIGEST,
-          endOfService: '2026-01-02T00:00:00Z',
           aborted: true,
         },
       });
@@ -2001,22 +2035,6 @@ describe('ServedRootBuilder', () => {
       expect(() => second(previous, { dest: path.dirname(previous.dest) })).toThrow(
         /must not contain one another/
       );
-    });
-
-    test('an open predecessor entry without the recorded end of service is refused', () => {
-      const previous = seed();
-      expect(() =>
-        build({
-          out: makeOut('p2'),
-          predecessor: {
-            dir: previous.dest,
-            manifest: previous.manifest,
-            digest: DIGEST,
-            endOfService: null,
-            aborted: false,
-          },
-        })
-      ).toThrow(/rollout completion is required/);
     });
   });
 });
