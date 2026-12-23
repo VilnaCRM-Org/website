@@ -401,10 +401,11 @@ the jobs are then skipped, not failed. What publishing needs:
    repository. Never create them as
    repository or organisation secrets: any workflow of a branch could read them
    (bootstrap-infrastructure `docs/service-publish.md`, "Owner key set-up").
-3. `publish.yml` pins `v0.47.0`, whose file holds the cosign public key as a constant. For a
-   new key or a newer workflow, move the `service-publish.yml@<sha>` pin and `SIGNER_REF` in the
-   smoke job together. Keep the two lines under `secrets:`. GitHub hands a called workflow an
-   environment secret only if the caller names it
+3. `publish.yml` pins `v0.51.1`, whose file holds the cosign public key as a constant. Since that
+   version the org workflow repeats the push of the chart when GHCR cannot find the manifest that it
+   has just stored. For a new key or a newer workflow, move the `service-publish.yml@<sha>` pin and
+   `SIGNER_REF` in the smoke job together. Keep the two lines under `secrets:`. GitHub hands a called
+   workflow an environment secret only if the caller names it
    ([GitHub docs](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)).
 4. After a change of the pin or the key, check the smoke job of the next run on `main`
    (`cosign verify`, then `scripts/ci/test-image.sh` on the digest).
@@ -425,7 +426,7 @@ request. `config/main-ruleset.json` does not list the check, because `pr-check-n
 
 ### Gaps against the org workflows
 
-Recorded rather than papered over. Checked on 2026-12-23 against the pinned `v0.47.0` of
+Recorded rather than papered over. Checked on 2026-12-23 against the pinned `v0.51.1` of
 bootstrap-infrastructure. The caller passes `chart: deploy/chart`, which the org workflow packages
 with the library `vilna-service` at the digest in `deploy/chart/vilna-service.digest`, and
 `build-args: COMMIT_SHA`, which the published `/version.json` reports. The server answers that file

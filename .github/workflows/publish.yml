@@ -39,7 +39,7 @@ jobs:
       contents: read
       packages: write
       id-token: write
-    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml@00b52820a374c253bdd2f6f7be67a42ae9b40fd6 # v0.47.0
+    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-publish.yml@fc7d81229735a5a428b5bd04b271c382afca538d # v0.51.1
     with:
       context: .
       dockerfile: Dockerfile
@@ -73,7 +73,7 @@ jobs:
       COSIGN_SHA256: 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
       # The keyless certificate names the REUSABLE workflow at the SHA pinned above, and this
       # repository's push to main as the calling run (docs/service-publish.md, "Verifying as a client").
-      SIGNER_REF: 00b52820a374c253bdd2f6f7be67a42ae9b40fd6
+      SIGNER_REF: fc7d81229735a5a428b5bd04b271c382afca538d
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
