@@ -71,12 +71,19 @@ export async function measureGrowth(
   }
 }
 
+/**
+ * Throws on a value that is not finite: NaN is not greater than any limit, so a counter that the
+ * browser stopped reporting would otherwise pass as "no growth".
+ */
 export function judgeGrowth(
   report: GrowthReport,
   limits: Readonly<GrowthLimits> = GROWTH_LIMITS
 ): GrowthVerdict {
   const reasons: string[] = [];
 
+  if (![report.nodesPerCycle, report.listenersPerCycle].every(Number.isFinite)) {
+    throw new Error(`the leak check measured nothing: ${JSON.stringify(report)}`);
+  }
   if (report.nodesPerCycle > limits.nodesPerCycle) {
     reasons.push(`DOM nodes grew ${report.nodesPerCycle}/cycle (limit ${limits.nodesPerCycle})`);
   }
