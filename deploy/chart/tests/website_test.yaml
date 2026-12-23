@@ -4,7 +4,6 @@ templates:
 values:
   - ../values-prod.yaml
 set:
-  missingChunksNotCached: true
   vilna-service.image.digest: sha256:abababababababababababababababababababababababababababababababab
 release:
   name: website

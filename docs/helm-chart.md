@@ -109,8 +109,9 @@ curl -sSI https://www.vilnacrmtest.com/_next/static/chunks/nope.js
 ```
 
 The answer must be a 404 with `cache-control: no-store`, also when it is asked twice, and
-`cf-cache-status` must not be `HIT`. An existing script must still answer with `immutable`. Then set
-`missingChunksNotCached: true` in `values-prod.yaml`.
+`cf-cache-status` must not be `HIT`. An existing script must still answer with `immutable`. Only
+then may `missingChunksNotCached: true` be in `values-prod.yaml`. Without it the chart refuses
+the prod hosts.
 
 ## Pages after a rollback
 
