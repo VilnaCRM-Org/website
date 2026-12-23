@@ -19,6 +19,11 @@ jobs:
     name: lighthouse ${{ matrix.formFactor }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      # ECR Public refuses anonymous pulls once GitHub's shared runners exhaust
+      # its per-IP quota; this makes the image build below fetch any refused
+      # base from its digest-identical mirror.gcr.io copy instead (ADR 0014).
+      ECR_MIRROR: probe
     permissions:
       contents: read
     strategy:
@@ -38,8 +43,9 @@ jobs:
       # calibrated against the scores THIS execution path produces — moving the
       # audit into a different browser/runtime would re-baseline every budget in
       # lighthouserc.*.js, which is a separate change with its own risk.
-      # `EXEC_MODE=host` on the run step below therefore keeps today's exact
-      # `next build` + `serve` + `lhci` host path.
+      # The audited site is the published image, run as the cluster runs it
+      # (`make start-launch-image`, docs/serving.md, "The suites on the published
+      # image"); Chrome and `lhci` stay on the runner.
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:

@@ -448,6 +448,46 @@ first_log_line() {
   grep -nF -- "$1" "$COMMAND_LOG" | head -n 1 | cut -d: -f1
 }
 
+@test "Lighthouse audits the published image with the settings of prod, in both EXEC_MODEs" {
+  local form mode
+  cat > "$STUB_BIN_DIR/bun" <<'STUB'
+#!/usr/bin/env bash
+printf 'bun url=%s %s\n' "$NEXT_PUBLIC_PROD_HOST_API_URL" "$*" >> "${COMMAND_LOG:?}"
+STUB
+  for mode in container host; do
+    for form in desktop mobile; do
+      reset_command_log
+      rm -rf "$MAKEFILE_SANDBOX/.suite-image"
+      run_make_target "lighthouse-$form" EXEC_MODE="$mode"
+      assert_success
+      local step line previous_line=0
+      for step in 'docker compose -f docker-compose.test.yml build web' \
+        'docker compose -f docker-compose.test.yml up -d --no-build --force-recreate web-launch' \
+        'http://127.0.0.1:3003/layout/runtime-config.js' \
+        "bun url=http://localhost:3003 x lhci autorun --config=lighthouserc.$form.js"; do
+        assert_log_contains "$step"
+        line="$(first_log_line "$step")"
+        [ "$line" -gt "$previous_line" ]
+        previous_line="$line"
+      done
+      # Neither the `serve` stack nor the settings that are read from it.
+      [ "$(ls "$MAKEFILE_SANDBOX/.suite-image")" = launch-runtime-config.js ]
+      run grep -E 'localhost:3001|127.0.0.1:3002|next build|startServerCommand' "$COMMAND_LOG"
+      [ "$status" -ne 0 ]
+    done
+  done
+}
+
+@test "Lighthouse does not start when the published image never answers" {
+  printf '#!/usr/bin/env bash\nexit 22\n' > "$STUB_BIN_DIR/curl"
+  reset_command_log
+  run_make_target lighthouse-desktop SUITE_IMAGE_WAIT_TRIES=2
+  [ "$status" -ne 0 ]
+  assert_output_contains 'did not serve its runtime config after 2 tries (http://127.0.0.1:3003)'
+  run grep -F 'lhci' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
 assert_host_lighthouse_sequence() {
   local lhci_command="bun x lhci autorun --config=lighthouserc.$1.js"
   local step
@@ -466,31 +506,31 @@ assert_host_lighthouse_sequence() {
   [ "$status" -ne 0 ]
 }
 
-@test "host lighthouse-desktop and lighthouse-mobile patch the swagger schema before building" {
+@test "HOST_STACK=1 lighthouse-desktop and lighthouse-mobile patch the swagger schema before building" {
   # The stubbed build writes nothing, so seed the export a real build would leave.
   mkdir -p "$MAKEFILE_SANDBOX/out"
   printf '{}' > "$MAKEFILE_SANDBOX/out/swagger-schema.json"
 
   reset_command_log
-  run_make_target lighthouse-desktop EXEC_MODE=host
+  run_make_target lighthouse-desktop HOST_STACK=1
   assert_success
   assert_host_lighthouse_sequence desktop
 
   reset_command_log
-  run_make_target lighthouse-mobile EXEC_MODE=host
+  run_make_target lighthouse-mobile HOST_STACK=1
   assert_success
   assert_host_lighthouse_sequence mobile
 
-  run_make_target lighthouse-desktop EXEC_MODE=host -n
+  run_make_target lighthouse-desktop HOST_STACK=1 -n
   assert_success
   assert_output_contains 'env NEXT_PUBLIC_API_BASE_URL=http://mockoon:8080 node scripts/patchSwaggerServer.mjs'
 }
 
-@test "host lighthouse refuses to audit an export without swagger-schema.json" {
+@test "HOST_STACK=1 lighthouse refuses to audit an export without swagger-schema.json" {
   [ ! -e "$MAKEFILE_SANDBOX/out" ]
 
   reset_command_log
-  run_make_target lighthouse-desktop EXEC_MODE=host
+  run_make_target lighthouse-desktop HOST_STACK=1
   [ "$status" -ne 0 ]
   assert_output_contains 'out/swagger-schema.json is missing'
   assert_log_contains 'next-export-optimize-images'
@@ -498,7 +538,7 @@ assert_host_lighthouse_sequence() {
   [ "$status" -ne 0 ]
 
   reset_command_log
-  run_make_target lighthouse-mobile EXEC_MODE=host
+  run_make_target lighthouse-mobile HOST_STACK=1
   [ "$status" -ne 0 ]
   assert_output_contains 'out/swagger-schema.json is missing'
   run grep -F 'lhci' "$COMMAND_LOG"
@@ -509,14 +549,14 @@ assert_host_lighthouse_sequence() {
   : > "$MAKEFILE_SANDBOX/out/swagger-schema.json"
 
   reset_command_log
-  run_make_target lighthouse-desktop EXEC_MODE=host
+  run_make_target lighthouse-desktop HOST_STACK=1
   [ "$status" -ne 0 ]
   assert_output_contains 'out/swagger-schema.json is missing'
   run grep -F 'lhci' "$COMMAND_LOG"
   [ "$status" -ne 0 ]
 
   reset_command_log
-  run_make_target lighthouse-mobile EXEC_MODE=host
+  run_make_target lighthouse-mobile HOST_STACK=1
   [ "$status" -ne 0 ]
   assert_output_contains 'out/swagger-schema.json is missing'
   run grep -F 'lhci' "$COMMAND_LOG"
@@ -1940,10 +1980,10 @@ STUB
   done
 }
 
-@test "every e2e and visual target opens the published image, and the a11y scans the serve stack" {
+@test "every browser and load suite opens the published image" {
   local target
   for target in test-e2e test-e2e-shard test-e2e-burnin test-e2e-ui e2e-direct \
-    test-visual test-visual-shard test-visual-ui test-visual-update visual-direct; do
+    test-visual test-visual-shard test-visual-ui test-visual-update visual-direct test-a11y-routes; do
     reset_command_log
     run_make_target "$target"
     assert_success
@@ -1951,19 +1991,24 @@ STUB
     assert_log_contains 'docker compose -f docker-compose.test.yml exec -e NEXT_PUBLIC_API_BASE_URL=http://web:8080 -e SITE_SERVER=image playwright'
   done
 
-  for target in ci-test-e2e ci-test-e2e-shard ci-test-e2e-burnin ci-test-visual ci-test-visual-shard; do
+  for target in ci-test-e2e ci-test-e2e-shard ci-test-e2e-burnin ci-test-visual ci-test-visual-shard \
+    ci-test-a11y; do
     reset_command_log
     run_make_target "$target"
     assert_success
     assert_log_contains 'docker compose -f docker-compose.test.yml exec -e NEXT_PUBLIC_API_BASE_URL=http://web:8080 -e SITE_SERVER=image playwright'
   done
 
-  reset_command_log
-  run_make_target test-a11y-routes
-  assert_success
-  assert_log_contains 'docker compose -f docker-compose.test.yml exec playwright sh -c'
-  run grep -E 'force-recreate web|SITE_SERVER' "$COMMAND_LOG"
-  [ "$status" -ne 0 ]
+  for target in test-memory-leak memory-leak-dind load-tests load-tests-swagger; do
+    reset_command_log
+    run_make_target "$target"
+    assert_success
+    assert_log_contains 'docker compose -f docker-compose.test.yml up -d --build --force-recreate web'
+  done
+  # Memlab and K6 name the site in their own configuration.
+  grep -qF 'NEXT_PUBLIC_API_BASE_URL=http://website-web:8080' "$PROJECT_ROOT/docker-compose.memory-leak.yml"
+  [ "$(jq -r '"\(.protocol)://\(.host):\(.port)"' "$PROJECT_ROOT/src/test/load/config.json.dist")" = \
+    'http://web:8080' ]
 }
 
 @test "the compose file runs the published image as the cluster does, on both mounted files" {

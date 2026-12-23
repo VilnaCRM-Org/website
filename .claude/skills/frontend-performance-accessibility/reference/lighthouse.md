@@ -55,5 +55,5 @@ gate to turn a run green.
 The pull-request gate is `performance-testing.yml`, which runs
 `make lighthouse-desktop` and `make lighthouse-mobile` with `EXEC_MODE=host` as
 a matrix and uploads the raw reports as the `lighthouse-reports-<form factor>`
-artifacts. `make ci-test-lighthouse-desktop` / `make ci-test-lighthouse-mobile`
+artifacts. Both build and start the published image first (`make start-launch-image`). `make ci-test-lighthouse-desktop` / `make ci-test-lighthouse-mobile`
 are the DIND variants behind the local `make ci-test-prod` sequence.

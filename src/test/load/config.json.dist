@@ -1,7 +1,7 @@
 {
   "protocol": "http",
-  "host": "prod",
-  "port": "3001",
+  "host": "web",
+  "port": "8080",
   "params": {},
   "delayBetweenScenarios": 30,
   "endpoints": {

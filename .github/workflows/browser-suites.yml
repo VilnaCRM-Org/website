@@ -384,7 +384,7 @@ jobs:
           node-version-file: '.nvmrc'
 
       # The shared images include the one that is published; Playwright opens that one
-      # (docs/serving.md, "The e2e and visual suites").
+      # (docs/serving.md, "The suites on the published image").
       - name: Start the production stack from the shared images
         uses: ./.github/actions/suite-stack
         with:

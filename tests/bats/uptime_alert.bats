@@ -52,8 +52,12 @@ start_origin() {
     sleep 0.1
   done
   [ -n "$port" ]
-  # curl resolves every name under localhost to this machine, so `www.localhost` answers too.
-  export SITE_URL="http://localhost:${port}"
+  # curl resolves every name under localhost to this machine, so `www.localhost` answers too. The
+  # workflow takes https only and the origin speaks http, so a wrapper changes the scheme.
+  export SITE_URL="https://localhost:${port}" REAL_CURL
+  REAL_CURL="$(PATH="${PATH#"$STUB_BIN_DIR:"}" command -v curl)"
+  printf '#!/usr/bin/env bash\nexec "$REAL_CURL" "${@/#https:/http:}"\n' > "$STUB_BIN_DIR/curl"
+  chmod +x "$STUB_BIN_DIR/curl"
 }
 
 # Run one step the way the runner does (`bash -e`, from the checkout) and print its outcome.
@@ -150,7 +154,7 @@ TITLE='Uptime: the production site is failing its synthetic check'
   mkdir -p "$BATS_TEST_TMPDIR/checkout/scripts/ci"
   printf '#!/usr/bin/env bash\necho "$1"\n' > "$BATS_TEST_TMPDIR/checkout/scripts/ci/uptime-check.sh"
   chmod +x "$BATS_TEST_TMPDIR/checkout/scripts/ci/uptime-check.sh"
-  for SITE_URL in "$apex" "${apex/:\/\//://www.}"; do
+  for SITE_URL in "$apex" "${apex/:\/\//://www.}" "${apex/:\/\//://WwW.}"; do
     run env -C "$BATS_TEST_TMPDIR/checkout" SITE_URL="$SITE_URL" bash -e -c "$body"
     [ "$status" -eq 0 ]
     [ "$output" = "${apex}"$'\n'"${apex/:\/\//://www.}" ]
@@ -159,6 +163,17 @@ TITLE='Uptime: the production site is failing its synthetic check'
   run_workflow
   [ "$RUN_RESULT" = success ]
   [ ! -s "$COMMAND_LOG" ]
+}
+
+@test "an origin without https is refused before anything is asked" {
+  start_origin <<< "{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
+  local body origin
+  body="$(jq -er '.jobs.probe.steps[] | select(.id == "positive") | .run' "$DOC")"
+  for origin in "${SITE_URL/https:/http:}" "${SITE_URL#https://}" https:// ''; do
+    run env -C "$PROJECT_ROOT" SITE_URL="$origin" bash -e -c "$body"
+    [ "$status" -eq 1 ]
+    [ "$output" = "::error::SITE_URL must start with https://: ${origin}" ]
+  done
 }
 
 @test "a second failing run comments on the open alert instead of filing another" {

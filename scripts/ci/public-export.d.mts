@@ -8,5 +8,7 @@ export class PublicExport {
 
   static dropMountedFile(directory: string): void;
 
+  static compress(directory: string): void;
+
   static prepare(directory: string, contractFile: string): string;
 }

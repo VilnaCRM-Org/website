@@ -111,13 +111,10 @@ fails the first one, as it should.
 Copy this list into the first-serve record, and let the owner accept each line.
 
 - **S19.7, issue #556, in the platform bootstrap-infrastructure#586:** an image carries the scripts
-  of the previous two builds since `publish.yml` passes the released image. Two parts are open:
-  - The release flow does not refuse an image with a stale predecessor yet (platform,
-    [`serving.md`](../serving.md#the-predecessor-of-a-published-image)). Until it does, compare the
-    two digests before you merge a release pull request, with the command below.
-  - The accessibility, memlab, load and Lighthouse suites run on the `serve` stack, not on this image
-    (website, T19.7.2). Each needs numbers from before and after the move. The e2e and visual suites
-    and the smoke test of every publish run on the image.
+  of the previous two builds since `publish.yml` passes the released image. One part is open: the
+  release flow does not refuse an image with a stale predecessor yet (platform,
+  [`serving.md`](../serving.md#the-predecessor-of-a-published-image)). Until it does, compare the
+  two digests before you merge a release pull request, with the command below.
 
   Set `PR` to the number of the release pull request. Merge it only when both lines show the same
   digest; `none` means that the image was built without a predecessor.

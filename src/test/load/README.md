@@ -10,7 +10,8 @@ milliseconds (see `utils/thresholdsBuilder.js`); every scenario also enforces a
 
 ## Ratchet rule
 
-The site is a statically exported page served by `serve`, so request latency is a
+The site is a statically exported page served by the published image (static-web-server,
+`make start-suite-image`), so request latency is a
 few milliseconds even under load. Thresholds may only move in the **stricter**
 direction (lower `p(99)` ceiling). Never loosen a threshold to get a run green —
 re-baseline instead, and lower the ceiling as latency improves.

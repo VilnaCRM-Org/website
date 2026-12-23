@@ -5,6 +5,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
+
+import { Siblings } from './served-root.mjs';
 
 const SCHEMA_FILE = 'swagger-schema.json';
 /** The chart mounts this file; see docs/helm-chart.md. */
@@ -94,6 +97,30 @@ export class PublicExport {
     }
   }
 
+  /**
+   * Writes the `.br` and `.gz` copies that the server sends to a client which accepts them. It
+   * never compresses a request itself (docs/serving.md, Q8), so without the copies every script
+   * leaves the pod at its full size. A copy that is no smaller is left out. The schema gets none:
+   * the test stack mounts its own over it, and the server would send the copy instead.
+   */
+  static compress(directory) {
+    const files = fs
+      .readdirSync(directory, { recursive: true, withFileTypes: true })
+      .filter(entry => entry.isFile() && Siblings.isCompressible(entry.name))
+      .map(entry => path.join(entry.parentPath, entry.name))
+      .filter(file => path.relative(directory, file) !== SCHEMA_FILE);
+    for (const file of files) {
+      const content = fs.readFileSync(file);
+      const copies = [
+        ['.br', zlib.brotliCompressSync(content)],
+        ['.gz', zlib.gzipSync(content, { level: zlib.constants.Z_BEST_COMPRESSION })],
+      ];
+      for (const [suffix, copy] of copies.filter(([, bytes]) => bytes.length < content.length)) {
+        fs.writeFileSync(`${file}${suffix}`, copy);
+      }
+    }
+  }
+
   static prepare(directory, contractFile) {
     const url = PublicExport.setApiServer(directory, contractFile);
     PublicExport.dropMountedFile(directory);
@@ -101,6 +128,7 @@ export class PublicExport {
     if (hits.length > 0) {
       throw new Error(`the export names internal hosts:\n  ${hits.join('\n  ')}`);
     }
+    PublicExport.compress(directory);
     return url;
   }
 }

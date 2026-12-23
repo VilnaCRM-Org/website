@@ -37,10 +37,9 @@ HTML report are produced in one run.
 
 ## Target host
 
-`config.json` sets `protocol`, `host`, and `port` (`http`, `prod`, `3001`), so K6 targets
-`http://prod:3001` — the production Compose service on the external `website-network`.
-Because the host is the service name, both load targets first run `start-prod` and
-`wait-for-prod-health`; there is no `BASE_URL`/`VUS`/`DURATION` override — load is shaped
+`config.json` sets `protocol`, `host`, and `port` (`http`, `web`, `8080`), so K6 targets
+`http://web:8080` — the published image as a Compose service on the external `website-network`.
+Because the host is the service name, both load targets first run `start-suite-image`; there is no `BASE_URL`/`VUS`/`DURATION` override — load is shaped
 entirely by `config.json`.
 
 ## Tuning load with config.json

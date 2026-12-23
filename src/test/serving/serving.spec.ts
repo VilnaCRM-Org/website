@@ -421,8 +421,9 @@ test.describe('serving stack', () => {
               'accept-encoding'
             );
           } else {
-            // No sibling is produced until T19.16.2: say so in the report and hold the one
-            // thing that is true without it, that nothing is compressed at request time.
+            // Only the image build writes siblings, not `make build-served-root`: say so in the
+            // report and hold the one thing that is true without them, that nothing is
+            // compressed at request time.
             test.info().annotations.push({
               type: 'compression-sibling-absent',
               description: `${asset}.${extension} is not on disk; negotiation is only recorded`,

@@ -12,6 +12,11 @@
 export interface A11yRoute {
   /** Path relative to the Playwright `baseURL`. */
   readonly path: string;
+  /**
+   * The address of the exported page when `path` is no address of the site: the published image
+   * answers a bare `/offline` with 404, because the service worker loads the page as a file.
+   */
+  readonly servedPath?: string;
   /** Human-readable name used in the test title. */
   readonly name: string;
   /**
@@ -37,5 +42,11 @@ export const A11Y_ROUTES: readonly A11yRoute[] = [
   { path: '/en', name: 'landing-en', readySelector: 'header', lang: 'en' },
   { path: '/swagger', name: 'swagger', readySelector: '.swagger-ui', lang: 'en' },
   { path: '/en/docs/api', name: 'api-docs-en', readySelector: 'h1', lang: 'en' },
-  { path: '/offline', name: 'offline', readySelector: 'h1', lang: 'uk' },
+  {
+    path: '/offline',
+    servedPath: '/offline.html',
+    name: 'offline',
+    readySelector: 'h1',
+    lang: 'uk',
+  },
 ];

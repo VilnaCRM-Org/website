@@ -3,7 +3,8 @@ name: load testing
 # Nightly plus manual, not on pull requests: each K6 scenario costs a runner for 18 to 19
 # minutes (about 37 runner minutes per pull request) and measures the performance of the
 # built site, which only a change under src/, pages/, public/ or the Docker stack can move.
-# K6 needs the prod container and its two mocks, not the Playwright image: starting only those
+# K6 asks the published image (docs/serving.md, "The suites on the published image"), whose settings
+# come from the prod container and its two mocks; it needs no Playwright image. Starting only those
 # (START_PROD_SERVICES) skips building it, whose apt layer took 22 minutes on 2026-12-22 and made
 # the homepage run hit its 30 minute limit twice (runs 51127079933, 51088753647) with k6 only
 # 4 minutes in. A red nightly run reaches the shared CI-health tracking issue (ci-health-alerts.yml).

@@ -59,8 +59,15 @@ export const GENERATED_NOTICE =
 /** GitHub workflow-command escaping, so a hostile file name cannot inject a command. */
 export class Annotation {
   static error(message) {
-    const escaped = message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
-    return `::error::${escaped}`;
+    return `::error::${Annotation.#escape(message)}`;
+  }
+
+  static warning(message) {
+    return `::warning::${Annotation.#escape(message)}`;
+  }
+
+  static #escape(message) {
+    return message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
   }
 }
 

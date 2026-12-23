@@ -20,6 +20,9 @@
  *    predecessor was replaced, and records its own time plus ROLLOUT_MARGIN_DAYS, the longest
  *    rollout to prod that the window allows for. The predecessor still serves, has no end and
  *    does not expire (docs/serving.md, "The predecessor of a published image");
+ *  - `servingRelease` is the release that prod was seen to serve. Its entry is open again for
+ *    this build, so a held promotion or a rollback in prod cannot lose its chunks. It only
+ *    ever keeps more;
  *  - the two most recent previous releases (by end of service) are always kept, however old;
  *    a release aborted before any user weight never counts toward that minimum;
  *  - pruning removes only paths that no current or retained release indexes, because the
@@ -50,10 +53,16 @@ const REFUSED_EXTENSIONS = Object.freeze(['json', 'map']);
 const MANIFEST_SCHEMA = 1;
 const DAY_MS = 86_400_000;
 const ROLLOUT_MARGIN_DAYS = 7;
+/**
+ * Above one of these the build warns and still keeps every chunk. A release every day gives 24
+ * builds (docs/serving.md), so more means that the releases come faster or that none expires.
+ */
+const LARGE_ROOT = Object.freeze({ builds: 30, bytes: 400_000_000 });
 const DIRECTORY_MODE = 0o755;
 const FILE_MODE = 0o644;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f\\%]/;
 const IMAGE_DIGEST = /^(?:sha256:)?[0-9a-f]{64}$/;
+const COMMIT_SHA = /^[0-9a-f]{40}$/;
 
 export class UriPath {
   /**
@@ -278,7 +287,8 @@ export class RetentionPlanner {
    *
    * The last entry of the predecessor manifest is the predecessor itself and stays open; an open
    * entry before it is closed. `predecessorAborted` marks the predecessor as aborted before any
-   * user weight, which takes it out of the two-release minimum. Returns the new manifest, the
+   * user weight, which takes it out of the two-release minimum. `servingRelease` names the entry
+   * that prod still serves, which is open too. Returns the new manifest, the
    * sorted chunk paths to keep, the sorted paths to delete (originals only; their siblings
    * follow) and the expired release ids.
    */
@@ -287,6 +297,7 @@ export class RetentionPlanner {
     predecessorManifest,
     predecessorDigest,
     predecessorAborted = false,
+    servingRelease = null,
     now,
     windowDays = 14,
     minPrevious = 2,
@@ -312,7 +323,12 @@ export class RetentionPlanner {
     if (prior.some(entry => entry.release === currentEntry.release)) {
       throw new Error(`release ${currentEntry.release} is already in the predecessor manifest`);
     }
-    const previous = RetentionPlanner.#closeReplaced(prior, predecessorAborted, nowMs);
+    const previous = RetentionPlanner.#closeReplaced(
+      prior,
+      predecessorAborted,
+      servingRelease,
+      nowMs
+    );
 
     // An open entry still serves, so it ranks as the most recent one.
     const endOf = entry =>
@@ -361,7 +377,7 @@ export class RetentionPlanner {
     return RetentionManifest.parse(predecessorManifest).entries;
   }
 
-  static #closeReplaced(prior, aborted, nowMs) {
+  static #closeReplaced(prior, aborted, servingRelease, nowMs) {
     const predecessor = prior.at(-1);
     if (aborted && predecessor?.endOfService !== null) {
       throw new Error('the predecessor manifest has no open entry to mark as aborted');
@@ -370,6 +386,9 @@ export class RetentionPlanner {
     return prior.map(entry => {
       if (entry === predecessor) {
         return { ...entry, abortedBeforeUserWeight: entry.abortedBeforeUserWeight || aborted };
+      }
+      if (entry.release === servingRelease) {
+        return { ...entry, endOfService: null };
       }
       return entry.endOfService === null ? { ...entry, endOfService } : entry;
     });
@@ -605,7 +624,7 @@ export class ServedRootBuilder {
    * of that last rename removes the published root again, so the two appear together or not
    * at all. A failed build removes its own staging directory and manifest file, and the next
    * build sweeps the staging directories an interrupted one left. Throws on unusable input and returns `{errors, manifest, listing,
-   * plan}`; a non-empty `errors` means no manifest was written and no root was published.
+   * bytes, plan}`; a non-empty `errors` means no manifest was written and no root was published.
    */
   static build({
     outDir,
@@ -617,6 +636,7 @@ export class ServedRootBuilder {
     policy,
     routes,
     predecessor = null,
+    servingRelease = null,
     requireSiblings = false,
   }) {
     const out = path.resolve(outDir);
@@ -644,6 +664,7 @@ export class ServedRootBuilder {
       predecessorManifest: predecessor === null ? null : predecessor.manifest,
       predecessorDigest: predecessor === null ? null : predecessor.digest,
       predecessorAborted: predecessor === null ? false : predecessor.aborted,
+      servingRelease,
       now,
     });
 
@@ -655,6 +676,7 @@ export class ServedRootBuilder {
     // mkdtemp makes the directory 0700; the modes are fixed explicitly after the copy.
     let errors;
     let listing;
+    let bytes;
     try {
       for (const value of kept) {
         Fs.copy(path.join(out, value), path.join(staging, value));
@@ -668,6 +690,7 @@ export class ServedRootBuilder {
 
       Fs.normalizeModes(staging);
       listing = Fs.walk(staging);
+      bytes = listing.reduce((sum, value) => sum + fs.statSync(path.join(staging, value)).size, 0);
       errors = ListingVerifier.verify({
         listing,
         allowListedCurrent: currentOriginals,
@@ -697,7 +720,7 @@ export class ServedRootBuilder {
       fs.rmSync(staging, { recursive: true, force: true });
       fs.rmSync(manifestStaged, { force: true });
     }
-    return { errors, manifest: plan.manifest, listing, plan };
+    return { errors, manifest: plan.manifest, listing, bytes, plan };
   }
 
   /**
@@ -752,6 +775,7 @@ const VALUE_OPTIONS = Object.freeze([
   'predecessor',
   'predecessor-manifest',
   'predecessor-digest',
+  'serving-release',
   'now',
   'policy',
   'routes',
@@ -766,7 +790,7 @@ const PREDECESSOR_OPTIONS = Object.freeze([
 export const USAGE =
   'usage: build-served-root.mjs <out> <dest> --manifest <file> --release <id> ' +
   '--release-date <iso> [--predecessor <dir> --predecessor-manifest <file> ' +
-  '--predecessor-digest <sha256> [--predecessor-aborted]] ' +
+  '--predecessor-digest <sha256> [--predecessor-aborted]] [--serving-release <commit>] ' +
   '[--now <iso>] [--policy <file>] [--routes <file>] [--require-siblings]';
 
 export class CliArguments {
@@ -810,6 +834,10 @@ export class CliArguments {
     if (hasPredecessor && !IMAGE_DIGEST.test(values.get('predecessor-digest'))) {
       throw new Error('--predecessor-digest must be a sha256 digest');
     }
+    const servingRelease = values.get('serving-release') ?? null;
+    if (servingRelease !== null && !COMMIT_SHA.test(servingRelease)) {
+      throw new Error('--serving-release must be a full commit SHA');
+    }
     return {
       outDir: positional[0],
       destDir: positional[1],
@@ -820,6 +848,7 @@ export class CliArguments {
       policyPath: values.get('policy') ?? null,
       routesPath: values.get('routes') ?? null,
       requireSiblings: flags.has('require-siblings'),
+      servingRelease,
       predecessor: hasPredecessor
         ? {
             dir: values.get('predecessor'),
@@ -851,6 +880,7 @@ export class ServedRootCli {
         policy: ServedRootCli.#json(path.resolve(cwd, args.policyPath ?? defaultPolicyPath)),
         routes: ServedRootCli.#json(path.resolve(cwd, args.routesPath ?? defaultRoutesPath)),
         requireSiblings: args.requireSiblings,
+        servingRelease: args.servingRelease,
         predecessor:
           args.predecessor === null
             ? null
@@ -871,11 +901,32 @@ export class ServedRootCli {
           `served root ready: ${result.listing.length} files, ${retained} retained ` +
             `release(s), ${result.plan.expired.length} expired, ` +
             `${result.plan.deletePaths.length} chunk path(s) pruned`,
+          ...ServedRootCli.#warnings(result, args.servingRelease),
         ],
       };
     } catch (error) {
       return { code: 1, lines: [Annotation.error(error.message)] };
     }
+  }
+
+  /** What a successful build should still tell its reader. */
+  static #warnings({ manifest, bytes }, servingRelease) {
+    const builds = manifest.entries.length;
+    const warnings = [];
+    if (builds > LARGE_ROOT.builds || bytes > LARGE_ROOT.bytes) {
+      warnings.push(
+        `the image holds the chunks of ${builds} builds, ${Math.round(bytes / 1e6)} MB in all; ` +
+          `expected at most ${LARGE_ROOT.builds} builds and ${LARGE_ROOT.bytes / 1e6} MB. ` +
+          'No chunk was dropped (docs/serving.md, "The predecessor of a published image")'
+      );
+    }
+    if (servingRelease !== null && !manifest.entries.some(e => e.release === servingRelease)) {
+      warnings.push(
+        `prod serves ${servingRelease}, whose chunks the predecessor image does not hold: ` +
+          'an open page of that release can miss a chunk once this image serves'
+      );
+    }
+    return warnings.map(warning => Annotation.warning(warning));
   }
 
   static #json(file) {

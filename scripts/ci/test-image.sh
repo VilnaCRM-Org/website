@@ -104,6 +104,11 @@ check "/sw.js is not stored by a cache" "no-store" \
 # The release flow of bootstrap-infrastructure reads the running commit here, so no copy may answer.
 check "/version.json is not stored by a cache" "no-store" \
   "$(curl -fsS --max-time 10 -o /dev/null -w '%header{cache-control}' "$direct/version.json")"
+# The server compresses nothing itself, so a script without its copies leaves at full size.
+for encoding in br gzip; do
+  check "/ is sent as $encoding" "$encoding" "$(curl -fsS --max-time 10 -o /dev/null \
+    -H "Accept-Encoding: $encoding" -w '%header{content-encoding}' "$direct/")"
+done
 check "GET /nope is 404" "404" "$(status /nope)"
 check "a missing hashed chunk is 404" "404" "$(status /_next/static/chunks/nope.js)"
 
@@ -124,8 +129,8 @@ runtime_config=/layout/runtime-config.js
 check "without a mount the runtime config is 404" "404" "$(status "$runtime_config")"
 baked="$(find "$workdir/website/site/layout" -name 'runtime-config.js*')"
 check "no copy of the runtime config is baked" "" "$baked"
-# The e2e and visual suites mount their own copy of this file (docker-compose.test.yml). The server
-# would prefer a compressed copy, so those suites would silently read the published one.
+# The suites mount their own copy of this file (docker-compose.test.yml). The server would prefer a
+# compressed copy, so they would silently read the published one.
 baked="$(find "$workdir/website/site" -maxdepth 1 -name 'swagger-schema.json.*')"
 check "no compressed copy of swagger-schema.json hides the mount of the suites" "" "$baked"
 printf '/* mounted runtime config */\n' > "$workdir/runtime-config.js"

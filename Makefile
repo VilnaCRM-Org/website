@@ -209,8 +209,8 @@ LHCI_CONFIG_DESKTOP         = --config=lighthouserc.desktop.js
 LHCI_CONFIG_MOBILE          = --config=lighthouserc.mobile.js
 LHCI_DESKTOP_SERVE          = $(LHCI_CONFIG_DESKTOP) $(SERVE_CMD)
 LHCI_MOBILE_SERVE           = $(LHCI_CONFIG_MOBILE) $(SERVE_CMD)
-# The host Lighthouse path emits the gitignored swagger schema itself and refuses an
-# export that lacks it (issue 498); see the host LHCI_RUN below for why.
+# Under HOST_STACK=1 Lighthouse builds its own export: that path emits the gitignored swagger
+# schema itself and refuses an export that lacks it (issue 498); see LHCI_RUN below for why.
 LHCI_SWAGGER_SCHEMA         = out/swagger-schema.json
 LHCI_PATCH_SWAGGER          = env NEXT_PUBLIC_API_BASE_URL=$(SWAGGER_SERVER_URL) node scripts/patchSwaggerServer.mjs
 LHCI_REQUIRE_SCHEMA         = { test -s $(LHCI_SWAGGER_SCHEMA) || { \
@@ -317,12 +317,15 @@ PLAYWRIGHT_DOCKER_CMD       = $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) exec
 # one variable instead of every call site.
 PLAYWRIGHT_EXEC             = $(PLAYWRIGHT_DOCKER_CMD)
 PLAYWRIGHT_TEST             = $(PLAYWRIGHT_EXEC) sh -c
-# The e2e and visual suites open the image that is published (`web`, start-suite-image); the
-# accessibility scans stay on the `serve` stack of PLAYWRIGHT_EXEC. SITE_SERVER tells the specs
-# which server answers, because only the image answers an unknown path with the generated 404.
+# Every Playwright suite opens the image that is published (`web`, start-suite-image). SITE_SERVER
+# tells the specs which server answers, because only the image answers an unknown path with the
+# generated 404.
 SUITE_IMAGE_URL             = http://web:8080
 SUITE_IMAGE_HOST_URLS       = http://127.0.0.1:3002 http://127.0.0.1:3003
 SUITE_IMAGE_DIR             = .suite-image
+# The published image with the settings that prod starts with (`web-launch`). Lighthouse audits it
+# from the Chrome of the host; `localhost` makes the page a secure context, as https does in prod.
+LAUNCH_IMAGE_URL            = http://localhost:3003
 SUITE_IMAGE_WAIT_TRIES      ?= 60
 PLAYWRIGHT_SUITE_EXEC       = $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) exec \
                               -e NEXT_PUBLIC_API_BASE_URL=$(SUITE_IMAGE_URL) -e SITE_SERVER=image playwright
@@ -400,9 +403,6 @@ ifeq ($(EXEC_MODE),container)
     # does bypass Docker — otherwise the escape hatch would still need a daemon.
     DEV_PREREQ              = ensure-dev
     STORYBOOK_START         = $(STORYBOOK_BIN) dev -p $(STORYBOOK_PORT) --host 0.0.0.0
-    LHCI_RUN                = $(MAKE) start-prod && $(LHCI)
-    LHCI_DESKTOP            = $(LHCI_RUN) $(LHCI_CONFIG_DESKTOP)
-    LHCI_MOBILE             = $(LHCI_RUN) $(LHCI_CONFIG_MOBILE)
 else ifeq ($(EXEC_MODE),host)
     PM_EXEC                 =
     PM_EXEC_ENV             = env
@@ -410,14 +410,6 @@ else ifeq ($(EXEC_MODE),host)
     DEV_PREREQ              =
     NEXT_DEV_CMD            = $(NEXT_BIN) dev
     STORYBOOK_START         = $(STORYBOOK_BIN) dev -p $(STORYBOOK_PORT)
-    # performance-testing.yml audits through this branch. public/swagger-schema.json
-    # is gitignored and only the Dockerfile build used to write it, so a host export
-    # shipped none and /swagger was audited in its failed-to-load state (issue 498).
-    # Patch before the build, with the server URL the container build bakes, and
-    # refuse to start LHCI on an export that still has no schema.
-    LHCI_RUN                = $(LHCI_PATCH_SWAGGER) && $(NEXT_BUILD_CMD) && $(LHCI_REQUIRE_SCHEMA) && $(LHCI)
-    LHCI_DESKTOP            = $(LHCI_RUN) $(LHCI_DESKTOP_SERVE)
-    LHCI_MOBILE             = $(LHCI_RUN) $(LHCI_MOBILE_SERVE)
 else
     $(error EXEC_MODE must be 'container' or 'host' (got '$(EXEC_MODE)'))
 endif
@@ -513,6 +505,11 @@ $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) up -d$(SUITE_WEB_BUILD) --force-re
 $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) up -d --no-build --force-recreate web-launch
 @$(MAKE) --no-print-directory wait-for-suite-image
 endef
+# Lighthouse runs on the host's Chrome in either EXEC_MODE, and audits the published image.
+LHCI_RUN                    = $(MAKE) start-launch-image && \
+                              env NEXT_PUBLIC_PROD_HOST_API_URL=$(LAUNCH_IMAGE_URL) $(LHCI)
+LHCI_DESKTOP                = $(LHCI_RUN) $(LHCI_CONFIG_DESKTOP)
+LHCI_MOBILE                 = $(LHCI_RUN) $(LHCI_CONFIG_MOBILE)
 STOP_PROD_CMD               = $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) --profile suite-image down
 # The leading `+` is load-bearing: make only auto-detects a recursive invocation
 # from a literal `$(MAKE)` in the recipe text, and this one arrives through a
@@ -539,6 +536,12 @@ ifeq ($(HOST_STACK), 1)
     START_PROD_CMD          = $(HOST_STACK_CMD) start
     STOP_PROD_CMD           = $(HOST_STACK_CMD) stop
     MEMLEAK_RUN             = $(HOST_STACK_CMD) memlab
+    # public/swagger-schema.json is gitignored, so a bare host export ships none and /swagger was
+    # audited in its failed-to-load state (issue 498). Patch before the build, with the server URL
+    # the container build bakes, and refuse to start LHCI on an export that still has no schema.
+    LHCI_RUN                = $(LHCI_PATCH_SWAGGER) && $(NEXT_BUILD_CMD) && $(LHCI_REQUIRE_SCHEMA) && $(LHCI)
+    LHCI_DESKTOP            = $(LHCI_RUN) $(LHCI_DESKTOP_SERVE)
+    LHCI_MOBILE             = $(LHCI_RUN) $(LHCI_MOBILE_SERVE)
     PLAYWRIGHT_INSTALL_CMD  = $(HOST_STACK_CMD) browsers
     # Baselines are produced in mcr.microsoft.com/playwright:v1.63.0-jammy and
     # Playwright runs with no maxDiffPixels, so host font rasterization would
@@ -568,7 +571,7 @@ run-e2e-shard               = $(PLAYWRIGHT_SUITE_TEST) "$(PLAYWRIGHT_BIN) test $
 VISUAL_SHARD_INDEX          ?= 1
 VISUAL_SHARD_TOTAL          ?= 1
 run-visual-shard            = $(PLAYWRIGHT_SUITE_TEST) "$(PLAYWRIGHT_BIN) test $(TEST_DIR_VISUAL) --shard=$(VISUAL_SHARD_INDEX)/$(VISUAL_SHARD_TOTAL)"
-run-a11y                    = $(PLAYWRIGHT_TEST) "$(PLAYWRIGHT_BIN) test $(TEST_DIR_A11Y)"
+run-a11y                    = $(PLAYWRIGHT_SUITE_TEST) "$(PLAYWRIGHT_BIN) test $(TEST_DIR_A11Y)"
 # Burn-in: repeat each spec with retries off so a flake surfaces as a partial failure. The
 # JSON report goes to its own top-level directory so it neither overwrites the shard run's
 # report nor gets swept up by a recursive walk of test-results.
@@ -1371,9 +1374,8 @@ test-visual-update: $(VISUAL_UPDATE_DEPS) ## Update Playwright visual snapshots
 
 # K6 has no host equivalent: the runner is a container image built by xk6 with a
 # compiled Go extension, and it addresses the site by its Compose service name.
-# Under HOST_STACK=1 `start-prod` would bring up the host server instead, and the
-# run would then hang in the Docker-only `wait-for-prod-health` before K6 failed
-# to resolve `prod`. Refuse up front rather than time out.
+# Under HOST_STACK=1 `start-suite-image` would bring up the host server instead, and
+# K6 would then fail to resolve `web`. Refuse up front rather than after a build.
 require-docker-stack: ## Fail fast when a Docker-only target is invoked under HOST_STACK=1
 	@if [ "$(HOST_STACK)" = "1" ]; then \
 		echo "❌ $(or $(firstword $(MAKECMDGOALS)),this target) is Docker-only: the K6 runner is a"; \
@@ -1391,7 +1393,7 @@ test-a11y-components: ## Run the jest-axe component accessibility scans (TEST_EN
 	# enforced where it belongs, on the full test-unit-client run.
 	$(UNIT_TESTS) TEST_ENV=client $(JEST_BIN) $(JEST_FLAGS) --coverage=false $(TEST_A11Y_COMPONENT_SPEC)
 
-test-a11y-routes: start-prod ## Start production and run the axe route scans (Playwright)
+test-a11y-routes: start-suite-image ## Start production and run the axe route scans (Playwright)
 	$(run-a11y)
 
 create-network: ## Create the external Docker network if it doesn't exist
@@ -1409,8 +1411,16 @@ create-network: ## Create the external Docker network if it doesn't exist
 start-prod: $(START_PROD_DEPS) ## Build image and start container in production mode
 	$(START_PROD_CMD)
 
-start-suite-image: start-prod ## Start production, then the published image that the e2e and visual suites open (http://127.0.0.1:3002)
+start-suite-image: start-prod ## Start production, then the published image that the browser and load suites open (http://127.0.0.1:3002)
 	$(START_SUITE_IMAGE_CMD)
+
+# Lighthouse needs neither the `prod` container nor the mocks: the settings of the launch are a
+# committed file, and the image's own /swagger-schema.json stays in place.
+start-launch-image: create-network $(ECR_MIRROR_PREREQ) ## Build the published image and start it alone with the settings of prod, for Lighthouse (http://localhost:3003)
+	bash scripts/ci/write-suite-image-mounts.sh --launch "$(SUITE_IMAGE_DIR)"
+	$(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) build web
+	$(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) up -d --no-build --force-recreate web-launch
+	@$(MAKE) --no-print-directory wait-for-suite-image SUITE_IMAGE_HOST_URLS=http://127.0.0.1:3003
 
 # The runtime config is a 404 without its mount, so this answer proves the server and the mount.
 wait-for-suite-image: ## Wait until the published image serves its mounted runtime config
@@ -1664,10 +1674,10 @@ test-bats: ## Run Bats coverage for Makefile shell flows and CI helper scripts
 	DOCKER_COMPOSE_MEMLEAK_FILE=docker-compose.memory-leak.yml \
 	$(BATS_BIN) --formatter $(BATS_FORMATTER) -r tests/bats
 
-test-memory-leak: start-prod ## This command executes memory leaks tests using Memlab library.
+test-memory-leak: start-suite-image ## This command executes memory leaks tests using Memlab library.
 	$(MEMLEAK_RUN)
 
-memory-leak-dind: start-prod $(ECR_MIRROR_PREREQ) ## Run Memlab tests in isolated compose project (DIND safe)
+memory-leak-dind: start-suite-image $(ECR_MIRROR_PREREQ) ## Run Memlab tests in isolated compose project (DIND safe)
 	@echo "🧪 Starting memory leak test environment (isolated project)..."
 	$(DOCKER_COMPOSE) -p memleak $(DOCKER_COMPOSE_MEMLEAK_FILE) up -d --wait --build $(MEMLEAK_SERVICE)
 	@echo "🧹 Cleaning up previous memory leak results..."
@@ -1775,11 +1785,10 @@ all: build ## Default aggregate target to build the project
 
 clean: down ## Clean up running containers and artifacts
 
-load-tests: require-docker-stack start-prod wait-for-prod-health ## This command executes load tests using K6 library. Note: The target host is determined by the service URL
-                       ## using $(NEXT_PUBLIC_PROD_PORT), which maps to the production service in Docker Compose.
+load-tests: require-docker-stack start-suite-image ## Run the K6 load tests against the published image (host and port: src/test/load/config.json.dist)
 	$(LOAD_TESTS_RUN)
 
-load-tests-swagger: require-docker-stack start-prod wait-for-prod-health ## Execute comprehensive load tests for the Swagger page. Use environment variables to run specific scenarios:
+load-tests-swagger: require-docker-stack start-suite-image ## Execute comprehensive load tests for the Swagger page. Use environment variables to run specific scenarios:
                        ## run_smoke=true, run_average=true, run_stress=true, run_spike=true. If none set, runs all scenarios.
 	$(LOAD_TESTS_RUN_SWAGGER)
 
@@ -1787,7 +1796,7 @@ test-load: load-tests ## Alias for load-tests (CRM-style naming): run K6 homepag
 
 test-load-swagger: load-tests-swagger ## Alias for load-tests-swagger (CRM-style naming): run K6 Swagger load tests
 
-lighthouse-desktop: ## Run a Lighthouse audit using desktop viewport settings to evaluate performance and best practices
+lighthouse-desktop: ## Run a Lighthouse audit of the published image using desktop viewport settings to evaluate performance and best practices
 	$(LHCI_DESKTOP)
 
 lighthouse-desktop-dind: ## Run Lighthouse desktop audit in DIND mode using prod container with explicit Chrome configuration
@@ -1795,7 +1804,7 @@ lighthouse-desktop-dind: ## Run Lighthouse desktop audit in DIND mode using prod
 	$(LHCI_DIND_BIN) --config=lighthouserc.desktop.js $(LHCI_DIND_COMMON)
 	@echo "✅ Lighthouse desktop DIND tests completed"
 
-lighthouse-mobile: ## Run a Lighthouse audit using mobile viewport settings to evaluate mobile UX and performance
+lighthouse-mobile: ## Run a Lighthouse audit of the published image using mobile viewport settings to evaluate mobile UX and performance
 	$(LHCI_MOBILE)
 
 lighthouse-mobile-dind: ## Run Lighthouse mobile audit in DIND mode using prod container with explicit Chrome configuration

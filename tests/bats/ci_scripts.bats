@@ -50,7 +50,7 @@ setup() {
   reset_command_log
   run_ci_script "$script_path" test-load
   [ "$status" -eq 0 ]
-  assert_log_contains 'make start-prod'
+  assert_log_contains 'make start-suite-image'
   assert_log_contains 'make build-k6'
   assert_log_contains 'make create-k6-helper-container-dind K6_HELPER_NAME=website-k6-helper'
   assert_log_contains 'make run-load-tests-dind K6_HELPER_NAME=website-k6-helper'

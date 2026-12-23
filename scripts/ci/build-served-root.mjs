@@ -6,7 +6,8 @@
  *
  * Usage: `node scripts/ci/build-served-root.mjs <out> <dest> --manifest <file> --release <id>
  * --release-date <iso> [--predecessor <dir> --predecessor-manifest <file>
- * --predecessor-digest <sha256> [--predecessor-aborted]] [--now <iso>]`.
+ * --predecessor-digest <sha256> [--predecessor-aborted]] [--serving-release <commit>]
+ * [--now <iso>]`.
  * Exits non-zero with `::error::` lines when the listing is wrong. The rules and the full
  * option list live in the importable `./served-root.mjs`; this file only supplies the
  * process, the clock and the repository-relative defaults.

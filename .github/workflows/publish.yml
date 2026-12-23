@@ -44,6 +44,7 @@ jobs:
     outputs:
       build-contexts: ${{ steps.inputs.outputs.build-contexts }}
       digest-arg: ${{ steps.inputs.outputs.digest-arg }}
+      serving-arg: ${{ steps.serving.outputs.serving-arg }}
     env:
       # Same pin as in the job `smoke`.
       COSIGN_VERSION: 3.1.6
@@ -100,6 +101,16 @@ jobs:
             exit 1
           }
 
+      # Prod can hold an older release for weeks, or go back to one. No build sees that in the
+      # repository, so the public site is asked. No answer only means that nothing extra is kept.
+      - name: Read the release that prod serves
+        id: serving
+        run: |
+          set -euo pipefail
+          commit="$(./scripts/ci/serving-release.sh)"
+          [ -n "$commit" ] || exit 0
+          echo "serving-arg=SERVING_RELEASE=${commit}" >> "$GITHUB_OUTPUT"
+
   publish:
     name: Build, sign and push
     needs: predecessor
@@ -118,6 +129,7 @@ jobs:
       build-args: |
         COMMIT_SHA=${{ github.sha }}
         ${{ needs.predecessor.outputs.digest-arg }}
+        ${{ needs.predecessor.outputs.serving-arg }}
       build-contexts: ${{ needs.predecessor.outputs.build-contexts }}
     # The key exists only in this repository's environment `publish`, which admits only `main` and
     # which the org workflow's job enters. Never create these two as repository or organisation

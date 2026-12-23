@@ -93,7 +93,7 @@ run_visual_tests_dind() {
 
 run_load_tests_dind() {
     setup_docker_network
-    make start-prod
+    make start-suite-image
     make build-k6
     k6_helper_container="website-k6-helper"
     make create-k6-helper-container-dind K6_HELPER_NAME="$k6_helper_container"

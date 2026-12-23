@@ -40,6 +40,8 @@ export interface PlanInput {
   predecessorDigest: string | null;
   /** Marks the predecessor's own entry as aborted before any user weight. */
   predecessorAborted?: boolean;
+  /** The release that prod still serves; its entry is open for this build. */
+  servingRelease?: string | null;
   now: string;
   windowDays?: number;
   minPrevious?: number;
@@ -73,12 +75,15 @@ export interface BuildInput {
   routes: unknown;
   predecessor?: PredecessorInput | null;
   requireSiblings?: boolean;
+  servingRelease?: string | null;
 }
 
 export interface BuildResult {
   errors: string[];
   manifest: RetentionManifestDocument;
   listing: string[];
+  /** The size of every file of the served root together. */
+  bytes: number;
   plan: RetentionPlan;
 }
 
@@ -92,6 +97,7 @@ export interface ParsedArguments {
   policyPath: string | null;
   routesPath: string | null;
   requireSiblings: boolean;
+  servingRelease: string | null;
   predecessor: {
     dir: string;
     manifestPath: string;
