@@ -144,17 +144,6 @@ setup() {
   [ "$(jq -r '.jobs.probe.env.SITE_URL' "$DOC")" = "\${{ vars.PRODUCTION_SITE_URL || '${expected}' }}" ]
 }
 
-@test "probes the www host that the prod route serves" {
-  local hosts
-  hosts="$(node -e '
-    const yaml = require(process.argv[1] + "/node_modules/js-yaml");
-    const text = require("fs").readFileSync(process.argv[1] + "/deploy/chart/values-prod.yaml", "utf8");
-    process.stdout.write(yaml.load(text)["vilna-service"].httpRoute.hostnames.join("\n"));
-  ' "$PROJECT_ROOT")"
-  grep -qxF "$(jq -r '.jobs.probe.env.WWW_SITE_URL | ltrimstr("https://")' "$DOC")" <<< "$hosts"
-  [[ "$(jq -r '.jobs.probe.env.WWW_SITE_URL' "$DOC")" == https://www.* ]]
-}
-
 # --- The probes ------------------------------------------------------------------------
 
 @test "runs both probe scripts against the origin, and both are executable" {
@@ -163,7 +152,7 @@ setup() {
   negative="$(jq -r '.jobs.probe.steps[] | select(.id == "negative") | .run' "$DOC")"
   [ "$(grep -c 'uptime-check.sh' <<< "$positive")" -eq 2 ]
   grep -qxF './scripts/ci/uptime-check.sh "$SITE_URL" || rc=1' <<< "$positive"
-  grep -qxF './scripts/ci/uptime-check.sh "$WWW_SITE_URL" || rc=1' <<< "$positive"
+  grep -qxF './scripts/ci/uptime-check.sh "${SITE_URL%%://*}://www.${SITE_URL#*://}" || rc=1' <<< "$positive"
   [ "$(tail -n 1 <<< "$positive")" = 'exit "$rc"' ]
   [ "$negative" = './scripts/ci/smoke-response-shape.sh "$SITE_URL"' ]
   # Both are invoked by path, so a lost exec bit is a silent break no YAML

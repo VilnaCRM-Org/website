@@ -54,9 +54,6 @@ jobs:
       # ci-health-alerts.yml, which has no checkout, has failed on exactly that.
       GH_REPO: ${{ github.repository }}
       SITE_URL: ${{ vars.PRODUCTION_SITE_URL || 'https://vilnacrm.com' }}
-      # The same site on its second host. It has its own DNS record and its own listener at the
-      # gateway, so it can be down alone.
-      WWW_SITE_URL: https://www.vilnacrm.com
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,13 +64,14 @@ jobs:
       # that says "the homepage is down" reads differently from one that says
       # "everything is down, including the 404 path", and the second verdict is
       # what tells an operator whether the distribution is gone or one object is.
+      # `www` has its own DNS record and its own listener at the gateway, so it can be down alone.
       - name: Probe the positive path (/ and /swagger) on the apex and www
         id: positive
         continue-on-error: true
         run: |
           rc=0
           ./scripts/ci/uptime-check.sh "$SITE_URL" || rc=1
-          ./scripts/ci/uptime-check.sh "$WWW_SITE_URL" || rc=1
+          ./scripts/ci/uptime-check.sh "${SITE_URL%%://*}://www.${SITE_URL#*://}" || rc=1
           exit "$rc"
 
       - name: Probe the negative path (404 shape)
@@ -115,7 +113,7 @@ jobs:
               --body "Still failing at $(date -u +%Y-%m-%dT%H:%M:%SZ) — ${verdicts}. Run: ${run_url}"
           else
             gh issue create --label uptime-alert --title "$title" \
-              --body "The scheduled synthetic check against ${SITE_URL} and ${WWW_SITE_URL} failed — ${verdicts}. Run: ${run_url}. Start with the incident-response runbook: ${runbook}"
+              --body "The scheduled synthetic check against ${SITE_URL} and its www host failed — ${verdicts}. Run: ${run_url}. Start with the incident-response runbook: ${runbook}"
           fi
 
       - name: Close the uptime incident issue on recovery

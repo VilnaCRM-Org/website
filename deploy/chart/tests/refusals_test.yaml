@@ -80,6 +80,13 @@ tests:
     asserts:
       - failedTemplate: { errorPattern: prod stays off }
 
+  # scripts/ci/test-chart.sh checks that the cache guard would refuse it too.
+  - it: refuses the prod www host alone
+    set:
+      vilna-service.httpRoute.hostnames: [www.vilnacrm.com]
+    asserts:
+      - failedTemplate: { errorPattern: hostnames }
+
   - it: lets test render, where the Cloudflare rule is tried first
     template: templates/cache-guard.yaml
     values:

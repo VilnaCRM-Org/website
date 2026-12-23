@@ -52,8 +52,8 @@ start_origin() {
     sleep 0.1
   done
   [ -n "$port" ]
-  export SITE_URL="http://127.0.0.1:${port}"
-  export WWW_SITE_URL="$SITE_URL"
+  # curl resolves every name under localhost to this machine, so `www.localhost` answers too.
+  export SITE_URL="http://localhost:${port}"
 }
 
 # Run one step the way the runner does (`bash -e`, from the checkout) and print its outcome.
@@ -112,7 +112,7 @@ TITLE='Uptime: the production site is failing its synthetic check'
   [ "$(grep -cx 'create' "$COMMAND_LOG")" -eq 2 ] # the label, then the issue
   grep -qx 'uptime-alert' "$COMMAND_LOG"
   grep -qxF "$TITLE" "$COMMAND_LOG"
-  grep -qF "against ${SITE_URL} and ${WWW_SITE_URL} failed" "$COMMAND_LOG"
+  grep -qF "against ${SITE_URL} and its www host failed" "$COMMAND_LOG"
   grep -qF 'actions/runs/42' "$COMMAND_LOG"
   ! grep -qx 'close' "$COMMAND_LOG"
 }
@@ -132,8 +132,7 @@ TITLE='Uptime: the production site is failing its synthetic check'
 }
 
 @test "a www host that is down alone files the alert" {
-  start_origin <<< "{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
-  export WWW_SITE_URL='http://127.0.0.1:1'
+  start_origin <<< "{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK},\"www\":{}}"
 
   run_workflow
 

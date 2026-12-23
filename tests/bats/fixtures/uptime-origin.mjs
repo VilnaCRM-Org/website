@@ -12,6 +12,9 @@
 // deployed distribution does for a document that is not in the export — so a
 // case that configures only `/` is a case where `/swagger` is missing.
 //
+// Requests to a `www.` host answer from the config's `www` object when it has one, so a case can
+// take that host down alone.
+//
 // Dependency-free (node:http only) so it runs wherever `make test-bats` runs.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -26,8 +29,9 @@ const NOT_FOUND = {
 
 const served = new Map();
 
-function shapesFor(pathname) {
-  const configured = config[pathname];
+function shapesFor(host, pathname) {
+  const site = host.startsWith('www.') ? (config.www ?? config) : config;
+  const configured = site[pathname];
   if (configured === undefined) {
     return [NOT_FOUND];
   }
@@ -36,7 +40,7 @@ function shapesFor(pathname) {
 
 const server = http.createServer((request, response) => {
   const { pathname } = new URL(request.url, 'http://127.0.0.1');
-  const responses = shapesFor(pathname);
+  const responses = shapesFor(request.headers.host, pathname);
   const count = served.get(pathname) ?? 0;
   served.set(pathname, count + 1);
   const shape = responses[Math.min(count, responses.length - 1)];

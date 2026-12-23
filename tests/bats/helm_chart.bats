@@ -33,6 +33,11 @@ case "$1" in
     mkdir -p "$3/charts"
     printf '%s' "${HELM_BUILD_CONTENT:-package}" > "$3/charts/vilna-service-${LIB_VERSION}.tgz"
     ;;
+  template)
+    # The cache guard, which only the renders without the schema are expected to meet.
+    [[ "$*" != *--skip-schema-validation* || "$*" == *"{${UNGUARDED_HOST:-none}}"* ]] ||
+      { echo 'website: prod stays off' >&2; exit 1; }
+    ;;
 esac
 EOF
   chmod +x "$STUB_BIN_DIR/helm"
@@ -83,6 +88,16 @@ run_check() { # run_check [NAME=value ...]
   run_check HELM_PULL_FAILS=1
   [ "$status" -ne 0 ]
   assert_output_contains "cannot pull vilna-service ${LIB_VERSION}"
+}
+
+@test "the check fails when the cache guard misses one of the two prod hosts" {
+  printf '%s\n' "$DIGEST" > "$SANDBOX/deploy/chart/vilna-service.digest"
+  local host
+  for host in vilnacrm.com www.vilnacrm.com; do
+    run_check UNGUARDED_HOST="$host"
+    [ "$status" -ne 0 ]
+    assert_output_contains "the cache guard lets $host render"
+  done
 }
 
 @test "CI accepts neither a local library nor a run without the admission rules" {
