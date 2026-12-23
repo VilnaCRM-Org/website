@@ -1,3 +1,12 @@
+# [1.9.0](https://github.com/VilnaCRM-Org/website/compare/v1.8.0...v1.9.0) (2026-12-23)
+
+
+### Features
+
+* **#556:** run every test suite on the published image ([#598](https://github.com/VilnaCRM-Org/website/issues/598)) ([2a43b00](https://github.com/VilnaCRM-Org/website/commit/2a43b00e4ea0b122d3dfa62d69763e97aebf85d7)), closes [#556](https://github.com/VilnaCRM-Org/website/issues/556)
+
+
+
 # [1.8.0](https://github.com/VilnaCRM-Org/website/compare/v0.3.0...v1.8.0) (2026-12-23)
 
 
@@ -79,15 +88,6 @@
 ### Bug Fixes
 
 * **#253:** add public ecr usage into the dockerfiles ([#254](https://github.com/VilnaCRM-Org/website/issues/254)) ([259c1eb](https://github.com/VilnaCRM-Org/website/commit/259c1eba2a037f1f9e9a56997d058036a4837997)), closes [#253](https://github.com/VilnaCRM-Org/website/issues/253)
-
-
-
-## [0.2.11](https://github.com/VilnaCRM-Org/website/compare/v0.2.10...v0.2.11) (2025-10-16)
-
-
-### Bug Fixes
-
-* **#251:** add public ecr usage to resolve 429 error in the Apollo.Dockerfile ([#252](https://github.com/VilnaCRM-Org/website/issues/252)) ([0319963](https://github.com/VilnaCRM-Org/website/commit/03199634edaee9132aead84e3d94305ff4ccb9aa))
 
 
 
