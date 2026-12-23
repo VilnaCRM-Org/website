@@ -108,6 +108,9 @@ check "/version.json is not stored by a cache" "no-store" \
 for encoding in br gzip; do
   check "/ is sent as $encoding" "$encoding" "$(curl -fsS --max-time 10 -o /dev/null \
     -H "Accept-Encoding: $encoding" -w '%header{content-encoding}' "$direct/")"
+  # Without it a shared cache could send the compressed copy to a client that cannot read it.
+  check "/ as $encoding varies by encoding" "accept-encoding" "$(curl -fsS --max-time 10 -o /dev/null \
+    -H "Accept-Encoding: $encoding" -w '%header{vary}' "$direct/" | tr '[:upper:]' '[:lower:]')"
 done
 check "GET /nope is 404" "404" "$(status /nope)"
 check "a missing hashed chunk is 404" "404" "$(status /_next/static/chunks/nope.js)"

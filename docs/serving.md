@@ -521,10 +521,10 @@ with `Cache-Control: no-store`, because the promotion to prod reads the running 
   builds `linux/amd64,linux/arm64` in one solve and has no `platforms` input. Contabo is x86 and
   arm64 follows in S24.2, so nothing here waits for it, and nothing runs the arm64 image yet. It
   costs little: the site is built once ([Platforms](#platforms)).
-- **A stale predecessor is not refused yet.** `publish.yml` passes the released image as predecessor
-  ([above](#the-predecessor-of-a-published-image)). `release-pr.yml` does not compare it with the
-  current release yet (bootstrap-infrastructure#586). Retention also runs for local and
-  manually staged builds.
+- **A stale predecessor is refused by the platform.** `publish.yml` passes the released image as
+  predecessor ([above](#the-predecessor-of-a-published-image)), and `release-pr.yml` compares it
+  with the current release since bootstrap-infrastructure#884. Its input `allow-stale-predecessor`
+  switches that off for an urgent fix. Retention also runs for local and manually staged builds.
 - **No promote yet.** `release-pr.yml` is on since 2026-12-23 and writes
   `deploy/chart/release.yaml` through a pull request. It looks for published commits by
   itself, so this repository has no release-trigger job (T19.7.10). `promote.yml` is on the org's
@@ -547,12 +547,13 @@ or dependency that blocks it.
   `prod`); all six Dockerfiles off ECR with no exception (`make lint-docker-policy` passes today
   only through recorded `test-only` exceptions); ADR 0014 amendment. _Owner or dependency:_ The
   registry needs an accepted base that carries Node and Go (maintainer decision).
-- **T19.7.3.** The compare-and-swap of the release (it refuses a stale predecessor) and its
-  fake-registry fixture test (current, stale-predecessor, concurrent release PRs). The exact end of
-  service in prod: the build keeps the release that the public site reports
-  ([above](#the-predecessor-of-a-published-image)), but the moment when the last old replica is
-  gone is only in the status of the Argo Rollout. _Owner or dependency:_ Org `release-pr.yml` and
-  `promote.yml` (bootstrap-infrastructure); for the exact moment, a job there with read access to
+- **T19.7.3.** The exact end of service in prod. The build keeps the release that the public site
+  reports ([above](#the-predecessor-of-a-published-image)), but the moment when the last old
+  replica is gone is only in the status of the Argo Rollout. The compare of the predecessor is
+  done: `release-pr.yml` refuses a stale one (bootstrap-infrastructure#884). Its tests cover a
+  current and a stale predecessor, and a release that happened meanwhile. Tests for two concurrent
+  release runs (the workflow has a serialised group) and for the case after a rollback of prod
+  (T19.7.9) are open. _Owner or dependency:_ bootstrap-infrastructure: a job with read access to
   the Rollout that records the time where a build can read it. This repository has no cluster
   credentials, and must not get any.
 - **T19.7.4.** Superseding `release-provenance.yml` and amending ADR 0010. _Owner or dependency:_
