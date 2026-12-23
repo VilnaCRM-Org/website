@@ -711,8 +711,7 @@ STUB
   assert_log_contains 'bun x stryker run'
 }
 
-# T19.11.1: the target replaces the first batch of batch_unit_mutation_lint.sh, so every check of
-# that batch must run.
+# T19.11.1: the target is the one place that runs all four, so none of them may be lost.
 @test "ci-quality runs lint, unit, integration and mutation, in that order" {
   cat > "$STUB_BIN_DIR/jest" <<'STUB'
 #!/usr/bin/env bash
@@ -1853,7 +1852,7 @@ JSON
   [ "$status" -eq 0 ]
   assert_output_contains './scripts/ci/uptime-check.sh "https://example.test"'
   assert_output_contains 'UPTIME_ATTEMPTS="${SMOKE_PROD_ATTEMPTS:-24}" UPTIME_DELAY="${SMOKE_PROD_DELAY:-15}"'
-  assert_output_contains './scripts/ci/smoke-response-shape.sh "https://example.test" --require-branded'
+  assert_output_contains './scripts/ci/smoke-response-shape.sh "https://example.test" --require-branded --strict'
   # The 404 probe runs first so a hanging homepage cannot time the job out before it.
   local shape_line uptime_line
   shape_line="$(printf '%s\n' "$output" | grep -n 'smoke-response-shape.sh' | head -n 1 | cut -d: -f1)"

@@ -17,7 +17,6 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import vm from 'node:vm';
 
 import {
   AllowList,
@@ -312,18 +311,77 @@ describe('AllowList', () => {
     expect(() => new AllowList(bad)).toThrow(message);
   });
 
-  test('mirrors the allow tables of scripts/cloudfront_routing.js', () => {
-    const source = fs.readFileSync(path.join(REPO_ROOT, 'scripts/cloudfront_routing.js'), 'utf8');
-    const context = vm.createContext({ console });
-    vm.runInContext(source, context, { filename: 'scripts/cloudfront_routing.js' });
-    const edge = context as unknown as {
-      ALLOWED_DIRS: Record<string, true>;
-      ALLOWED_FILES: Record<string, true>;
-      ALLOWED_EXTENSIONS: Record<string, true>;
-    };
-    expect([...policy.directories].sort()).toEqual(Object.keys(edge.ALLOWED_DIRS).sort());
-    expect([...policy.files].sort()).toEqual(Object.keys(edge.ALLOWED_FILES).sort());
-    expect([...policy.extensions].sort()).toEqual(Object.keys(edge.ALLOWED_EXTENSIONS).sort());
+  // Every row is a path of the export. scripts/ci/verify-edge-allowlist.mjs proves on every pull
+  // request that the allow-list covers the whole export.
+  test.each([
+    '/index.html',
+    '/en.html',
+    '/404.html',
+    '/favicon.svg',
+    '/supportUkraine.svg',
+    '/vercel.svg',
+    '/swagger.html',
+    '/swagger-schema.json',
+    '/robots.txt',
+    '/sitemap.xml',
+    '/version.json',
+    '/.well-known/security.txt',
+    '/_next/static/chunks/main-0f1e2d.js',
+    '/_next/static/css/8b2c1d.css',
+    '/_next/static/media/tablet.c1e077c2_96.webp',
+    '/_next/static/media/inter.woff2',
+    '/_next/static/media/hero.jpg',
+    '/_next/static/jbV6vmKCu_JUrGFCr7onL/_buildManifest.js',
+    '/en/docs/api.html',
+    '/en/logo.svg',
+    '/images/swagger/lock.svg',
+    '/layout/favicon/favicon.ico',
+    '/layout/favicon/site.webmanifest',
+    '/layout/favicon/browserconfig.xml',
+    '/layout/favicon/32x32.png',
+  ])('serves the export path %s', value => {
+    expect(allowList.isServed(value)).toBe(true);
+  });
+
+  // The fail-closed half (#383): a source map, a dotfile that borrows an allowed extension, its
+  // percent-encoded spelling, a dot segment, and the names of object properties.
+  test.each([
+    '/secret.json',
+    '/.env',
+    '/style.css',
+    '/nested/app.js',
+    '/deep/dir/photo.png',
+    '/a/b',
+    '/blog/post/extra',
+    '/one/two/three',
+    '/en/docs',
+    '/en/.hidden',
+    '/en/.hidden.html',
+    '/images/.env.js',
+    '/_next/.eslintrc.js',
+    '/en/%2Ehidden.html',
+    '/images/%2Eenv.js',
+    '/images/%2eenv.js',
+    '/images/%252Eenv.js',
+    '/_next/%2Eeslintrc.js',
+    '/images/a%2F.env.js',
+    '/images/%zz.js',
+    '/images/../style.css',
+    '/images/./style.css',
+    '/images/',
+    '/_next/static/chunks/main-0f1e2d.js.map',
+    '/_NEXT/static/chunks/main.js',
+    '/Swagger',
+    '/swaggerx',
+    '/about-x',
+    '/about',
+    '/en.html/',
+    '/toString',
+    '/constructor',
+    '/__proto__',
+    'no-leading-slash',
+  ])('fails closed for %s', value => {
+    expect(allowList.isServed(value)).toBe(false);
   });
 });
 
@@ -896,16 +954,24 @@ describe('ServedRoutes', () => {
     ]);
   });
 
-  test('rewrite sources equal the ROUTE_MAP of scripts/cloudfront_routing.js', () => {
-    const source = fs.readFileSync(path.join(REPO_ROOT, 'scripts/cloudfront_routing.js'), 'utf8');
-    const context = vm.createContext({ console });
-    vm.runInContext(source, context, { filename: 'scripts/cloudfront_routing.js' });
-    const edge = context as unknown as { ROUTE_MAP: Record<string, string> };
+  test('the sources and targets of the committed routes are these', () => {
     const served = ServedRoutes.of(routes);
-    expect(served.sources).toEqual(Object.keys(edge.ROUTE_MAP).sort());
-    expect(served.targets).toEqual(
-      [...new Set(Object.values(edge.ROUTE_MAP))].sort().concat('/offline.html').sort()
-    );
+    expect(served.sources).toEqual([
+      '/',
+      '/en',
+      '/en/',
+      '/en/docs/api',
+      '/en/docs/api/',
+      '/swagger',
+      '/swagger/',
+    ]);
+    expect(served.targets).toEqual([
+      '/en.html',
+      '/en/docs/api.html',
+      '/index.html',
+      '/offline.html',
+      '/swagger.html',
+    ]);
   });
 
   test('keeps the document of an unrouted route as a target but gives it no source', () => {

@@ -3,10 +3,10 @@
 How the website is served from a container: the pinned static server, the edge in front
 of it, what the capability spike measured, and how to run the whole stack locally. The
 planning bundle is `specs/546-k8s-static-web-server/`; this page is the in-repo record
-of story S19.3 (issue #552) and the contract that S19.5 and S19.7 build on. The
-CloudFront material of [`edge-routing.md`](edge-routing.md),
-[`security-headers.md`](security-headers.md) and
-[`cdn-cache-strategy.md`](cdn-cache-strategy.md) stays in force until S19.9 retires it.
+of story S19.3 (issue #552) and the contract that S19.5 and S19.7 build on. It replaced the static
+export behind a CDN ([ADR 0020](adr/0020-static-server-behind-the-cluster-gateway.md)). The rules
+themselves are in [`edge-routing.md`](edge-routing.md),
+[`security-headers.md`](security-headers.md) and [`cdn-cache-strategy.md`](cdn-cache-strategy.md).
 
 ## Pieces
 
@@ -224,8 +224,8 @@ hashed paths it references (its chunk index). Pruning takes the union of the ind
 current build and every retained release and deletes only expired paths outside that union, so a
 path shared with a retained release stays. A `.br` or `.gz` sibling follows its original. The
 listing test fails on any path outside the allow-list, the indexes and the siblings. In the
-greenfield build (ADR W-23) the first image holds only its own chunks; the S3 seeding of the
-earlier design is void. S19.7 pulls the predecessor from the lineage head (next section).
+greenfield build (ADR W-23) the first image holds only its own chunks. S19.7 pulls the predecessor
+from the lineage head (next section).
 
 ## The image (S19.7)
 
@@ -610,6 +610,7 @@ make build-out                                        # the export in out/
 make build-served-root                                # the allow-listed copy, .serving/site
 make start-serving                                    # compose up -d --force-recreate
 make test-serving                                     # the spec below, against both layers
+make lint-headers-live                                # header and cache values, both layers
 make stop-serving
 ```
 
@@ -671,3 +672,56 @@ What the spec covers:
   Docker on the host and runs in the build-artifact serving job.
 
 `make test-a11y` scans the generated 404 with axe, contrast included, with no allow-list.
+
+### The live header check
+
+`make lint-headers` reads the policy and the generated files. `make lint-headers-live` asks the running
+server and its edge (`SERVING_DIRECT_URL`, `SERVING_EDGE_URL`; both are needed) and compares each
+answer with `config/security-headers.json` and `config/serving-policy.json`:
+
+- The six headers and the cache class on the home page, on its HEAD, on a hashed asset that the page
+  names, and on the 304 of both.
+- An unknown path, in general and under `/_next/static/`, with GET and HEAD: 404 and the six headers.
+  At the edge also the content type, the cache value, a body for GET and none for HEAD.
+- POST and OPTIONS: refused, the edge answer with the six headers. An `Allow` header is optional (Q9),
+  but must offer no method that changes something.
+
+A layer that does not answer fails the check, and so does a home page without a hashed asset. It runs
+in `build-artifact.yml` against the local stack and in `make test-image` against the built image. It
+does not fit the public site: the cluster gateway removes `Last-Modified`, so there is no 304
+([Pages after a rollback](helm-chart.md#pages-after-a-rollback)).
+
+## What replaced the tests of the old edge functions
+
+Until S19.9 two functions at the CDN chose the file and set the headers, and `src/test/edge/` tested
+them. This table names, for each of their cases, what holds the same rule now (T19.4.3):
+
+- **A**, the allow-list: `src/test/unit/serving/served-root.test.ts`.
+- **G**, the generator: `src/test/unit/serving/serving-config.test.ts`.
+- **L**, a live server and edge: `src/test/serving/serving.spec.ts`.
+- **H**, the header check: `make lint-headers` and `make lint-headers-live`.
+- **n/a**, not applicable: the reason is below the table.
+
+| Case of the old tests                                | What holds it now              |
+| ---------------------------------------------------- | ------------------------------ |
+| The seven route rewrites                             | G, the same seven; L, six      |
+| The 25 served paths of the export                    | A, the same 25                 |
+| The 34 blocked paths                                 | A, the same 34; L, 17 others   |
+| An unexported route (`/about`) is a 404              | A, and `route-manifest.test`   |
+| Every unknown path gets the same 404                 | L, at the edge                 |
+| 404: status, type, body, `max-age=60`                | L and H, the answer; G, values |
+| 404: title, `noindex`, heading, link, colours        | G; `make test-a11y`            |
+| 404: loads no stylesheet and no script               | G                              |
+| 404: every policy header                             | H and L                        |
+| The policy has exactly these six headers             | G, the exact values            |
+| The policy denies every feature that the site lacks  | G, the exact value; H          |
+| Every header on a page, a script and an image        | H; the `**` rule has all paths |
+| A weaker header of the origin is replaced            | H: only `**` may set one       |
+| A request is missing, or its address is not a string | n/a (1)                        |
+| A response is missing, no object, or has no headers  | n/a (1)                        |
+| An error in a function lets the request through      | n/a (2)                        |
+| An error in a function lets the response through     | n/a (2)                        |
+
+1. The server reads the request and writes the answer itself. No code of ours gets either as a value.
+2. No code of ours runs per request, so none can fail there. A configuration that does not parse stops
+   the server at the start, and L proves it.

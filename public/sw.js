@@ -27,13 +27,10 @@
 const CACHE_PREFIX = 'vilnacrm-offline-';
 const CACHE = `${CACHE_PREFIX}v1`;
 
-// Reached as `.html` on purpose, and allow-listed for it. The CloudFront edge function
-// (`scripts/cloudfront_routing.js`) is fail-closed since #383: a URI reaches the origin
-// only via an exact `ROUTE_MAP` route, an exact `ALLOWED_FILES` entry, or an allowed
-// directory plus extension. `/offline` is in neither table, so it is not routable; this
-// document is served by the exact `'/offline.html'` entry there, and moving or renaming it
-// means moving that entry in the same commit. (A dot in the last segment no longer grants
-// anything — that was the pre-#383 default-allow behaviour.) The worker only ever serves
+// Reached as `.html` on purpose, and allow-listed for it in `config/serving-policy.json`. The
+// server is fail-closed: it answers only an exact route, an exact file of the allow-list, or an
+// allowed directory plus extension. `/offline` is none of these and answers 404, so moving or
+// renaming this document means moving its entry in the same commit. The worker only ever serves
 // this from cache inside `respondWith`, so the address bar keeps the URL the visitor
 // actually asked for.
 const OFFLINE_URL = '/offline.html';

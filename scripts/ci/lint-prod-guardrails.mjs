@@ -1,30 +1,26 @@
 #!/usr/bin/env node
 // Production-safety guardrail gate (issues #383, #375, #380 and #571).
 //
-// Nine invariants only ever hold in production, where no PR check watches
+// Seven invariants only ever hold in production, where no PR check watches
 // them, so each has already regressed silently at least once in this class of
 // repo. This gate is hermetic (it reads committed files, never the network) and
-// therefore runs inside `make lint` on every PR:
+// therefore runs inside `make lint` on every PR. The letters B and D belonged to the
+// edge functions that S19.9 removed; B2 and D2 hold the same rules for the server that replaced
+// them:
 //
 //   A. Every privileged workflow (assumes an AWS role, or cuts a release) that
 //      runs on a non-pull-request trigger must be covered by an alert/audit
 //      workflow, so a post-merge failure reaches a human.
-//   B. The CloudFront edge handler must keep its allow-list + synthetic 404 and
-//      must stay pinned inside the 100%-coverage `edge` Jest layer, so it can
-//      never silently degrade into an unconditional origin pass-through.
 //   B2. The static-server configuration (S19.3, WEB-FR-18) must be generated, not
 //      hand-written: every output the generator declares is committed, the generator is
 //      deterministic (two in-memory runs from the committed inputs are byte-identical),
-//      and `jest.config.ts` still pins `scripts/ci/serving-config.mjs` and
-//      `scripts/ci/served-root.mjs` at 100% coverage on their own, so neither rule set can
-//      silently lose its tests.
+//      and `jest.config.ts` still pins `scripts/ci/serving-config.mjs`,
+//      `scripts/ci/served-root.mjs` and `scripts/ci/serving-toml.mjs` at 100% coverage on
+//      their own, and the `edge` layer still collects `public/sw.js` at 100%, so no rule set
+//      can silently lose its tests. The generator refuses a source map, a route in the policy
+//      and a 404 page with another status, so an allow-list that opens up fails here.
 //   C. `next.config.js` must not enable productionBrowserSourceMaps, which
 //      publishes readable application source to the CDN.
-//   D. Every CloudFront Function source must fit the service's 10 KB function
-//      quota, which is not adjustable. The infra repository publishes these files
-//      verbatim from `main`, so an oversized one is rejected at apply time and
-//      the distribution keeps running whatever version it had — which is how the
-//      `/en` rewrite shipped in git and 404'd in production (docs/edge-routing.md).
 //   D2. Every committed generated output equals what the generator emits now (a hand edit
 //      or a stale regeneration is drift), and each is sane in size: the TOML small, the 404
 //      document non-empty and small, and the rewrite and header-rule counts inside the range
@@ -66,7 +62,7 @@
 //      assertion this gate used to hold for them, issue #380 F2) were removed
 //      when the AWS accounts they deployed/ran through were emptied on
 //      2026-12-11; a check phrased the old way (that a workflow starts a
-//      retired CodePipeline) would now fail unconditionally, with nothing left
+//      retired pipeline) would now fail unconditionally, with nothing left
 //      to find. This is the INVERSE: since no workflow is meant to assume an
 //      AWS role any more, reintroducing any of the three files,
 //      `aws-actions/configure-aws-credentials`, a `role-to-assume` input, or
@@ -92,24 +88,19 @@ import { SERVING_INPUTS, SERVING_OUTPUTS, ServingConfigGenerator } from './servi
 
 const WORKFLOW_DIR = '.github/workflows';
 const ACTIONS_DIR = '.github/actions';
-const EDGE_SCRIPT = 'scripts/cloudfront_routing.js';
-const HEADERS_SCRIPT = 'scripts/cloudfront_security_headers.js';
+const EDGE_LAYER_SCRIPT = 'public/sw.js';
 const JEST_CONFIG = 'jest.config.ts';
 
-// AWS documents the quota as "10 KB" without saying which kilobyte it means, so
-// the stricter reading is the one enforced: 10,000 bytes of UTF-8 source, which is
-// what the API receives. Comments count — the file is uploaded as written.
-const CLOUDFRONT_FUNCTION_MAX_BYTES = 10_000;
-const CLOUDFRONT_FUNCTIONS = [EDGE_SCRIPT, HEADERS_SCRIPT];
 const NEXT_CONFIG = 'next.config.js';
 
-// Assertions B2 and D2 (S19.3). The two modules whose 100% coverage is pinned path by path in
+// Assertions B2 and D2 (S19.3). The modules whose 100% coverage is pinned path by path in
 // jest.config.ts, and the size envelope of the generated outputs. The envelope is generous on
 // purpose (the committed TOML is about 2.5 KB with 13 rewrites and 4 header rules): it exists
 // to catch a truncated, emptied or runaway file, not to police ordinary growth of the policy.
 const SERVING_COVERAGE_MODULES = [
   './scripts/ci/serving-config.mjs',
   './scripts/ci/served-root.mjs',
+  './scripts/ci/serving-toml.mjs',
 ];
 const SERVING_TOML_MAX_BYTES = 16_384;
 const SERVING_HTML_MAX_BYTES = 4_096;
@@ -200,7 +191,7 @@ function loadWorkflows() {
       } catch (error) {
         // An unparseable workflow must be a reported failure, not a stack trace:
         // a duplicate key or bad indent would otherwise crash the gate and take
-        // assertions B and C down with it, hiding unrelated regressions.
+        // the other assertions down with it, hiding unrelated regressions.
         fail(
           'A',
           `${WORKFLOW_DIR}/${file} is not valid YAML, so its privileges cannot be audited: ` +
@@ -350,7 +341,7 @@ function assumesAwsRole(step) {
   return assumesAwsRoleDirectly(step) || /^\.\/\.github\/actions\//.test(usesOf(step));
 }
 
-// Assertion D's step set: the job's own steps plus those of every local action
+// Assertion E's step set: the job's own steps plus those of every local action
 // it calls, followed transitively. A local `uses:` with no readable action
 // metadata is returned separately so the caller can fail closed on it instead
 // of treating the unreadable action as one that assumes nothing.
@@ -734,102 +725,21 @@ function assertCredentialsMaskedBeforePersisting(workflows, localActions) {
   });
 }
 
-// The behavioural contract (which URIs 404) is owned by the 100%-coverage edge
-// Jest layer, which vm-loads this exact file. What that layer structurally
-// cannot assert about itself is the shape below: that the allow-list maps are
-// still immutable and that the handler still fails closed instead of ending in
-// an unconditional origin pass-through.
-// The semicolon is optional (ASI makes a bare `return request` valid) and a
-// trailing comment must not hide the fallthrough, so comments are stripped
-// before this is applied rather than being tolerated by the pattern.
-const ORIGIN_PASSTHROUGH_TAIL = /return\s+request(?:\.uri)?\s*;?$/;
-
-// The handler dereferences all four tables, so every one of them is load-bearing.
-const REQUIRED_EDGE_TABLES = ['ROUTE_MAP', 'ALLOWED_DIRS', 'ALLOWED_FILES', 'ALLOWED_EXTENSIONS'];
-
 // Line and block comments only — enough to normalise a tail like
-// `return request; // TODO` without pulling in a JS parser for one assertion.
+// `lines: 100, // TODO` without pulling in a JS parser for one assertion.
 function stripComments(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\r\n]*/g, '');
 }
 
-function assertEdgeAllowListIntact() {
-  const source = readIfPresent(EDGE_SCRIPT);
-  if (source === null) {
-    fail('B', `${EDGE_SCRIPT} is missing; the production edge routing contract is unenforceable.`);
-    return;
-  }
-
-  // Every structural check below runs on a comment-stripped copy. A comment can
-  // otherwise both hide a violation (`map/* x */: true`) and break an extraction
-  // (a `})` inside a comment ends the table capture early), and a commented-out
-  // declaration must not count as a live one.
-  const code = stripComments(source);
-
-  // `var|let|const`: the file is ES5.1 today, but a later edit to `const` must not
-  // silently drop the ALLOWED_* tables out of this audit and take the
-  // immutability check with them.
-  const maps = [
-    ...code.matchAll(/(?:var|let|const)\s+(ROUTE_MAP|ALLOW(?:ED)?_[A-Z0-9_]+)\s*=\s*(\S+)/g),
-  ];
-  // Deleting a table is as dangerous as unfreezing one: the file is `'use strict'`,
-  // so the reads left behind in the handler throw a ReferenceError inside the try
-  // and the catch turns that into the unconditional origin pass-through this
-  // assertion exists to prevent. Checking only ROUTE_MAP left three tables open.
-  REQUIRED_EDGE_TABLES.forEach(table => {
-    if (maps.some(([, name]) => name === table)) return;
-    fail(
-      'B',
-      `${EDGE_SCRIPT} no longer declares the ${table} allow-list, but the handler still ` +
-        'reads it. The missing binding throws and the catch falls through to the origin.'
-    );
-  });
-  maps
-    .filter(([, , initialiser]) => !initialiser.startsWith('Object.freeze('))
-    .forEach(([, name]) => {
-      fail('B', `${EDGE_SCRIPT}: ${name} is not Object.freeze()d; the allow-list is mutable.`);
-    });
-
-  if (!/statusCode:\s*404/.test(code)) {
-    fail('B', `${EDGE_SCRIPT} no longer builds a synthetic 404 response for unknown paths.`);
-  }
-
-  // `map` in the extension table would publish browser source maps through the
-  // edge even while next.config.js keeps them off — the routing policy forbids it
-  // outright, so it is asserted here rather than left to review.
-  const extensionTable = /ALLOWED_EXTENSIONS\s*=\s*Object\.freeze\(\{([\s\S]*?)\}\)/.exec(code);
-  if (extensionTable && /(^|[\s{,'"])map\s*:/.test(extensionTable[1])) {
-    fail(
-      'B',
-      `${EDGE_SCRIPT}: 'map' is in ALLOWED_EXTENSIONS; that publishes browser source maps ` +
-        'through the edge. It must never be added.'
-    );
-  }
-
-  const tryBlock = /try\s*\{([\s\S]*?)\}\s*catch\s*\(/.exec(code)?.[1];
-  if (tryBlock === undefined) {
-    fail('B', `${EDGE_SCRIPT}: could not locate the handler try/catch block to audit its exit.`);
-    return;
-  }
-  if (ORIGIN_PASSTHROUGH_TAIL.test(tryBlock.trimEnd())) {
-    fail(
-      'B',
-      `${EDGE_SCRIPT}: the handler's try block ends in an unconditional \`return request\`, so a ` +
-        'non-allow-listed path falls through to the origin. It must fail closed by returning ' +
-        'the synthetic 404 response.'
-    );
-  }
-}
-
+// `public/sw.js` ships outside the bundle, so only the `edge` Jest layer covers it.
 function assertEdgeCoverageStaysPinned() {
   const config = readIfPresent(JEST_CONFIG);
   if (config === null) {
-    fail('B', `${JEST_CONFIG} is missing; the edge coverage pin cannot be verified.`);
+    fail('B2', `${JEST_CONFIG} is missing; the edge coverage pin cannot be verified.`);
     return;
   }
-  // Same comment-stripped copy as the allow-list audit, for the same reason: a
-  // commented-out entry or threshold must not count as a live one, and a `;`
-  // inside a comment would truncate either capture below.
+  // A commented-out entry or threshold must not count as a live one, and a `;` inside a
+  // comment would truncate either capture below.
   const code = stripComments(config);
   const collectFrom = /const EDGE_COVERAGE_FROM[^;]*;/.exec(code)?.[0] ?? '';
   // Compare against the extracted quoted elements rather than building a regex out
@@ -838,24 +748,23 @@ function assertEdgeCoverageStaysPinned() {
   // pin is matched against exactly the two spellings Jest resolves to the repo file --
   // the bare path and the `<rootDir>/`-prefixed one -- because anything looser passes
   // an entry that never collects this file: one merely ending in the same tail
-  // (`<rootDir>/../../other/scripts/cloudfront_routing.js`), a negated glob that tells
-  // Jest to exclude it (`!<rootDir>/scripts/cloudfront_routing.js`), or a longer
-  // sibling (`...cloudfront_routing.js.map`).
+  // (`<rootDir>/../../other/public/sw.js`), a negated glob that tells Jest to exclude it
+  // (`!<rootDir>/public/sw.js`), or a longer sibling (`...sw.js.map`).
   const collectedEntries = [...collectFrom.matchAll(/(['"])([^'"]*)\1/g)].map(match => match[2]);
   const pinsEdgeScript = collectedEntries.some(
-    entry => entry === EDGE_SCRIPT || entry === `<rootDir>/${EDGE_SCRIPT}`
+    entry => entry === EDGE_LAYER_SCRIPT || entry === `<rootDir>/${EDGE_LAYER_SCRIPT}`
   );
   if (!pinsEdgeScript) {
     fail(
-      'B',
-      `${JEST_CONFIG} no longer collects edge coverage from ${EDGE_SCRIPT}; ` +
-        'the 100% edge layer would stop guarding the routing allow-list.'
+      'B2',
+      `${JEST_CONFIG} no longer collects edge coverage from ${EDGE_LAYER_SCRIPT}; ` +
+        'the 100% edge layer would stop guarding the service worker.'
     );
   }
   const threshold = /const EDGE_COVERAGE_THRESHOLD[^;]*;/.exec(code)?.[0] ?? '';
   ['branches', 'functions', 'lines', 'statements'].forEach(counter => {
     if (!new RegExp(`${counter}:\\s*100\\b`).test(threshold)) {
-      fail('B', `${JEST_CONFIG} no longer pins the edge coverage threshold ${counter} at 100.`);
+      fail('B2', `${JEST_CONFIG} no longer pins the edge coverage threshold ${counter} at 100.`);
     }
   });
 }
@@ -1096,29 +1005,6 @@ function assertNoProductionSourceMaps() {
     });
 }
 
-// Measured on the committed bytes rather than a comment-stripped copy, because
-// CloudFront receives the committed bytes: a rationale comment is as fatal to the
-// publish as the code is, which is why the rationale lives under docs/ instead.
-function assertEdgeFunctionsFitQuota() {
-  CLOUDFRONT_FUNCTIONS.forEach(relative => {
-    const source = readIfPresent(relative);
-    if (source === null) {
-      fail('D', `${relative} is missing; its CloudFront function size cannot be verified.`);
-      return;
-    }
-    const bytes = Buffer.byteLength(source, 'utf8');
-    if (bytes > CLOUDFRONT_FUNCTION_MAX_BYTES) {
-      fail(
-        'D',
-        `${relative} is ${bytes} bytes, over the ${CLOUDFRONT_FUNCTION_MAX_BYTES}-byte ` +
-          'CloudFront Functions quota; the infra apply would reject it and production ' +
-          'would keep the previous version. Move rationale to docs/edge-routing.md rather ' +
-          'than raising the limit, which AWS does not allow.'
-      );
-    }
-  });
-}
-
 // Assertion G's inverted retirement guard: unlike A-F, which catch a missing
 // safeguard, this one catches the PRESENCE of something that is supposed to be
 // gone. `assumesAwsRoleDirectly` (assertion A/E's own detector) is reused so
@@ -1186,11 +1072,9 @@ function assertRetiredAwsWorkflowsStayRetired(workflows, localActions) {
 const workflows = loadWorkflows();
 const localActions = loadLocalActions();
 assertPrivilegedWorkflowsAreAlerted(workflows);
-assertEdgeAllowListIntact();
 assertEdgeCoverageStaysPinned();
 assertServingConfigGenerated();
 assertNoProductionSourceMaps();
-assertEdgeFunctionsFitQuota();
 assertServingOutputsMatchGenerator();
 assertRoleAssumingJobsDeclareEnvironment(workflows, localActions);
 assertCredentialsMaskedBeforePersisting(workflows, localActions);

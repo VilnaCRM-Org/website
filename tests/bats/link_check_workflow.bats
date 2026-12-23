@@ -73,8 +73,8 @@ setup() {
 }
 
 # Issue #508: `<a href="/swagger">` on /en/docs/api was reported missing because the export
-# ships `out/swagger.html` and only the edge's ROUTE_MAP makes `/swagger` resolve. The
-# remap rules mirror that table and nothing broader.
+# ships `out/swagger.html` and only a rewrite of the server makes `/swagger` resolve.
+# The remap rules mirror the generated rewrites and nothing broader.
 REMAP_SCRIPT_REL='scripts/ci/link-check-remaps.mjs'
 
 # Apply lychee-style `<regex> <replacement>` rules (read from $RULES_FILE) to one URI, first
@@ -93,18 +93,24 @@ remap_uri() {
   ' "$1"
 }
 
-# A throwaway tree holding the real generator next to a fake edge handler, because the
-# generator resolves the handler relative to its own location.
-generate_with_route_map() {
-  local tree="$BATS_TEST_TMPDIR/tree"
+# A throwaway tree holding the real generator next to a server configuration with the route
+# rewrites $1 ("source destination" lines), because the generator resolves the file relative to
+# its own location.
+generate_with_routes() {
+  local tree="$BATS_TEST_TMPDIR/tree" module source destination
 
-  mkdir -p "$tree/scripts/ci"
-  cp "$PROJECT_ROOT/$REMAP_SCRIPT_REL" "$tree/$REMAP_SCRIPT_REL"
-  printf '%s\n' "$1" >"$tree/scripts/cloudfront_routing.js"
+  mkdir -p "$tree/scripts/ci" "$tree/config/serving"
+  for module in link-check-remaps serving-toml serving-config; do
+    cp "$PROJECT_ROOT/scripts/ci/$module.mjs" "$tree/scripts/ci/"
+  done
+  while read -r source destination; do
+    [ -n "$source" ] || continue
+    printf '[[advanced.rewrites]]\nsource = "%s"\ndestination = "%s"\n' "$source" "$destination"
+  done <<<"$1" >"$tree/config/serving/static-web-server.toml"
   run node "$tree/$REMAP_SCRIPT_REL" /repo/out
 }
 
-@test "the external leg passes the generated edge remaps to lychee" {
+@test "the external leg passes the generated route remaps to lychee" {
   run grep -F -- "node $REMAP_SCRIPT_REL /repo/out" "$EXTERNAL_JOB"
   [ "$status" -eq 0 ]
 
@@ -116,7 +122,7 @@ generate_with_route_map() {
 }
 
 @test "the external leg does not fall back to any .html file the export contains" {
-  # --fallback-extensions html also accepts /offline, /404 and /index, which the edge 404s.
+  # --fallback-extensions html also accepts /offline, /404 and /index, which the server answers with 404.
   run grep -F -- '--fallback-extensions' "$EXTERNAL_JOB"
   [ "$status" -ne 0 ]
 
@@ -124,7 +130,7 @@ generate_with_route_map() {
   [ "$status" -ne 0 ]
 }
 
-@test "the remap rules rewrite every ROUTE_MAP route to its target, keeping query and fragment" {
+@test "the remap rules rewrite every route of the server to its target, keeping query and fragment" {
   RULES_FILE="$BATS_TEST_TMPDIR/rules.txt"
   export RULES_FILE
   node "$PROJECT_ROOT/$REMAP_SCRIPT_REL" /repo/out >"$RULES_FILE"
@@ -139,12 +145,12 @@ generate_with_route_map() {
   [ "$(remap_uri 'file:///repo/out/#top')" = 'file:///repo/out/index.html#top' ]
 }
 
-@test "the remap rules leave every route the edge does not map unresolved" {
+@test "the remap rules leave every route the server does not map unresolved" {
   RULES_FILE="$BATS_TEST_TMPDIR/rules.txt"
   export RULES_FILE
   node "$PROJECT_ROOT/$REMAP_SCRIPT_REL" /repo/out >"$RULES_FILE"
 
-  # /offline is the recorded ROUTE_MAP exemption; /404 and /index exist only as files.
+  # /offline is the recorded exemption; /404 and /index exist only as files.
   local uri
   for uri in offline 404 index swaggerx en/docs en/docs/apix en.html swagger.html; do
     [ "$(remap_uri "file:///repo/out/$uri")" = "file:///repo/out/$uri" ]
@@ -153,7 +159,7 @@ generate_with_route_map() {
 }
 
 @test "the remap generator escapes regex metacharacters in a route" {
-  generate_with_route_map "var ROUTE_MAP = { '/a.b': '/a.b.html' };"
+  generate_with_routes '/a.b /a.b.html'
   assert_success
 
   RULES_FILE="$BATS_TEST_TMPDIR/rules.txt"
@@ -164,25 +170,31 @@ generate_with_route_map() {
 }
 
 @test "the remap generator refuses a trailing-slash route without its bare twin" {
-  generate_with_route_map "var ROUTE_MAP = { '/x/': '/x.html' };"
+  generate_with_routes '/x/ /x.html'
   [ "$status" -ne 0 ]
   assert_output_contains 'maps /x/ but not /x'
 }
 
 @test "the remap generator refuses spellings that rewrite to different targets" {
-  generate_with_route_map "var ROUTE_MAP = { '/x': '/x.html', '/x/': '/y.html' };"
+  generate_with_routes $'/x /x.html\n/x/ /y.html'
   [ "$status" -ne 0 ]
   assert_output_contains 'different targets'
 }
 
-@test "the remap generator fails closed on an empty or missing ROUTE_MAP" {
-  generate_with_route_map 'var ROUTE_MAP = {};'
+@test "the remap generator fails closed without a route and on a file it cannot read" {
+  generate_with_routes ''
   [ "$status" -ne 0 ]
-  assert_output_contains 'no ROUTE_MAP routes'
+  assert_output_contains 'the route rewrites are absent or name a path twice'
 
-  generate_with_route_map 'var OTHER = {};'
+  # Only a denied path, which is no route.
+  generate_with_routes '/404 /__unrouted'
   [ "$status" -ne 0 ]
-  assert_output_contains 'did not declare a ROUTE_MAP'
+  assert_output_contains 'the route rewrites are absent or name a path twice'
+
+  rm "$BATS_TEST_TMPDIR/tree/config/serving/static-web-server.toml"
+  run node "$BATS_TEST_TMPDIR/tree/$REMAP_SCRIPT_REL" /repo/out
+  [ "$status" -ne 0 ]
+  assert_output_contains 'static-web-server.toml'
 }
 
 @test "the remap generator refuses a site root lychee cannot use" {

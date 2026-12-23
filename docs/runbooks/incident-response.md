@@ -27,93 +27,66 @@ you read is the one the issue was filed on:
 
 ```bash
 UPTIME_ATTEMPTS=1 ./scripts/ci/uptime-check.sh https://vilnacrm.com
-SMOKE_ATTEMPTS=1 ./scripts/ci/smoke-response-shape.sh https://vilnacrm.com
+SMOKE_ATTEMPTS=1 ./scripts/ci/smoke-response-shape.sh https://vilnacrm.com --require-branded --strict
 ```
 
 If both pass from the second network and the workflow is still red, suspect the runner's
-egress or a regional CDN edge rather than the site. Re-run the workflow from the Actions
-tab (`uptime check` → _Run workflow_); a green run closes the issue by itself.
+egress, the bot protection of Cloudflare or one of its regions rather than the site. Re-run the
+workflow from the Actions tab (`uptime check` → _Run workflow_); a green run closes the issue by
+itself.
 
 ## 2. Classify by the failure line
 
 Each script reports every gap in one line. Read all of it — the combination is the
 diagnosis.
 
-- **`expected 200, got 000` on every path** — no HTTP answer at all: DNS, TLS, or the
-  distribution itself. Check the domain resolves and the certificate is valid
-  (`curl -vI` shows both) before looking at anything inside AWS.
-- **`expected 200, got 5xx`** — CloudFront could not get an answer from the origin, or
-  a viewer function threw. This is the shape of the #226/#229 incidents.
-- **`expected 200, got 403` or `404` on `/` or `/swagger`** — the distribution is
-  serving, but the object is not in the bucket it points at: an incomplete or wrong
-  publish, or the allow-list in `scripts/cloudfront_routing.js` rejecting a document it
-  should pass. Check what the last deploy published (step 3).
-- **`content-type: expected text/html, got 'application/xml'` with a `200`** — an S3
-  error document is being served as the page: the origin is answering but not with the
-  export.
-- **`expected a non-empty page`** — the object exists and is empty, or a synthetic
-  response lost its body (#249).
+- **`expected 200, got 000` on every path** — no HTTP answer at all: DNS, TLS, or Cloudflare itself.
+  Check that the domain resolves and the certificate is valid (`curl -vI` shows both).
+- **`expected 200, got 5xx`** — the gateway or Cloudflare reached no healthy pod. The site cannot
+  cause it with a wrong page.
+- **`expected 200, got 403`** — read `answered by:` below the line
+  ([monitoring](monitoring.md#how-our-checks-name-themselves)). `cf-mitigated: challenge` is the bot
+  protection, and visitors may see the site well.
+- **`expected 200, got 404` on `/` or `/swagger`** — the website does not have the host, because its
+  route is gone or was never accepted; or the release lacks the page. The build refuses an image
+  without a page of `config/routes.json`, so look at the route first.
+- **`expected a non-empty page`** — an answer lost its body (#249).
 - **`body: expected a match for /…/i`** — the path answered `200` HTML that is not its
-  own document, typically `/swagger` rewritten to the homepage `index.html`. The
-  homepage marker (`__next` or `<title`) is loose: a parked or placeholder page that
-  carries a `<title>` still passes it, so a green homepage line does not rule one out.
-  Check the routing function's `ROUTE_MAP` and what the last deploy published.
-- **`::warning::… is not the branded 404`** — the 404 is well-formed but not the edge
-  document; it files no incident. Read
-  [Diagnosing a red negative-path probe](../deployment-runbook.md#diagnosing-a-red-negative-path-probe)
-  (`expected the branded 404` there has the same causes).
-- **Only the negative path failing** — the site is up but the 404 contract is broken:
-  the routing function is unassociated or has regressed. Read
-  [Diagnosing a red negative-path probe](../deployment-runbook.md#diagnosing-a-red-negative-path-probe);
-  the same lines apply here.
+  own document. For `/swagger` that can be the home page or the holding page. The marker of the home
+  page (`__next` or `<title`) is loose: a parked or placeholder page that carries a `<title>` still
+  passes it, so a green home page line does not rule one out.
+- **Only the unknown path, a header or a cache class fails** — the site is up, but its contract is
+  broken. Read
+  [Diagnosing a red negative-path probe](../deployment-runbook.md#diagnosing-a-red-negative-path-probe).
 
 ## 3. Check what changed
 
-This repository's CI no longer publishes production: `deploy.yml`, which used to trigger
-the `ci-cd-website-prod-pipeline` CodePipeline on every push to `main`, was retired on
-2026-12-11 when the AWS accounts it deployed through were emptied. Whatever currently
-owns a production publish is outside this repository.
-
+- **The running commit.** `curl -s https://vilnacrm.com/version.json` names it. If the site broke at
+  the time of a release, suspect the release. `git log -- deploy/chart/release.yaml` lists the
+  releases.
 - **The ledger.** The `Release and bot-push audit log` issue (label `release-audit`,
   #451 — closed on purpose, so search closed issues too) records every push to `main`
   with its commit, author and actor — the fastest way to see whether anything landed
   since the site was last known good, and whether it was a human or the release bot.
-- **The pipeline and the edge**, if a CloudFront distribution is still live. The
-  CodePipeline execution history, the S3 bucket contents, the CloudFront distribution
-  status and its function associations all live in the AWS account, managed from the
-  infrastructure repository, not from here. Somebody with access to that account checks:
-  did the last execution succeed; does the bucket hold the objects the export should
-  contain (`index.html`, `swagger.html`, `_next/`); are `cloudfront_routing.js` and
-  `cloudfront_security_headers.js` still associated with the default cache behaviour
-  ([security headers](../security-headers.md) lists the expected association); and is the
-  distribution enabled and deployed.
+- **The platform.** The promotion, the canary, the pods, the gateway and the Cloudflare zones are in
+  `bootstrap-infrastructure`. Look there for a run of `promote.yml`, an apply or an alert at the time
+  of the fault.
 
 ## 4. Mitigate
 
 Pick the smallest action that restores service; diagnosis can continue afterwards.
 
-- **A bad deploy** (the site broke after the last push to `main`) — roll back by
-  reverting on `main`, then republishing through whatever mechanism currently owns that.
-  `make rollback-info` prints the last commit recorded in the GitHub Deployments API
-  (nothing populates it since `deploy.yml` was retired). The exact commands and the
-  alternative of republishing against the last good revision without a code change are in
-  the [rollback procedure](../deployment-runbook.md#rollback-procedure).
-- **A failed or partial publish** (nothing changed in this repository) — re-run whatever
-  currently publishes the site against the last successful source revision, per the same
-  section.
-- **An edge-function fault** — the functions are committed here, so a regression is a code
-  change to revert; an unassociated function is an infrastructure change to restore.
-  `make lint-headers` and the `edge` Jest layer prove the committed functions on every
-  pull request, so if the deployed behaviour differs from the committed one, the
-  association is the suspect.
-- **Anything in the AWS account** — escalate to whoever holds access to the
-  infrastructure repository. Post what you found, with the exact failure lines, on the
-  incident issue.
+- **A bad release** — start **Service rollback** in `bootstrap-infrastructure`, then revert the
+  commit on `main`. The steps are in the [rollback
+  procedure](../deployment-runbook.md#rollback-procedure).
+- **A release that did not go out** (nothing changed on the site) — read the failed run of `publish.yml`
+  or of the platform workflow, repair the cause and run it again. The old release goes on serving.
+- **A fault of the platform** — escalate to its maintainers with the exact failure lines, and link
+  the incident issue.
 
-Do not "fix" an outage by widening the allow-list in `scripts/cloudfront_routing.js`,
-loosening a smoke assertion, or lengthening a retry budget. Every assertion the
-negative-path script makes maps to a past incident, and a check that has been taught to
-accept the failure detects nothing next time.
+Do not "fix" an outage by widening the allow-list in `config/serving-policy.json`, loosening a smoke
+assertion, or lengthening a retry budget. Every assertion of the unknown path stands for a past
+incident, and a check that has been taught to accept the failure detects nothing next time.
 
 ## 5. Verify
 
@@ -123,12 +96,9 @@ first run where both probes pass, with a `Recovered` comment linking the run. Do
 close it by hand while the check is still red: the workflow only ever looks at **open**
 issues, so the next red run would file a second one and the history would split.
 
-`make smoke-prod SITE_URL=…` runs the same three checks by hand — there is no automated
-post-deploy trigger for it any more. Its own header read is advisory and presence-only,
-and only on the synthetic 404; it does not check the response-headers policy on a real
-page or asset. Run the separate `HEAD /` / `HEAD /favicon.svg` check in
-[the security-headers guide](../security-headers.md#verifying-by-hand) for that — passing
-`make smoke-prod` is not a substitute.
+`make smoke-prod SITE_URL=…` runs the same checks by hand. They read the names of the security headers,
+not their values; [the security-headers guide](../security-headers.md#verifying-by-hand) has the
+commands for the values.
 
 ## 6. Record and follow up
 
@@ -148,6 +118,7 @@ what would have detected it sooner. Then:
 ## Escalation
 
 There is no on-call rota. The maintainers named in
-[`.github/CODEOWNERS`](../../.github/CODEOWNERS) own the workflows and the edge functions;
-AWS-account access is held by the infrastructure maintainers. Security-relevant findings
-follow [`SECURITY.md`](../../SECURITY.md) rather than the public incident issue.
+[`.github/CODEOWNERS`](../../.github/CODEOWNERS) own the workflows and the serving rules; the
+maintainers of `bootstrap-infrastructure` hold the access to the clusters and to Cloudflare.
+Security-relevant findings follow [`SECURITY.md`](../../SECURITY.md) rather than the public incident
+issue.

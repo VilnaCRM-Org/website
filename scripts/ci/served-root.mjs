@@ -67,8 +67,7 @@ const COMMIT_SHA = /^[0-9a-f]{40}$/;
 export class UriPath {
   /**
    * A path the served root can name at all: leading slash, no empty or dot segment, no
-   * percent-escape, backslash or control character. Mirrors `isUnsafeUri` of
-   * `scripts/cloudfront_routing.js`, which rejects rather than decodes.
+   * percent-escape, backslash or control character. It rejects such a path rather than decode it.
    */
   static isSafe(value) {
     if (typeof value !== 'string' || !value.startsWith('/') || CONTROL_CHARACTERS.test(value)) {
@@ -131,7 +130,7 @@ export class Timestamp {
 }
 
 /**
- * Whether a path may be served, mirroring `isAllowedAsset` of `scripts/cloudfront_routing.js`:
+ * Whether a path may be served:
  * an exact file, or a file under an allowed top-level directory with an allowed extension.
  * Unsafe paths and any dot-segment (`.env`, `.git/`) are refused unless the exact file is
  * listed (`/.well-known/security.txt`).

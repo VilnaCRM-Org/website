@@ -6,133 +6,6 @@ setup() {
   setup_ci_script_test_env
 }
 
-@test "batch_unit_mutation_lint.sh dispatches each DIND flow through existing make targets" {
-  local script_path="$PROJECT_ROOT/scripts/ci/batch_unit_mutation_lint.sh"
-
-  run_ci_script "$script_path" test-unit
-  [ "$status" -eq 0 ]
-  assert_log_contains 'make build'
-  assert_log_contains 'make create-temp-dev-container-dind TEMP_CONTAINER_NAME=website-dev-test'
-  assert_log_contains 'make copy-source-to-container-dind TEMP_CONTAINER_NAME=website-dev-test'
-  assert_log_contains 'make install-deps-in-container-dind TEMP_CONTAINER_NAME=website-dev-test'
-  assert_log_contains 'make run-unit-tests-dind TEMP_CONTAINER_NAME=website-dev-test'
-
-  reset_command_log
-  run_ci_script "$script_path" test-mutation
-  [ "$status" -eq 0 ]
-  assert_log_contains 'make run-mutation-tests-dind TEMP_CONTAINER_NAME=website-dev-test'
-
-  reset_command_log
-  run_ci_script "$script_path" test-lint
-  [ "$status" -eq 0 ]
-  assert_log_contains 'make run-eslint-tests-dind TEMP_CONTAINER_NAME=website-dev-lint'
-  assert_log_contains 'make run-typescript-tests-dind TEMP_CONTAINER_NAME=website-dev-lint'
-  assert_log_contains 'make run-markdown-lint-tests-dind TEMP_CONTAINER_NAME=website-dev-lint'
-}
-
-@test "batch_pw_load.sh dispatches its E2E, visual, and load flows through make and docker" {
-  local script_path="$PROJECT_ROOT/scripts/ci/batch_pw_load.sh"
-
-  run_ci_script "$script_path" test-e2e
-  [ "$status" -eq 0 ]
-  assert_log_contains 'make start-prod'
-  assert_log_contains 'make test-e2e'
-  assert_log_contains 'docker compose -f common-healthchecks.yml -f docker-compose.test.yml exec -T playwright mkdir -p /app'
-  assert_log_contains 'docker compose -f common-healthchecks.yml -f docker-compose.test.yml cp playwright:/app/playwright-report/. playwright-report/'
-
-  reset_command_log
-  run_ci_script "$script_path" test-visual
-  [ "$status" -eq 0 ]
-  assert_log_contains 'make start-prod'
-  assert_log_contains 'make test-visual'
-  assert_log_contains 'docker compose -f common-healthchecks.yml -f docker-compose.test.yml exec -T playwright mkdir -p /app/src/test /app/src/config /app/pages/i18n'
-
-  reset_command_log
-  run_ci_script "$script_path" test-load
-  [ "$status" -eq 0 ]
-  assert_log_contains 'make start-suite-image'
-  assert_log_contains 'make build-k6'
-  assert_log_contains 'make create-k6-helper-container-dind K6_HELPER_NAME=website-k6-helper'
-  assert_log_contains 'make run-load-tests-dind K6_HELPER_NAME=website-k6-helper'
-  assert_log_contains 'docker cp src/test/load/. website-k6-helper:/loadTests/'
-}
-
-@test "batch_lhci_leak.sh handles CodeBuild skips and the DIND Lighthouse flows" {
-  local script_path="$PROJECT_ROOT/scripts/ci/batch_lhci_leak.sh"
-
-  run env \
-    -C "$SCRIPT_SANDBOX" \
-    PATH="$STUB_BIN_DIR:$PATH" \
-    COMMAND_LOG="$COMMAND_LOG" \
-    CODEBUILD_BUILD_ID=website:1 \
-    "$script_path" test-memory-leak
-  [ "$status" -eq 0 ]
-  assert_output_contains 'Memory leak tests: SKIPPED'
-
-  reset_command_log
-  run_ci_script "$script_path" test-lighthouse-desktop
-  [ "$status" -eq 0 ]
-  assert_log_contains 'make start-prod'
-  assert_log_contains 'make install-chromium-lhci'
-  assert_log_contains 'make test-chromium'
-  assert_log_contains 'make lighthouse-desktop-dind'
-
-  reset_command_log
-  run_ci_script "$script_path" test-lighthouse-mobile
-  [ "$status" -eq 0 ]
-  assert_log_contains 'make start-prod'
-  assert_log_contains 'make install-chromium-lhci'
-  assert_log_contains 'make test-chromium'
-  assert_log_contains 'make lighthouse-mobile-dind'
-}
-
-run_ci_script_with_test_compose_file() {
-  local script_path="$1"
-  local compose_file="$2"
-  shift 2
-
-  run env \
-    -C "$SCRIPT_SANDBOX" \
-    PATH="$STUB_BIN_DIR:$PATH" \
-    COMMAND_LOG="$COMMAND_LOG" \
-    DOCKER_COMPOSE_TEST_FILE="$compose_file" \
-    "$script_path" "$@"
-}
-
-@test "batch_lhci_leak.sh hands each compose file to docker compose unsplit and unglobbed" {
-  local script_path="$PROJECT_ROOT/scripts/ci/batch_lhci_leak.sh"
-
-  run_ci_script "$script_path" test-lighthouse-desktop
-  [ "$status" -eq 0 ]
-  assert_log_contains 'docker compose -f common-healthchecks.yml -f docker-compose.test.yml cp lighthouserc.desktop.js prod:/app/'
-  assert_log_contains 'docker compose -f common-healthchecks.yml -f docker-compose.test.yml down --volumes --remove-orphans'
-
-  reset_command_log
-  run_ci_script_with_test_compose_file "$script_path" '*.yml' test-lighthouse-mobile
-  [ "$status" -eq 0 ]
-  assert_log_contains 'docker compose -f common-healthchecks.yml -f *.yml cp lighthouserc.mobile.js prod:/app/'
-
-  reset_command_log
-  rm "$SCRIPT_SANDBOX/common-healthchecks.yml"
-  run_ci_script "$script_path" test-lighthouse-mobile
-  [ "$status" -eq 0 ]
-  assert_log_contains 'docker compose -f docker-compose.test.yml down --volumes --remove-orphans'
-}
-
-@test "batch_pw_load.sh hands each compose file to docker compose unsplit and unglobbed" {
-  local script_path="$PROJECT_ROOT/scripts/ci/batch_pw_load.sh"
-
-  run_ci_script_with_test_compose_file "$script_path" '*.yml' test-e2e
-  [ "$status" -eq 0 ]
-  assert_log_contains 'docker compose -f common-healthchecks.yml -f *.yml exec -T playwright mkdir -p /app'
-
-  reset_command_log
-  rm "$SCRIPT_SANDBOX/common-healthchecks.yml"
-  run_ci_script "$script_path" test-visual
-  [ "$status" -eq 0 ]
-  assert_log_contains 'docker compose -f docker-compose.test.yml exec -T playwright mkdir -p /app/src/test /app/src/config /app/pages/i18n'
-}
-
 @test "run-parallel.sh runs the lint phase targets through make and groups output" {
   local script_path="$PROJECT_ROOT/scripts/ci/run-parallel.sh"
 
@@ -824,31 +697,38 @@ EOF
 
 # --- lint-headers.mjs (issue #377) --------------------------------------------
 # The security-header gate is only useful if it actually goes red. These tests copy
-# the gate, both edge functions, and the policy into a sandbox and weaken each of
-# them in turn.
+# the gate, the policy and the generated server and edge configuration into a sandbox
+# and weaken each of them in turn.
 
 setup_headers_sandbox() {
   HEADERS_SANDBOX="$BATS_TEST_TMPDIR/headers-sandbox"
-  mkdir -p "$HEADERS_SANDBOX/scripts/ci" "$HEADERS_SANDBOX/config"
-  cp "$PROJECT_ROOT/scripts/ci/lint-headers.mjs" "$HEADERS_SANDBOX/scripts/ci/"
-  cp "$PROJECT_ROOT/scripts/cloudfront_routing.js" "$HEADERS_SANDBOX/scripts/"
-  cp "$PROJECT_ROOT/scripts/cloudfront_security_headers.js" "$HEADERS_SANDBOX/scripts/"
-  cp "$PROJECT_ROOT/config/security-headers.json" "$HEADERS_SANDBOX/config/"
-  cp "$PROJECT_ROOT/scripts/ci/generate-serving-config.mjs" "$HEADERS_SANDBOX/scripts/ci/"
-  cp "$PROJECT_ROOT/scripts/ci/serving-config.mjs" "$HEADERS_SANDBOX/scripts/ci/"
+  local module
+  mkdir -p "$HEADERS_SANDBOX/scripts/ci" "$HEADERS_SANDBOX/config/serving"
+  for module in lint-headers live-headers serving-toml serving-config generate-serving-config; do
+    cp "$PROJECT_ROOT/scripts/ci/$module.mjs" "$HEADERS_SANDBOX/scripts/ci/"
+  done
+  cp "$PROJECT_ROOT/config/security-headers.json" "$PROJECT_ROOT/config/serving-policy.json" \
+    "$HEADERS_SANDBOX/config/"
+  cp "$PROJECT_ROOT"/config/serving/* "$HEADERS_SANDBOX/config/serving/"
+  # js-yaml, which the gate reads the edge file with.
+  ln -sfn "$PROJECT_ROOT/node_modules" "$HEADERS_SANDBOX/node_modules"
 }
 
 run_headers_gate() {
   run env -C "$HEADERS_SANDBOX" node "$HEADERS_SANDBOX/scripts/ci/lint-headers.mjs"
 }
 
-@test "lint-headers passes against the committed policy and edge functions" {
+@test "lint-headers passes against the committed policy and serving configuration" {
   setup_headers_sandbox
 
   run_headers_gate
   [ "$status" -eq 0 ]
-  assert_output_contains 'security headers'
-  assert_output_contains 'viewer-request (synthetic 404)'
+  local scope
+  for scope in 'server (page)' 'server (hashed asset)' 'server (uncached file)' 'server (404 page)' \
+    'server (404 of a hashed asset)' 'edge middleware' 'edge router site' 'edge router deny-methods'; do
+    assert_output_contains "✓ $scope "
+  done
+  assert_output_contains 'the policy, the server rules and the edge routers'
 }
 
 @test "lint-headers fails when a header is dropped from the policy" {
@@ -1048,26 +928,204 @@ run_headers_gate() {
 
 @test "lint-headers fails when an appliedBy path no longer exists" {
   setup_headers_sandbox
-  rm "$HEADERS_SANDBOX/scripts/cloudfront_security_headers.js"
+  rm "$HEADERS_SANDBOX/scripts/ci/generate-serving-config.mjs"
 
   run_headers_gate
   [ "$status" -ne 0 ]
+  assert_output_contains 'file not found'
 }
 
-@test "lint-headers fails when the viewer-response function stops emitting a header" {
+@test "lint-headers fails when the server configuration loses a header" {
   setup_headers_sandbox
-  sed -i "s/'x-frame-options': 'DENY',//" "$HEADERS_SANDBOX/scripts/cloudfront_security_headers.js"
+  sed -i '/^X-Frame-Options = /d' "$HEADERS_SANDBOX/config/serving/static-web-server.toml"
 
   run_headers_gate
   [ "$status" -ne 0 ]
-  assert_output_contains 'viewer-response (page)'
+  assert_output_contains '✗ server (page) '
+  assert_output_contains '✗ server (404 page) '
+  assert_output_contains 'expected "DENY", got undefined'
+  # The edge still carries it, and the report says so.
+  assert_output_contains '✓ edge middleware '
 }
 
-@test "lint-headers fails when the synthetic 404 stops carrying the policy" {
+@test "lint-headers fails when the edge middleware loses a header" {
   setup_headers_sandbox
-  sed -i "s/'x-content-type-options': 'nosniff',//" "$HEADERS_SANDBOX/scripts/cloudfront_routing.js"
+  sed -i '/x-content-type-options:/d' "$HEADERS_SANDBOX/config/serving/edge-dynamic.yml"
 
   run_headers_gate
   [ "$status" -ne 0 ]
-  assert_output_contains 'viewer-request (synthetic 404)'
+  assert_output_contains '✗ edge middleware '
+  assert_output_contains '✓ server (page) '
+}
+
+@test "lint-headers fails when one edge router does not use the middleware" {
+  # The router of refused methods: its answers would carry no header at all.
+  setup_headers_sandbox
+  sed -i 's/\["security-headers", "deny-all"\]/["deny-all"]/' \
+    "$HEADERS_SANDBOX/config/serving/edge-dynamic.yml"
+
+  run_headers_gate
+  [ "$status" -ne 0 ]
+  assert_output_contains '✗ edge router deny-methods '
+  assert_output_contains '✓ edge router site '
+}
+
+@test "lint-headers fails when a rule for one path overrides a policy header" {
+  # A path that no sampled surface names, so only the rule check can see it.
+  setup_headers_sandbox
+  printf '\n[[advanced.headers]]\nsource = "/swagger.html"\n[advanced.headers.headers]\nX-Frame-Options = "SAMEORIGIN"\n' \
+    >> "$HEADERS_SANDBOX/config/serving/static-web-server.toml"
+
+  run_headers_gate
+  [ "$status" -ne 0 ]
+  assert_output_contains 'server rule /swagger.html'
+  assert_output_contains 'only the ** rule may set it'
+}
+
+@test "lint-headers refuses a server configuration that it cannot read" {
+  setup_headers_sandbox
+  printf '[advanced.unknown]\n' >> "$HEADERS_SANDBOX/config/serving/static-web-server.toml"
+
+  run_headers_gate
+  [ "$status" -ne 0 ]
+  assert_output_contains 'unexpected table'
+}
+
+# --- lint-headers.mjs --live (S19.4) -------------------------------------------
+# Two real HTTP servers stand in for the static server and the edge. Each case spoils one answer
+# of one of them.
+
+teardown() {
+  if [ -n "${SERVING_ORIGIN_PID:-}" ]; then
+    kill "$SERVING_ORIGIN_PID" 2>/dev/null || true
+    wait "$SERVING_ORIGIN_PID" 2>/dev/null || true
+  fi
+}
+
+# Starts the fixture, with the fault in $1 when there is one, and sets DIRECT_URL and EDGE_URL.
+start_serving_origin() {
+  local log="$BATS_TEST_TMPDIR/serving-origin.log" fault=()
+  if [ -n "${1:-}" ]; then
+    printf '%s' "$1" > "$BATS_TEST_TMPDIR/fault.json"
+    fault=("$BATS_TEST_TMPDIR/fault.json")
+  fi
+  : > "$log"
+  node "$PROJECT_ROOT/tests/bats/fixtures/serving-origin.mjs" "${fault[@]}" > "$log" 2>&1 3>&- &
+  SERVING_ORIGIN_PID=$!
+  for _ in $(seq 1 100); do
+    [ "$(grep -c '=http' "$log")" -eq 2 ] && break
+    sleep 0.1
+  done
+  DIRECT_URL="$(sed -n 's/^direct=//p' "$log")"
+  EDGE_URL="$(sed -n 's/^edge=//p' "$log")"
+  [ -n "$DIRECT_URL" ] && [ -n "$EDGE_URL" ]
+}
+
+run_live_headers() {
+  run node "$PROJECT_ROOT/scripts/ci/lint-headers.mjs" --live "$@"
+}
+
+# Runs the live check against a stack with the fault $1 and expects the failing row $2.
+assert_live_fault() {
+  start_serving_origin "$1"
+  run_live_headers "$DIRECT_URL" "$EDGE_URL"
+  [ "$status" -ne 0 ]
+  assert_output_contains "✗ $2 "
+  # The one spoiled answer is the only thing it reports.
+  [ "$(printf '%s\n' "$output" | grep '^✗' | grep -cv "^✗ $2 ")" -eq 0 ]
+}
+
+@test "lint-headers --live passes when both layers send what the policies declare" {
+  start_serving_origin
+  run_live_headers "$DIRECT_URL" "$EDGE_URL"
+  [ "$status" -eq 0 ]
+  assert_output_contains 'the answers of the server and the edge'
+  assert_output_contains '✓ live edge 404 GET /lint-headers-live-unknown '
+}
+
+@test "lint-headers --live fails on a header that the page of the server lacks" {
+  assert_live_fault '{"layer":"direct","kind":"page","drop":"x-frame-options"}' 'live direct page'
+}
+
+@test "lint-headers --live fails on a header value that is not the policy value" {
+  assert_live_fault '{"layer":"edge","kind":"unknown","set":{"x-frame-options":"SAMEORIGIN"}}' \
+    'live edge 404'
+}
+
+@test "lint-headers --live fails on a refused method without the headers at the edge" {
+  assert_live_fault '{"layer":"edge","kind":"post","drop":"strict-transport-security"}' 'live edge POST'
+}
+
+@test "lint-headers --live fails on a wrong cache class of a revalidated answer" {
+  assert_live_fault '{"layer":"edge","kind":"304","set":{"cache-control":"no-cache"}}' 'live edge'
+}
+
+@test "lint-headers --live fails when a missing hashed file may be stored" {
+  assert_live_fault '{"layer":"edge","kind":"unknownHashed","set":{"cache-control":"public, max-age=60"}}' \
+    'live edge 404'
+}
+
+@test "lint-headers --live fails when the edge 404 has no body" {
+  assert_live_fault '{"layer":"edge","kind":"unknown","body":""}' 'live edge 404'
+  assert_output_contains 'has a body'
+}
+
+@test "lint-headers --live fails when a mutating method is accepted" {
+  assert_live_fault '{"layer":"edge","kind":"post","status":200}' 'live edge POST'
+}
+
+@test "lint-headers --live fails when Allow offers a mutating method" {
+  assert_live_fault '{"layer":"direct","kind":"options","set":{"allow":"GET, HEAD, POST"}}' \
+    'live direct OPTIONS'
+}
+
+@test "lint-headers --live fails when the home page names no hashed asset" {
+  assert_live_fault '{"layer":"direct","kind":"page","body":"<p>x</p>"}' 'live direct asset'
+  assert_output_contains 'the home page names no hashed asset'
+}
+
+@test "lint-headers --live fails when the server is passed as the edge" {
+  # The server alone has no 404 document and no headers on a refused method.
+  start_serving_origin
+  run_live_headers "$DIRECT_URL" "$DIRECT_URL"
+  [ "$status" -ne 0 ]
+  assert_output_contains '✗ live edge POST '
+  assert_output_contains '✗ live edge 404 GET '
+}
+
+@test "lint-headers --live reports a layer that does not answer and still judges the other" {
+  start_serving_origin
+  run_live_headers 'http://127.0.0.1:1' "$EDGE_URL"
+  [ "$status" -ne 0 ]
+  assert_output_contains '✗ live direct '
+  assert_output_contains 'reachable'
+  assert_output_contains '✓ live edge page '
+}
+
+@test "lint-headers --live needs both URLs, and an unknown argument is refused" {
+  run_live_headers 'http://127.0.0.1:1'
+  [ "$status" -ne 0 ]
+  assert_output_contains 'the live check needs two URLs'
+
+  run_live_headers 'http://127.0.0.1:1' ''
+  [ "$status" -ne 0 ]
+  assert_output_contains 'the live check needs two URLs'
+
+  run node "$PROJECT_ROOT/scripts/ci/lint-headers.mjs" --lvie
+  [ "$status" -ne 0 ]
+  assert_output_contains 'usage: lint-headers.mjs'
+}
+
+@test "make lint-headers-live asks the server and the edge of make start-serving" {
+  # `command -p`, because setup puts a make stub first on PATH.
+  run command -p make -s -n -C "$PROJECT_ROOT" lint-headers-live SERVING_DIRECT_PORT=19082 SERVING_EDGE_PORT=19083
+  [ "$status" -eq 0 ]
+  assert_output_contains 'node scripts/ci/lint-headers.mjs --live "http://127.0.0.1:19082" "http://127.0.0.1:19083"'
+  # It needs a running stack, so it stays outside `make lint`.
+  run command -p make -n -C "$PROJECT_ROOT" lint
+  assert_output_contains 'node scripts/ci/lint-headers.mjs'
+  refute_output_contains 'lint-headers.mjs --live'
+  # The image test and the serving job run it.
+  grep -qF ' lint-headers-live' "$PROJECT_ROOT/scripts/ci/test-image.sh"
+  grep -qF 'make lint-headers-live' "$PROJECT_ROOT/.github/workflows/build-artifact.yml"
 }

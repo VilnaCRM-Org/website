@@ -50,9 +50,8 @@ every thirty minutes and on `workflow_dispatch`. It probes the origin named by t
 `PRODUCTION_SITE_URL` repository variable when one is set, and otherwise the committed
 canonical origin `https://vilnacrm.com` — the one
 [`public/.well-known/security.txt`](../../public/.well-known/security.txt) publishes as
-`Canonical`. The uptime check is live without any repository configuration, and —
-since the AWS-triggered deploy workflow was retired on 2026-12-11 (see below) — it is
-now the only automated probe of production this repository runs.
+`Canonical`. The uptime check is live without any repository configuration. It is the only
+scheduled probe of production in this repository.
 
 It is the external check that the platform plan asks for (FR-54), so it stays on GitHub and never
 moves into the cluster it watches. `tests/bats/uptime_alert.bats` runs the workflow's own steps
@@ -64,17 +63,17 @@ Two scripts run, and both always report:
   `GET /` and `GET /swagger` must each answer `200`, with a `content-type` of
   `text/html` (case-insensitive, every value if the header repeats) and a non-empty body
   that matches the path's marker: `__next` or `<title` for the homepage, `swagger` for
-  `/swagger`, so a `/swagger` rewritten to the homepage document is caught. A `200` with
-  an `application/xml` body is an S3 error document, not the site, which is why the status
-  alone is not trusted. `make smoke-prod` runs the same script by hand with a longer
+  `/swagger`, so a `/swagger` that gives the homepage document is caught. An error page of a
+  layer in front of the site can also answer `200`, which is why the status alone is not
+  trusted. `make smoke-prod` runs the same script by hand with a longer
   retry budget.
 - **Negative path** —
   [`scripts/ci/smoke-response-shape.sh`](../../scripts/ci/smoke-response-shape.sh), the
   same script `make smoke-prod` runs. An unknown URI must produce the site's own `404`
-  with a body and `text/html` — every production incident this site has had was on that
-  path (#226, #229, #235, #249). A well-formed `404` that is not the branded edge document
-  is only a `::warning::` here and files no incident; `make smoke-prod` passes
-  `--require-branded`, so the same condition fails there.
+  with a body and `text/html` — four production incidents were on that path (#226, #229, #235,
+  #249). It must be our branded page, carry the six security headers by name, and `/` and one
+  hashed asset must have the `cache-control` of their class. Each of these fails the run and files
+  the incident (`--require-branded --strict`), and so does a part that could not be checked.
 
 #### How our checks name themselves
 
@@ -124,27 +123,15 @@ locally:
 
 ```bash
 UPTIME_ATTEMPTS=1 ./scripts/ci/uptime-check.sh https://vilnacrm.com
-SMOKE_ATTEMPTS=1 ./scripts/ci/smoke-response-shape.sh https://vilnacrm.com
+SMOKE_ATTEMPTS=1 ./scripts/ci/smoke-response-shape.sh https://vilnacrm.com --require-branded --strict
 ```
 
-### The deploy and sandbox smoke tests (retired)
+### After a release
 
-The AWS accounts this site deployed through were emptied on 2026-12-11.
-`deploy.yml` (whose `post-deploy-smoke` job used to probe the live site after
-every push to `main` — the same positive markers, the full security-header
-policy on a page and an asset, and the negative path) and the
-`sandbox-creating.yml` / `sandbox-deleting.yml` pair were retired with it, along
-with the `PRODUCTION_SITE_URL`-gated and `SANDBOX_SITE_URL_TEMPLATE`-gated post-deploy
-and post-create smoke jobs they ran. The positive and negative shape assertions remain
-available as a manual tool — `make smoke-prod SITE_URL=…`, described in the
-[deployment runbook](../deployment-runbook.md#smoke-test) — but nothing in this
-repository's CI runs it automatically any more. The full security-header policy leg does
-not: `make smoke-prod`'s own header read is advisory, presence-only, and limited to the
-synthetic 404, never a real page or asset. That leg is now the separate manual
-`HEAD`/`curl` check in
-[the security-headers guide](../security-headers.md#verifying-by-hand), which nothing in
-this repository's CI runs automatically either. The scheduled uptime check above is the
-only automated probe of production left, and it checks neither leg's headers.
+Nothing in this repository checks prod right after a release; the uptime check follows within 30
+minutes. During the canary the cluster compares the new release with the old one and stops it when it
+is worse ([Rollout](../helm-chart.md#rollout)). `make smoke-prod SITE_URL=…` is the check by hand
+([deployment runbook](../deployment-runbook.md#smoke-test)).
 
 ## CI health and the release ledger
 
@@ -294,12 +281,11 @@ this gate (`docs/runtime-config.md`, T19.1.6).
 - **One vantage point.** The uptime check runs on a GitHub-hosted runner. A regional CDN
   fault it cannot see, a GitHub Actions outage, or a delayed schedule (GitHub does not
   guarantee cron timing under load) each read as silence rather than as an alert.
-- **Thirty-minute detection window** at best, and no automated post-deploy verification at
-  all now that `deploy.yml` is retired — `make smoke-prod` has to be run by hand.
-- **The full security-header policy on a real page or asset has no automated check at
-  all.** `make smoke-prod`'s header read is advisory, presence-only, and limited to the
-  synthetic 404; verifying the response-headers policy on `/` and `/favicon.svg` is the
-  separate manual `HEAD` check in
+- **Thirty-minute detection window** at best, and no check of prod from here right after a release —
+  `make smoke-prod` has to be run by hand.
+- **The values of the security headers are not checked on the public site.** The uptime check reads
+  their names on the 404. The values are compared on the built image before a release
+  (`make lint-headers-live`), and by hand on the public site with
   [the security-headers guide](../security-headers.md#verifying-by-hand).
 - **No production error telemetry** until the Sentry DSN is committed. The error
   boundary, the Apollo `ErrorLink` and the PII scrubbers are wired and tested, but they

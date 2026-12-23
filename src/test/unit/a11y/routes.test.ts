@@ -19,8 +19,8 @@ const PAGES_ROOT: string = join(process.cwd(), 'pages');
 /**
  * Next.js special files that never become part of the navigable route surface:
  * the app/document wrappers, and the error pages, which are reached by status
- * code rather than by navigation. The edge handler serves 404 from
- * `scripts/cloudfront_routing.js`, and the edge layer covers it.
+ * code rather than by navigation. The server answers 404 with the generated document
+ * `config/serving/404.html`, which `src/test/a11y/generated-404.a11y.spec.ts` scans.
  */
 const NON_ROUTE_FILES: readonly string[] = ['_app', '_document', '_error', '404', '500'];
 

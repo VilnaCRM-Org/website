@@ -164,7 +164,7 @@ if [ "$run_spec" = 1 ]; then
     -v "$root_dir/docker/serving-edge/traefik.yml:/etc/traefik/traefik.yml:ro" \
     -v "$root_dir/config/serving/edge-dynamic.yml:/etc/traefik/dynamic.yml:ro" \
     "$edge_image" >/dev/null
-  "${MAKE:-make}" -C "$root_dir" test-serving \
+  "${MAKE:-make}" -C "$root_dir" test-serving lint-headers-live \
     SERVING_DIRECT_PORT="$direct_port" SERVING_EDGE_PORT="$edge_port" SERVING_SITE="$workdir/website/site"
 fi
 

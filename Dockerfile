@@ -81,13 +81,9 @@ ENV RUNTIME_ENVIRONMENT=production
 # into out/, per the comment above) and serve that — there is no "serve out/
 # unrendered" fallback any more. An unset or empty RUNTIME_GRAPHQL_API_URL defaults
 # to the real production endpoint, https://api.vilnacrm.com/graphql (issue #571
-# pass 17): the external AWS CodePipeline that used to bake that exact value into
-# the static export from .env.production's build-time NEXT_PUBLIC_GRAPHQL_API_URL
-# no longer exists (the AWS accounts were emptied, docs/availability.md), so a
-# Docker/Compose deploy of this image is the one live path left for a container
-# that actually serves traffic — and shipping the neutral `.invalid` placeholder
-# by default silently broke sign-up on every deploy that forgot to set the
-# variable. A stderr warning still names the default, so an operator who forgot
+# pass 17). Nothing bakes that value into the export at build time, and shipping
+# the neutral `.invalid` placeholder by default silently broke sign-up on every
+# deploy that forgot to set the variable. A stderr warning still names the default, so an operator who forgot
 # to set it notices; it is only a warning, not a failure, because the default is
 # itself a working, correct production endpoint rather than a placeholder.
 #

@@ -64,10 +64,8 @@ FORBIDDEN_PATTERN='localhost:4000|yourserver\.io|G-XYZ'
   [ "$status" -eq 0 ]
 }
 
-# Issue #571 pass 17: the external AWS CodePipeline that used to bake
-# NEXT_PUBLIC_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql into the static export
-# from .env.production at build time no longer exists, so .env.production now carries
-# the same value as a checked-in RUNTIME_GRAPHQL_API_URL default — the production
+# Issue #571 pass 17: nothing bakes the production endpoint into the static export any
+# more, so .env.production carries it as a checked-in RUNTIME_GRAPHQL_API_URL default — the production
 # Dockerfile CMD's own fallback for an unset/empty value (Dockerfile, docs/runtime-config.md).
 @test ".env.production declares the checked-in production default RUNTIME_GRAPHQL_API_URL (issue #571 pass 17)" {
   local env_prod="$PROJECT_ROOT/.env.production"

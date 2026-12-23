@@ -10,12 +10,11 @@
 #
 # Each path is graded on four things, and every gap is reported in one line so
 # the incident issue names the whole shape rather than the first miss:
-#   * status 200 — a CloudFront 5xx, an S3 error document, or a redirect loop
-#     each surface here;
-#   * content-type text/html — an S3 XML error document is served as
-#     application/xml with a 200-looking body, so the status alone can lie;
-#   * a non-empty body — CloudFront can answer 200 with nothing behind it when
-#     the object is missing from the bucket the distribution points at;
+#   * status 200 — an error of the server or the edge, or a redirect loop,
+#     surfaces here;
+#   * content-type text/html — an error document of another kind can carry a
+#     200-looking body, so the status alone can lie;
+#   * a non-empty body — a 200 with nothing behind it is not a page;
 #   * a body marker, a case-insensitive ERE — `__next` or `<title` for the
 #     homepage, `swagger` for /swagger (the page's own chunk path and
 #     __NEXT_DATA__ name it, the homepage does not), so a /swagger rewritten to
@@ -38,8 +37,8 @@ if [ -z "$BASE_URL" ]; then
   exit 2
 fi
 
-# Trailing slashes would produce `//swagger`, which CloudFront treats as a
-# different URI than the one the routing handler is written against.
+# Trailing slashes would produce `//swagger`, which is a different
+# path than the one the server has a route for.
 base="${BASE_URL%/}"
 
 # A synthetic check is not waiting for a deploy to propagate, so the retry budget
@@ -63,8 +62,8 @@ body="$work/body.out"
 head="$work/headers.out"
 
 # EVERY value for `name`, one per line, CR stripped and leading spaces trimmed. A
-# response can carry a header twice — an origin value plus one the CloudFront
-# response-headers policy adds — and grading only the first copy is wrong in both
+# response can carry a header twice — one from the server and one from
+# a proxy in front of it — and grading only the first copy is wrong in both
 # directions.
 #
 # `|| true`: grep exits 1 on a missing header, which under `set -e` + `pipefail`

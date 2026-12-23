@@ -29,7 +29,7 @@ const offlineHeading: string = t('offline.heading');
 // site is served at `http://prod:3001`, which is neither HTTPS nor localhost, so Chromium
 // withholds `navigator.serviceWorker` entirely. Mapping `localhost` onto that host gives a
 // trustworthy origin for the same server: the hostname is what makes an origin trustworthy,
-// and production is served over HTTPS by CloudFront, so this restores the real condition
+// and production is served over HTTPS, so this restores the real condition
 // rather than relaxing one. Under HOST_STACK=1 the site is already on localhost and no
 // mapping is needed.
 const { protocol, hostname, port } = new URL(

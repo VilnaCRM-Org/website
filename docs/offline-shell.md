@@ -9,7 +9,7 @@ gates; this note is the rationale behind the two halves that live in `src/` (ADR
 
 `pages/offline.tsx` is exported to `out/offline.html`, precached by the worker, and
 reached only as `/offline.html` from inside the worker's `respondWith` — never by
-navigation. The CloudFront edge function hard-404s the extensionless `/offline`, and
+navigation. The server answers the extensionless `/offline` with the 404, and
 serving from cache keeps the address bar on the URL the visitor actually asked for. It is
 `noindex` because it is a network artefact, not content.
 

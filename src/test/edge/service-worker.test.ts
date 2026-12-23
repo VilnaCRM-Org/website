@@ -3,7 +3,7 @@
  *
  * The worker is copied verbatim into the static export: nothing in `src/` imports it, so it
  * is invisible to the client, server and integration coverage scopes and would otherwise
- * ship with exactly the zero coverage issue #349 closed for the CloudFront handler. It is
+ * ship with exactly the zero coverage that issue #349 closed for deployed scripts. It is
  * loaded here the same way — `node:fs` + `node:vm` with the real path as the vm `filename`,
  * so the v8 provider attributes the executed code back to the source file and the `edge`
  * layer's 100% per-file gate applies to the byte-identical shipped artifact.

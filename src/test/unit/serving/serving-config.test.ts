@@ -5,9 +5,8 @@
  * Like `src/test/unit/seo/sitemap.test.ts`, the rules are exercised over inputs the
  * repository does not contain (hostile paths, CR/LF in header values, a `map` extension,
  * a policy carrying a route) rather than only over the committed artefacts, which by
- * construction already satisfy them. The edge tables are read out of
- * `scripts/cloudfront_routing.js` through `node:vm` so the parity checks hold the policy
- * to the file CloudFront actually runs.
+ * construction already satisfy them. The allow-lists, the routes and the header values are
+ * also written out here, so a change of what production serves shows up in two places of a diff.
  *
  * It reads its subjects from disk. From `src/` it imports only the locale list and the approved
  * words of the 404 page.
@@ -16,7 +15,6 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import vm from 'node:vm';
 
 import yaml from 'js-yaml';
 
@@ -52,7 +50,6 @@ import ukNotFound from '../../../features/not-found/i18n/uk.json';
 
 const REPO_ROOT: string = path.resolve(__dirname, '../../../..');
 const CLI_PATH: string = path.join(REPO_ROOT, 'scripts/ci/generate-serving-config.mjs');
-const EDGE_PATH: string = path.join(REPO_ROOT, 'scripts/cloudfront_routing.js');
 
 function readJson(relativePath: string): unknown {
   return JSON.parse(fs.readFileSync(path.join(REPO_ROOT, relativePath), 'utf8'));
@@ -65,27 +62,6 @@ const rawPolicy = readJson(SERVING_INPUTS.policy) as Record<string, unknown>;
 const rawRoutes = readJson(SERVING_INPUTS.routes) as Record<string, string>;
 const rawSecurityHeaders = (readJson(SERVING_INPUTS.securityHeaders) as { headers: unknown })
   .headers as Record<string, string>;
-
-interface EdgeContext {
-  NOT_FOUND_BODY: string;
-  ROUTE_MAP: Record<string, string>;
-  ALLOWED_DIRS: Record<string, boolean>;
-  ALLOWED_FILES: Record<string, boolean>;
-  ALLOWED_EXTENSIONS: Record<string, boolean>;
-  SECURITY_HEADERS: Record<string, string>;
-  buildNotFoundResponse(): {
-    statusCode: number;
-    headers: Record<string, { value: string }>;
-  };
-}
-
-function loadEdge(): EdgeContext {
-  const context = vm.createContext({ console });
-  vm.runInContext(fs.readFileSync(EDGE_PATH, 'utf8'), context);
-  return context as EdgeContext;
-}
-
-const edge: EdgeContext = loadEdge();
 
 type Patch = readonly [path: string, value: unknown];
 
@@ -174,38 +150,74 @@ describe('the committed serving configuration is generated, not maintained', () 
   });
 });
 
-describe('the policy is held to the allow-lists CloudFront runs', () => {
+describe('the policy is held to the allow-lists of production', () => {
   const policy = new ServingPolicy(rawPolicy);
 
-  test('directories equal ALLOWED_DIRS', () => {
-    expect([...policy.directories].sort()).toEqual(Object.keys(edge.ALLOWED_DIRS).sort());
-    expect(policy.directories).toHaveLength(4);
+  test('directories are the four of the export', () => {
+    expect([...policy.directories].sort()).toEqual(['_next', 'en', 'images', 'layout']);
   });
 
-  test('files equal ALLOWED_FILES', () => {
-    expect([...policy.files].sort()).toEqual(Object.keys(edge.ALLOWED_FILES).sort());
-    expect(policy.files).toHaveLength(14);
+  test('files are the fourteen exact paths', () => {
+    expect([...policy.files].sort()).toEqual([
+      '/.well-known/security.txt',
+      '/404.html',
+      '/en.html',
+      '/favicon.svg',
+      '/index.html',
+      '/offline.html',
+      '/robots.txt',
+      '/sitemap.xml',
+      '/supportUkraine.svg',
+      '/sw.js',
+      '/swagger-schema.json',
+      '/swagger.html',
+      '/vercel.svg',
+      '/version.json',
+    ]);
   });
 
-  test('extensions equal ALLOWED_EXTENSIONS and never include map or json', () => {
-    expect([...policy.extensions].sort()).toEqual(Object.keys(edge.ALLOWED_EXTENSIONS).sort());
-    expect(policy.extensions).toHaveLength(11);
+  test('extensions are the eleven of the export and never include map or json', () => {
+    expect([...policy.extensions].sort()).toEqual([
+      'css',
+      'html',
+      'ico',
+      'jpg',
+      'js',
+      'png',
+      'svg',
+      'webmanifest',
+      'webp',
+      'woff2',
+      'xml',
+    ]);
     expect(policy.extensions).not.toContain('map');
     expect(policy.extensions).not.toContain('json');
   });
 
-  test('the 404 page matches the synthetic CloudFront response', () => {
-    const response = edge.buildNotFoundResponse();
-    expect(policy.notFound.status).toBe(response.statusCode);
-    expect(policy.notFound.cacheControl).toBe(response.headers['cache-control']?.value);
-    expect(policy.notFound.contentType).toBe(response.headers['content-type']?.value);
+  test('the 404 answer has a short cache time and a declared type (#235)', () => {
+    expect(policy.notFound.status).toBe(404);
+    expect(policy.notFound.cacheControl).toBe('public, max-age=60');
+    expect(policy.notFound.contentType).toBe('text/html; charset=utf-8');
     expect(policy.notFound.hashedMissCacheControl).toBe('no-store');
   });
 
-  test('the security headers equal the edge SECURITY_HEADERS in the same order', () => {
-    expect(Object.keys(rawSecurityHeaders)).toEqual(Object.keys(edge.SECURITY_HEADERS));
-    expect(Object.entries(rawSecurityHeaders)).toEqual(Object.entries(edge.SECURITY_HEADERS));
-    expect([...SECURITY_HEADER_NAMES]).toEqual(Object.keys(edge.SECURITY_HEADERS));
+  test('the six security headers have exactly these values, in this order', () => {
+    // The exact strings, not a substring: an added `=(self)` would still contain `camera`.
+    expect(Object.entries(rawSecurityHeaders)).toEqual([
+      ['content-security-policy', "frame-ancestors 'none'"],
+      ['x-frame-options', 'DENY'],
+      ['x-content-type-options', 'nosniff'],
+      ['referrer-policy', 'strict-origin-when-cross-origin'],
+      ['strict-transport-security', 'max-age=63072000; includeSubDomains; preload'],
+      [
+        'permissions-policy',
+        'accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), ' +
+          'fullscreen=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), ' +
+          'payment=(), picture-in-picture=(), publickey-credentials-get=(), screen-wake-lock=(), ' +
+          'usb=(), xr-spatial-tracking=()',
+      ],
+    ]);
+    expect([...SECURITY_HEADER_NAMES]).toEqual(Object.keys(rawSecurityHeaders));
   });
 
   test('the server layout is the documented container layout', () => {
@@ -233,11 +245,16 @@ describe('the rewrite table', () => {
   const policy = new ServingPolicy(rawPolicy);
   const table = new RewriteTable(rawRoutes, policy);
 
-  test('route rewrites equal the CloudFront ROUTE_MAP, entry for entry and in order', () => {
-    expect(table.routes.map(entry => [entry.source, entry.destination])).toEqual(
-      Object.entries(edge.ROUTE_MAP)
-    );
-    expect(table.routes).toHaveLength(7);
+  test('route rewrites are these seven, in order', () => {
+    expect(table.routes.map(entry => [entry.source, entry.destination])).toEqual([
+      ['/', '/index.html'],
+      ['/en', '/en.html'],
+      ['/en/', '/en.html'],
+      ['/en/docs/api', '/en/docs/api.html'],
+      ['/en/docs/api/', '/en/docs/api.html'],
+      ['/swagger', '/swagger.html'],
+      ['/swagger/', '/swagger.html'],
+    ]);
   });
 
   test('/offline is not a rewrite source', () => {
@@ -572,6 +589,10 @@ describe('the generated 404 document', () => {
     expect(html).toContain('</a></main></body></html>\n');
   });
 
+  test('loads nothing else, so it is complete when every other request fails (#339)', () => {
+    expect(document).not.toMatch(/<link\b|<script\b|<img\b|@import|url\(/);
+  });
+
   test('escapes policy text so markup in the policy cannot break the page', () => {
     const html = new NotFoundDocument({
       ...new ServingPolicy(rawPolicy).notFound,
@@ -607,7 +628,7 @@ describe('the generated 404 document', () => {
     expect(new NotFoundDocument(upper.notFound).render()).toContain('<meta charset="UTF-8">');
   });
 
-  test('keeps the CloudFront contrast: near-black text on a white background', () => {
+  test('has the contrast of the site: near-black text on a white background', () => {
     const { notFound } = new ServingPolicy(rawPolicy);
     expect(notFound.background).toBe('#fff');
     expect(notFound.foreground).toBe('#1A1C1E');
@@ -997,7 +1018,7 @@ describe('policy validation refuses hostile or malformed input', () => {
   });
 });
 
-describe('isAllowedFile mirrors the CloudFront decision', () => {
+describe('isAllowedFile judges an already-safe path', () => {
   const policy = new ServingPolicy(rawPolicy);
 
   test.each([

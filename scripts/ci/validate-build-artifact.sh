@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Validate the production static export in ./out (issue #361).
 #
-# The artifact that actually ships is the static export synced to S3 by AWS
-# CodeBuild; it is otherwise never produced on PRs, so a PR can be green and
-# still break the export, ship an empty one, or flip the route-file layout the
-# CloudFront edge function (scripts/cloudfront_routing.js) depends on. Both
-# past incidents (#176/#177, #209/#210) were found at deploy time, not on the PR.
+# The image that ships holds an allow-listed copy of the static export, so a PR can be green and
+# still break the export, ship an empty one, or flip the route-file layout that the rewrites of
+# the static server (config/serving/static-web-server.toml) depend on. Both past incidents
+# (#176/#177, #209/#210) were found at deploy time, not on the PR.
 set -euo pipefail
 
 out_dir="${1:-out}"
@@ -21,10 +20,10 @@ fail() {
 [ -d "${out_dir}/_next/static" ] || fail "missing ${out_dir}/_next/static"
 [ -f "${out_dir}/404.html" ] || fail "missing ${out_dir}/404.html"
 
-# --- Route-layout contract with scripts/cloudfront_routing.js ------------------
-# The edge function rewrites /swagger -> /swagger.html (a FLAT file). If the
+# --- Route-layout contract with the static server ------------------------------
+# The server rewrites /swagger -> /swagger.html (a FLAT file). If the
 # export layout flips to trailing-slash/directory style, swagger.html disappears
-# and swagger/index.html appears instead, silently breaking the edge rewrite.
+# and swagger/index.html appears instead, silently breaking the rewrite.
 [ -f "${out_dir}/swagger.html" ] ||
   fail "missing flat ${out_dir}/swagger.html (edge route contract)"
 grep -qi 'swagger' "${out_dir}/swagger.html" ||
@@ -90,7 +89,7 @@ fi
 # `make lint-prod-guardrails` fails the PR if anyone enables it. This is the
 # artifact-level backstop the config check structurally cannot provide: a map
 # arriving by any other route (a plugin, a stray copy) is caught here, before the
-# TypeScript sources are published to a public bucket.
+# TypeScript sources are published.
 map_files="$(find "${out_dir}" -type f -name '*.map')"
 if [ -n "${map_files}" ]; then
   fail "source maps present in ${out_dir}; they would publish the TypeScript sources: ${map_files}"
@@ -113,10 +112,9 @@ node "${script_dir}/../lint-runtime-config.mjs" "${out_dir}" ||
   fail "runtime-config values leaked into ${out_dir} (see scripts/lint-runtime-config.mjs output above)"
 
 # --- Edge allow-list completeness (issue #383) ---------------------------------
-# scripts/cloudfront_routing.js is fail-closed: anything outside its allow-list
-# gets the synthetic 404 instead of reaching S3. That is only safe while the
-# allow-list is a superset of the export, so run the real handler over every
-# exported path. Deliberately LAST: the route-layout contract above must report
+# The image is fail-closed: a file outside the allow-list of config/serving-policy.json is not in
+# it, and its path answers 404. That is only safe while the allow-list is a superset of the
+# export, so judge every exported path. Deliberately LAST: the route-layout contract must report
 # its own specific error for a trailing-slash flip, not a generic "blocked path".
 node "${script_dir}/verify-edge-allowlist.mjs" "${out_dir}" ||
   fail "edge allow-list does not cover the export (see the blocked paths above)"

@@ -3,7 +3,7 @@
  *
  * Example-based tests (see normalizeLink.test.ts) pin a handful of hand-picked
  * inputs; these fast-check properties enumerate the whole string space — the
- * input-shape class behind the CloudFront path incidents (#226/#229/#249) —
+ * input-shape class behind the path incidents (#226/#229/#249) —
  * asserting the invariants hold for hostile unicode, empty/boundary strings,
  * and arbitrary fragments.
  *

@@ -2,10 +2,10 @@
 #
 # Coverage for scripts/ci/smoke-response-shape.sh (issue #363).
 #
-# Every CloudFront production incident this repository has had was on the negative
+# Every edge incident this repository has had in production was on the negative
 # path — 500 instead of 404 (#226, and again #229), a 404 Safari downloaded
 # because it carried no content-type (#235), and a synthetic response with no body
-# that CloudFront turned into a 5xx (#249). The deploy smoke that existed before
+# that the CDN turned into a 5xx (#249). The deploy smoke that existed before
 # this script asserted 200 on `/` and `/swagger`, which misses all four.
 #
 # So each case below seeds exactly one of those incident shapes into a real origin
@@ -64,8 +64,29 @@ run_smoke() {
 GOOD_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8"},"body":"<html><head><title>Page not found - VilnaCRM</title></head><body>404</body></html>"}'
 
 # Well-formed in every way the shape checks look at, but not the site's document:
-# an S3 error page, or a routing function published before #339 branded the 404.
+# the plain 404 of the server or of a proxy in front of it.
 UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8"},"body":"<html><head><title>404 Not Found</title></head><body><h1>404 - Page Not Found</h1></body></html>"}'
+
+# A class-2 document (`/`): correct cache-control, and a body carrying a
+# content-hashed class-1 asset reference for the probe to discover.
+CACHE_GOOD_DOC='{"status":200,"headers":{"content-type":"text/html","cache-control":"public, max-age=0, must-revalidate"},"body":"<html><head><title>x</title></head><body><script src=\"/_next/static/chunks/app.abc123.js\"></script></body></html>"}'
+
+# The class-1 asset the body above points at, with correct cache-control.
+CACHE_GOOD_ASSET='{"status":200,"headers":{"content-type":"application/javascript","cache-control":"public, max-age=31536000, immutable"},"body":"console.log(1)"}'
+
+SWAGGER_OK='{"status":200,"headers":{"content-type":"text/html"},"body":"{\"page\":\"/swagger\"}"}'
+
+# The answer that satisfies every check, also under --strict.
+strict_404() {
+  node "$PROJECT_ROOT/tests/bats/fixtures/edge-404-shape.mjs"
+}
+
+# Starts a healthy origin with the edits of a jq filter applied to its answers.
+start_healthy_origin() {
+  start_origin <<< "$(jq -nc --argjson missing "$(strict_404)" --argjson home "$CACHE_GOOD_DOC" \
+    --argjson asset "$CACHE_GOOD_ASSET" --argjson swagger "$SWAGGER_OK" \
+    '{default: $missing, paths: {"/": $home, "/_next/static/chunks/app.abc123.js": $asset, "/swagger": $swagger}} | '"${1:-.}")"
+}
 
 # --- The happy path -------------------------------------------------------------
 
@@ -84,8 +105,8 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
 }
 
 @test "strips a trailing slash rather than probing a double slash" {
-  # `//smoke-nonexistent` is a different URI to CloudFront than the one the
-  # routing handler is written against, so the probe would grade the wrong path.
+  # `//smoke-nonexistent` is a different path than the one under test, so the
+  # probe would grade the wrong path.
   start_origin <<< "$GOOD_404"
   BASE_URL="${BASE_URL}/"
   run_smoke
@@ -120,18 +141,16 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
   refute_output_contains 'is not the branded 404'
 }
 
-@test "passes the real edge handler's 404 with the default marker" {
-  # The parity case: the served response is the one scripts/cloudfront_routing.js
-  # itself builds, so rewording its document without moving the default marker
-  # (or the reverse) turns this red.
-  node "$PROJECT_ROOT/tests/bats/fixtures/edge-404-shape.mjs" \
-    "$PROJECT_ROOT/scripts/cloudfront_routing.js" /smoke-nonexistent-fixture \
-    > "$BATS_TEST_TMPDIR/edge-404.json"
-  start_origin < "$BATS_TEST_TMPDIR/edge-404.json"
-  run_smoke --require-branded
+@test "passes the generated 404 document with the default marker, also under --strict" {
+  # The parity case: the served response is config/serving/404.html with the headers of the
+  # policies, so rewording the document without moving the default marker (or the reverse)
+  # turns this red.
+  start_healthy_origin
+  run_smoke --require-branded --strict
   [ "$status" -eq 0 ]
   assert_output_contains 'returned a well-formed 404'
   assert_output_contains 'is the branded 404'
+  refute_output_contains '::warning::'
 }
 
 @test "matches the marker case-insensitively" {
@@ -141,8 +160,7 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
 }
 
 @test "does not accept the brand name alone as the branded 404" {
-  # The S3 error document is the site's own index.html, which carries the brand
-  # too; a bare "VilnaCRM" marker would certify it.
+  # The homepage carries the brand too, so a bare "VilnaCRM" marker would certify it.
   start_origin <<< '{"status":404,"headers":{"content-type":"text/html"},"body":"<title>VilnaCRM</title>"}'
   run_smoke --require-branded
   [ "$status" -eq 1 ]
@@ -150,7 +168,6 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
 }
 
 @test "only warns about an unbranded 404 when the brand is not required" {
-  # The scheduled uptime check calls the script without the flag.
   start_origin <<< "$UNBRANDED_404"
   run_smoke
   [ "$status" -eq 0 ]
@@ -193,7 +210,7 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
   assert_output_contains 'SMOKE_404_MARKER must be a single line'
 }
 
-@test "retries an unbranded 404 while the new routing function propagates" {
+@test "retries an unbranded 404 while a rollout is in progress" {
   start_origin <<< "[${UNBRANDED_404},${GOOD_404}]"
   SMOKE_ATTEMPTS=2 run_smoke --require-branded
   [ "$status" -eq 0 ]
@@ -211,8 +228,8 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
 }
 
 @test "fails when an unknown path is served a 200 instead of the site 404" {
-  # The other direction of the same assertion: a 200 means the edge allow-list has
-  # stopped fail-closing and the bucket is answering for a path it should not.
+  # The other direction of the same assertion: a 200 means the server
+  # is answering for a path it should not.
   start_origin <<< '{"status":200,"headers":{"content-type":"text/html"},"body":"leaked"}'
   run_smoke
   [ "$status" -eq 1 ]
@@ -253,8 +270,8 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
 }
 
 @test "accepts a content-type repeated with the same correct value" {
-  # A response can carry a header twice — an origin value plus one the response-
-  # headers policy adds. Grading only the FIRST copy would be wrong in both
+  # A response can carry a header twice — one from the server and one from
+  # the edge. Grading only the FIRST copy would be wrong in both
   # directions, so every value is read.
   start_origin <<< '{"status":404,"headers":{"content-type":["text/html; charset=utf-8","text/html"]},"body":"<html>404</html>"}'
   run_smoke
@@ -303,9 +320,9 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
 
 # --- Propagation ------------------------------------------------------------------
 
-@test "retries until the deployed distribution catches up" {
-  # CodePipeline deploys asynchronously and a function association propagates on
-  # its own schedule, so an early miss must not be the verdict.
+@test "retries until a rollout has caught up" {
+  # A rollout replaces the pods one after the other, so an early miss must not be the
+  # verdict.
   start_origin <<< "[{\"status\":500,\"body\":\"not ready\"},{\"status\":500,\"body\":\"not ready\"},${GOOD_404}]"
   SMOKE_ATTEMPTS=5 run_smoke
   [ "$status" -eq 0 ]
@@ -320,19 +337,15 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
   assert_output_contains 'attempt 3/3'
 }
 
-# --- Advisory: the CloudFront response-headers policy ------------------------------
+# --- The security headers: a warning, and an error under --strict -------------------
 
 @test "warns, but does not fail, when the 404 is missing a policy header" {
-  # Two things can put a header on this response — the viewer-request function in
-  # this repository and the infra repository's response-headers policy — and from
-  # outside there is no telling which one is missing, so a first landing that
-  # blocked would risk reddening every deploy for a cause this repo may not own.
   start_origin <<< "$GOOD_404"
   run_smoke
   [ "$status" -eq 0 ]
   assert_output_contains '::warning::'
   assert_output_contains 'content-security-policy'
-  assert_output_contains 'put it on the synthetic 404'
+  assert_output_contains 'put it on the 404'
 }
 
 @test "stays quiet when the 404 carries the whole policy" {
@@ -342,12 +355,12 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
   start_origin <<< "{\"status\":404,\"headers\":${headers},\"body\":\"<html>404</html>\"}"
   run_smoke
   [ "$status" -eq 0 ]
-  refute_output_contains 'put it on the synthetic 404'
+  refute_output_contains 'put it on the 404'
 }
 
 @test "reads the header names from the committed policy, not a second copy" {
   # The one source of truth is config/security-headers.json, shared with
-  # `make lint-headers` and the deploy workflow's positive-path check. Pointing
+  # `make lint-headers`. Pointing
   # the script at a different policy must change what it looks for.
   local policy="$BATS_TEST_TMPDIR/policy.json"
   printf '%s\n' '{"headers":{"x-made-up-header":"1"}}' > "$policy"
@@ -373,7 +386,7 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
     bash "$PROJECT_ROOT/$SCRIPT" "$BASE_URL"
   [ "$status" -eq 0 ]
   assert_output_contains 'jq-that-is-not-installed is not installed'
-  refute_output_contains 'put it on the synthetic 404'
+  refute_output_contains 'put it on the 404'
 }
 
 @test "says so when the policy is not valid JSON rather than dropping the advisory" {
@@ -389,7 +402,7 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
     bash "$PROJECT_ROOT/$SCRIPT" "$BASE_URL"
   [ "$status" -eq 0 ]
   assert_output_contains 'is not valid JSON'
-  refute_output_contains 'put it on the synthetic 404'
+  refute_output_contains 'put it on the 404'
 }
 
 @test "says so when the policy declares no headers at all" {
@@ -413,10 +426,10 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
     SECURITY_HEADERS_POLICY="$BATS_TEST_TMPDIR/does-not-exist.json" \
     bash "$PROJECT_ROOT/$SCRIPT" "$BASE_URL"
   [ "$status" -eq 0 ]
-  assert_output_contains 'skipped the header advisory'
+  assert_output_contains 'skipped the header check'
 }
 
-# --- Advisory: --expect-noindex origins must not be indexable -----------------
+# --- --expect-noindex origins must not be indexable -----------------
 
 @test "warns when an --expect-noindex origin is not noindexed" {
   start_origin <<< "$GOOD_404"
@@ -458,14 +471,7 @@ UNBRANDED_404='{"status":404,"headers":{"content-type":"text/html; charset=utf-8
   refute_output_contains 'noindex'
 }
 
-# --- Advisory: the cache-control contract in docs/cdn-cache-strategy.md -----------
-
-# A class-2 document (`/`): correct cache-control, and a body carrying a
-# content-hashed class-1 asset reference for the probe to discover.
-CACHE_GOOD_DOC='{"status":200,"headers":{"content-type":"text/html","cache-control":"public, max-age=0, must-revalidate"},"body":"<html><head></head><body><script src=\"/_next/static/chunks/app.abc123.js\"></script></body></html>"}'
-
-# The class-1 asset the body above points at, with correct cache-control.
-CACHE_GOOD_ASSET='{"status":200,"headers":{"content-type":"application/javascript","cache-control":"public, max-age=31536000, immutable"},"body":"console.log(1)"}'
+# --- The cache-control contract in docs/cdn-cache-strategy.md -----------
 
 @test "stays quiet when both live cache classes match the documented contract" {
   start_origin <<< "{\"default\":${GOOD_404},\"paths\":{\"/\":${CACHE_GOOD_DOC},\"/_next/static/chunks/app.abc123.js\":${CACHE_GOOD_ASSET}}}"
@@ -502,7 +508,7 @@ CACHE_GOOD_ASSET='{"status":200,"headers":{"content-type":"application/javascrip
   run_smoke
   [ "$status" -eq 0 ]
   assert_output_contains 'found no /_next/static'
-  assert_output_contains 'skipped the class-1 cache-control advisory'
+  assert_output_contains 'skipped the class-1 cache-control check'
 }
 
 @test "warns rather than grading a homepage the origin fails to serve" {
@@ -511,17 +517,74 @@ CACHE_GOOD_ASSET='{"status":200,"headers":{"content-type":"application/javascrip
   run_smoke
   [ "$status" -eq 0 ]
   assert_output_contains 'returned 500 instead of 200'
-  assert_output_contains 'skipped the cache-control advisory'
+  assert_output_contains 'skipped the cache-control check'
+}
+
+# --- --strict (S19.4, S19.9) -----------------------------------------------------
+#
+# Every gap that is a warning above is an error here, and one run still reports all of them.
+
+# Runs the strict check on a healthy origin with the jq edit $1 and expects the error $2.
+assert_strict_error() {
+  start_healthy_origin "$1"
+  run_smoke --strict "${@:3}"
+  [ "$status" -eq 1 ]
+  [ "$(printf '%s\n' "$output" | grep -cF -- "$2")" -ge 1 ]
+  printf '%s\n' "$output" | grep -F -- "$2" | grep -q '^::error::'
+  refute_output_contains '::warning::'
+}
+
+@test "--strict fails on a missing security header and names each one" {
+  assert_strict_error 'del(.default.headers["x-frame-options"], .default.headers["permissions-policy"])' \
+    'is missing the x-frame-options header'
+  assert_output_contains 'is missing the permissions-policy header'
+  refute_output_contains 'is missing the referrer-policy header'
+}
+
+@test "--strict fails on a page or an asset without its cache class" {
+  assert_strict_error '.paths["/"].headers["cache-control"] = "public"' \
+    'missing cache-control directive(s): max-age=0, must-revalidate'
+  teardown
+  assert_strict_error 'del(.paths["/_next/static/chunks/app.abc123.js"].headers["cache-control"])' \
+    'missing cache-control directive(s): public, max-age=31536000, immutable'
+}
+
+@test "--strict fails when a check could not be made, instead of passing without it" {
+  assert_strict_error '.paths["/"].status = 503' 'returned 503 instead of 200'
+  teardown
+  assert_strict_error '.paths["/"].body = "<p>no assets</p>"' 'found no /_next/static'
+  teardown
+  assert_strict_error '.paths["/_next/static/chunks/app.abc123.js"].status = 404' 'returned 404 instead of 200'
+  teardown
+  SECURITY_HEADERS_POLICY="$BATS_TEST_TMPDIR/absent.json" assert_strict_error . 'skipped the header check'
+  teardown
+  JQ_BIN=jq-that-is-not-installed assert_strict_error . 'jq-that-is-not-installed is not installed'
+}
+
+@test "--strict fails when an --expect-noindex origin may be indexed" {
+  assert_strict_error . 'is not noindexed' --expect-noindex
+}
+
+@test "--strict retries the homepage and the asset like the 404" {
+  start_healthy_origin '.paths["/"] = [{status: 503}, .paths["/"]]'
+  SMOKE_ATTEMPTS=2 run_smoke --strict
+  [ "$status" -eq 0 ]
+  assert_output_contains 'carries the class-2 cache-control'
+}
+
+@test "--strict alone does not require the brand" {
+  start_healthy_origin '.default.body = "<p>404</p>"'
+  run_smoke --strict
+  [ "$status" -eq 0 ]
+  assert_output_contains 'is not the branded 404'
 }
 
 # --- make smoke-prod (#329) ------------------------------------------------------
 #
-# The target is the whole post-deploy smoke: this script under --require-branded,
+# The target is the whole post-deploy smoke: this script under --require-branded --strict,
 # then the homepage and /swagger through scripts/ci/uptime-check.sh. Each case
 # breaks exactly one of the three and asserts the target goes red on it.
 
-HOME_OK='{"status":200,"headers":{"content-type":"text/html"},"body":"<div id=\"__next\"></div>"}'
-SWAGGER_OK='{"status":200,"headers":{"content-type":"text/html"},"body":"{\"page\":\"/swagger\"}"}'
 
 run_smoke_prod() {
   run env -C "$PROJECT_ROOT" \
@@ -532,7 +595,7 @@ run_smoke_prod() {
 }
 
 @test "make smoke-prod passes when the homepage, /swagger and the branded 404 are healthy" {
-  start_origin <<< "{\"default\":${GOOD_404},\"paths\":{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}}"
+  start_healthy_origin
   run_smoke_prod
   [ "$status" -eq 0 ]
   [ "$(printf '%s\n' "$output" | grep -c 'returned 200 text/html with a body')" -eq 2 ]
@@ -540,7 +603,7 @@ run_smoke_prod() {
 }
 
 @test "make smoke-prod fails when the homepage is down, and still grades the 404" {
-  start_origin <<< "{\"default\":${GOOD_404},\"paths\":{\"/\":{\"status\":500,\"headers\":{\"content-type\":\"text/html\"},\"body\":\"boom\"},\"/swagger\":${SWAGGER_OK}}}"
+  start_healthy_origin '.paths["/"] = {status: 500, headers: {"content-type": "text/html"}, body: "boom"}'
   run_smoke_prod
   [ "$status" -ne 0 ]
   assert_output_contains '::error::homepage'
@@ -548,7 +611,7 @@ run_smoke_prod() {
 }
 
 @test "make smoke-prod fails when /swagger serves the homepage document" {
-  start_origin <<< "{\"default\":${GOOD_404},\"paths\":{\"/\":${HOME_OK},\"/swagger\":${HOME_OK}}}"
+  start_healthy_origin '.paths["/swagger"] = .paths["/"]'
   run_smoke_prod
   [ "$status" -ne 0 ]
   assert_output_contains '::error::swagger page'
@@ -556,7 +619,7 @@ run_smoke_prod() {
 }
 
 @test "make smoke-prod fails on a well-formed but unbranded 404" {
-  start_origin <<< "{\"default\":${UNBRANDED_404},\"paths\":{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}}"
+  start_healthy_origin ".default = ${UNBRANDED_404}"
   run_smoke_prod
   [ "$status" -ne 0 ]
   assert_output_contains 'expected the branded 404'
@@ -564,8 +627,22 @@ run_smoke_prod() {
   [ "$(printf '%s\n' "$output" | grep -c 'returned 200 text/html with a body')" -eq 2 ]
 }
 
+@test "make smoke-prod fails when only a security header or only a cache class is wrong" {
+  start_healthy_origin 'del(.default.headers["x-frame-options"])'
+  run_smoke_prod
+  [ "$status" -ne 0 ]
+  assert_output_contains 'is missing the x-frame-options header'
+  [ "$(printf '%s\n' "$output" | grep -c 'returned 200 text/html with a body')" -eq 2 ]
+  teardown
+
+  start_healthy_origin '.paths["/"].headers["cache-control"] = "public, max-age=3600"'
+  run_smoke_prod
+  [ "$status" -ne 0 ]
+  assert_output_contains 'class 2 (un-hashed documents)'
+}
+
 @test "make smoke-prod prints the 404 verdict before it probes the homepage" {
-  start_origin <<< "{\"default\":${GOOD_404},\"paths\":{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}}"
+  start_healthy_origin
   run_smoke_prod
   [ "$status" -eq 0 ]
   local verdict_line home_line

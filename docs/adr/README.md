@@ -12,8 +12,7 @@ justified a decision still holds.
 ## Index
 
 - [ADR 0001](0001-static-export-s3-cloudfront.md) — ship a static export to S3 +
-  CloudFront, deployed by CodePipeline. _Deprecated; the deploy workflow was retired
-  2026-12-11._
+  CloudFront, deployed by CodePipeline. _Superseded by ADR 0020; retired 2026-12-11._
 - [ADR 0002](0002-container-always-execution.md) — run every gate in the dev container,
   with `EXEC_MODE=host` as the escape hatch. _Accepted._
 - [ADR 0003](0003-parallel-per-check-pipeline.md) — one workflow per PR check, running in
@@ -68,6 +67,9 @@ justified a decision still holds.
 - [ADR 0019](0019-github-signs-the-release-commit.md) — the release lane creates its commit
   through the GitHub API, so GitHub signs it, and still pushes it with the tag in one atomic
   push. _Accepted._
+- [ADR 0020](0020-static-server-behind-the-cluster-gateway.md) — the static export ships in our own
+  image with static-web-server and runs on the platform clusters behind their gateway and
+  Cloudflare. _Accepted; supersedes ADR 0001._
 
 The template for a new record is [`0000-template.md`](0000-template.md).
 
@@ -76,7 +78,7 @@ The template for a new record is [`0000-template.md`](0000-template.md).
 Write one when a change would be expensive to reverse, or when a future reader would
 otherwise have to reconstruct the reasoning from a diff. Concretely:
 
-- A deployment, hosting, or delivery-model change (what CloudFront serves, how it is
+- A deployment, hosting, or delivery-model change (what serves the site, how it is
   published).
 - A change to where code executes — the container/host boundary, the CI topology.
 - Adding, removing, or restructuring a quality gate, or changing what a gate is allowed
@@ -109,13 +111,13 @@ edited afterwards except to change its status.
 ## Related documents
 
 - [Deployment and rollback runbook](../deployment-runbook.md) — the operational detail
-  behind ADR 0001.
+  behind ADR 0020.
 - [Availability posture](../availability.md) — the topology, failure modes and recovery
-  targets ADR 0001 implies.
-- [Security headers](../security-headers.md) — why the CloudFront edge is the only
-  enforcement point under a static export.
-- [CDN cache strategy](../cdn-cache-strategy.md) — the cache classes the export
-  produces and the `cache-control` contract the pipeline has to meet.
+  targets ADR 0020 implies.
+- [Security headers](../security-headers.md) — which layer sets them under a static export, and
+  the gates.
+- [CDN cache strategy](../cdn-cache-strategy.md) — the cache classes of the export and who sends
+  them.
 - The image, font, and transfer-size sustainability policy lives in the
   [frontend performance and accessibility skill][perf-skill], which cites ADR 0001 as
   the delivery model its budgets exist inside. ADR 0001 itself does not reference the

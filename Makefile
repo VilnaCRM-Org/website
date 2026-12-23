@@ -943,7 +943,7 @@ stop-serving: ## Stop the local static server and its edge (S19.3) — host-only
 test-serving: ## Run the live-server regression spec against the local static server and edge (S19.3) — host-only (needs host node_modules and Playwright)
 	env SERVING_DIRECT_URL="$(SERVING_DIRECT_URL)" SERVING_EDGE_URL="$(SERVING_EDGE_URL)" SERVING_SITE_ROOT="$(SERVING_SITE)" $(PLAYWRIGHT_BIN) test $(TEST_DIR_SERVING) --project=serving
 
-.PHONY: build-suite-images save-suite-images load-suite-images build-image test-image test-chart lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-env-domains lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
+.PHONY: build-suite-images save-suite-images load-suite-images build-image test-image test-chart lint lint-api-versions lint-headers lint-headers-live lint-docker-policy lint-security-txt lint-placeholders lint-env-domains lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
 
 # The user-service inventory invariant (issue #381, F4): every consumer of the
 # upstream contracts — the GraphQL schema behind the Apollo mock and the OpenAPI
@@ -974,8 +974,14 @@ lint-deps: generate-localization ## Validate architecture/import boundaries with
 # Runs through the package manager like the other node gates, so it obeys
 # EXEC_MODE: in container mode it executes inside the dev image the rest of the
 # lint lane already uses, rather than needing a host node_modules.
-lint-headers: ## Verify the edge security-header policy (config/security-headers.json) reaches every production response
+lint-headers: ## Verify the security-header policy (config/security-headers.json) and the generated server and edge rules that carry it
 	$(DEV_READY) $(PM_EXEC) node scripts/ci/lint-headers.mjs
+
+# The live half of lint-headers (S19.4). Outside the `lint` aggregate and CI_LINT_TARGETS, because
+# it asks a running stack: `make start-serving` on the host, or the image under test
+# (scripts/ci/test-image.sh). Host-only like test-serving, and it needs both layers.
+lint-headers-live: ## Compare the answers of the running static server and its edge with the header and cache policy (S19.4) — host-only (needs host node_modules and `make start-serving`)
+	node scripts/ci/lint-headers.mjs --live "$(SERVING_DIRECT_URL)" "$(SERVING_EDGE_URL)"
 
 # Host-only by nature, in either EXEC_MODE: it is a self-contained shell script
 # that reads the Dockerfiles from the worktree, needs no node_modules, and the
@@ -1024,7 +1030,7 @@ lint-placeholders: ## Fail on template placeholder tokens in the shipped sources
 lint-env-domains: ## Fail on a hard-coded environment domain (vilnacrm.com, vilnacrmtest.com) outside the allow-list (S19.2)
 	@node scripts/ci/lint-env-domains.mjs
 
-lint-prod-guardrails: ## Enforce the production-safety invariants (privileged-workflow alerting, fail-closed edge routing, no source maps, masked credentials, AWS-retirement guard)
+lint-prod-guardrails: ## Enforce the production-safety invariants (privileged-workflow alerting, generated fail-closed server configuration, no source maps, masked credentials, AWS-retirement guard)
 	$(DEV_READY) $(PM_EXEC) node scripts/ci/lint-prod-guardrails.mjs
 
 # S19.1 runtime-config seam (docs/runtime-config.md). Scans `out/` BEFORE
@@ -1241,16 +1247,17 @@ rollback-info: ## Print the last successful production deployment (commit, ref, 
 # Issue #329: the target fails when the homepage, /swagger OR the 404 misbehaves.
 # The positive half reuses the scheduled uptime check's script with a
 # deploy-sized retry budget (24 x 15s, overridable as SMOKE_PROD_ATTEMPTS and
-# SMOKE_PROD_DELAY); the negative half blocks on the branded edge 404 as well as
-# its shape. Both always run and either one failing fails the target, so a down
-# homepage still reports the 404 verdict beside it. The 404 runs FIRST: its
-# budget is the shorter one (12 attempts) and it is where every production
-# incident has been, so a homepage that hangs until the job timeout cannot keep
-# that verdict from printing. SITE_URL is required; each script's own usage
+# SMOKE_PROD_DELAY); the negative half blocks on the generated branded 404 as
+# well as its shape, and on the security headers and the cache classes (S19.9).
+# Both always run and either one failing fails the target, so a down homepage
+# still reports the 404 verdict beside it. The 404 runs FIRST: its budget is the
+# shorter one (12 attempts) and it is where every production incident has been,
+# so a homepage that hangs until the job timeout cannot keep that verdict from
+# printing. SITE_URL is required; each script's own usage
 # check is what fails a missing one (exit 2).
-smoke-prod: ## Probe SITE_URL's branded 404, homepage and /swagger by hand (host-only; issues #329, #331)
+smoke-prod: ## Probe SITE_URL's branded 404 with its headers and cache classes, homepage and /swagger by hand (host-only; issues #329, #331)
 	rc=0; \
-	./scripts/ci/smoke-response-shape.sh "$(SITE_URL)" --require-branded || rc=$$?; \
+	./scripts/ci/smoke-response-shape.sh "$(SITE_URL)" --require-branded --strict || rc=$$?; \
 	UPTIME_ATTEMPTS="$${SMOKE_PROD_ATTEMPTS:-24}" UPTIME_DELAY="$${SMOKE_PROD_DELAY:-15}" \
 		./scripts/ci/uptime-check.sh "$(SITE_URL)" || rc=$$?; \
 	exit $$rc
@@ -1608,8 +1615,8 @@ ci-test-mutation: generate-localization ## Run mutation tests assuming ci-setup 
 ci-mutation: $(DEV_PREREQ) ## Run mutation testing in isolation after the parallel dev-side tests (heavy; not parallelized)
 	$(MAKE) ci-test-mutation
 
-# The website quality target (S19.11, issue #546): the three checks of
-# scripts/ci/batch_unit_mutation_lint.sh, one after the other, and the first failure stops it. The
+# The website quality target (S19.11, issue #546): lint, tests and mutation,
+# one after the other, and the first failure stops it. The
 # contract leg of ci-test runs on the host, so the host needs a `bun install`. The localization
 # bundle is generated first, because tsc and ESLint fail without it on a clean checkout.
 # publish.yml runs lint, unit and integration as jobs of its own and not this target: mutation takes

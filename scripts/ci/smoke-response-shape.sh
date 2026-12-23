@@ -3,35 +3,34 @@
 # exist and grades the response shape, since a 500-vs-404 or a missing
 # content-type here has repeatedly reached production undetected.
 #
-# The 404 SHAPE blocks (fixable in this repo). Security headers and `--expect-
-# noindex` WARN: this repo and the infra repo's response-headers policy can each
-# put a header here, and there is no way from outside to tell which one is
-# missing, so a first landing that blocked risked reddening deploys for a cause
-# this repo may not own. Promote to blocking once a green deploy shows no warnings.
+# The 404 SHAPE always blocks. Three more checks read what the server and the edge are configured
+# to send: the names of the security headers on the 404, the cache-control of a page and of a
+# hashed asset, and `--expect-noindex`. They warn, and `--strict` makes them block (S19.4),
+# together with every reason for which one of them could not be judged. The header VALUES are
+# the subject of `make lint-headers-live`.
 #
-# The BRANDED body (issue #329) blocks only under --require-branded, which
-# `make smoke-prod` passes: a well-formed 404 can still be the wrong document (an
-# S3 error page, or a routing function older than #339), and only the edge
-# document in scripts/cloudfront_routing.js carries SMOKE_404_MARKER. The
-# scheduled uptime check gets a warning instead and files an incident issue on
-# failure; a routing function awaiting the infra apply is not an outage.
+# The BRANDED body (issue #329) blocks only under --require-branded: a well-formed 404 can still
+# be the wrong document, and only the generated one (config/serving/404.html) carries
+# SMOKE_404_MARKER. `make smoke-prod` and the scheduled uptime check pass both flags.
 #
-# Usage: smoke-response-shape.sh <base-url> [--expect-noindex] [--require-branded]
+# Usage: smoke-response-shape.sh <base-url> [--expect-noindex] [--require-branded] [--strict]
 set -euo pipefail
 # shellcheck source=scripts/ci/site-probe.sh
 source "$(dirname "${BASH_SOURCE[0]}")/site-probe.sh"
 
-USAGE='usage: smoke-response-shape.sh <base-url> [--expect-noindex] [--require-branded]'
+USAGE='usage: smoke-response-shape.sh <base-url> [--expect-noindex] [--require-branded] [--strict]'
 
 BASE_URL="${1:-}"
 EXPECT_NOINDEX=0
 REQUIRE_BRANDED=0
+STRICT=0
 # Unknown flags are refused, not ignored: a mistyped --require-branded would
 # otherwise quietly downgrade the blocking assertion to a warning.
 for flag in "${@:2}"; do
   case "$flag" in
     --expect-noindex) EXPECT_NOINDEX=1 ;;
     --require-branded) REQUIRE_BRANDED=1 ;;
+    --strict) STRICT=1 ;;
     *)
       echo "::error::unknown argument '${flag}'; ${USAGE}"
       exit 2
@@ -44,9 +43,9 @@ if [ -z "$BASE_URL" ]; then
   exit 2
 fi
 
-# The <title> text of NOT_FOUND_BODY in scripts/cloudfront_routing.js, matched as
-# a case-insensitive FIXED string. Not bare "VilnaCRM": the S3 error document is
-# the site's own index.html, which carries the brand too. `:-`, so an empty
+# The <title> text of the generated config/serving/404.html, matched as a
+# case-insensitive FIXED string. Not bare "VilnaCRM": the homepage carries the
+# brand too. `:-`, so an empty
 # override falls back to the default rather than matching every body.
 SMOKE_404_MARKER="${SMOKE_404_MARKER:-Page not found - VilnaCRM}"
 # grep -F reads a multi-line pattern as one pattern PER LINE, and an empty line
@@ -58,12 +57,11 @@ case "$SMOKE_404_MARKER" in
     ;;
 esac
 
-# Strip a trailing slash: CloudFront treats `//path` as a different URI than the
-# one the routing handler is written against.
+# Strip a trailing slash: `//path` is a different path than the one under test.
 base="${BASE_URL%/}"
 
-# Retries, not a single shot: the function association propagates on its own
-# schedule after deploy (same shape as the positive-path probes in make smoke-prod).
+# Retries, not a single shot: a rollout is still replacing pods when a release is
+# probed (same shape as the positive-path probes in make smoke-prod).
 SMOKE_ATTEMPTS="${SMOKE_ATTEMPTS:-12}"
 SMOKE_DELAY="${SMOKE_DELAY:-15}"
 
@@ -90,7 +88,7 @@ body="$work/body.out"
 head="$work/headers.out"
 
 # EVERY value for `name`, one per line: a response can legitimately carry a header
-# twice (origin value plus one CloudFront's policy adds), and grading only the
+# twice (one from the server, one from the edge), and grading only the
 # first copy can hide either a good or a bad value behind the other.
 # `|| true`: grep's exit 1 on a missing header would abort under `set -e pipefail`.
 header_values() {
@@ -120,6 +118,18 @@ has_marker() {
   grep -qiF -e "$SMOKE_404_MARKER" "$body"
 }
 
+# A gap of a check that blocks only under --strict. Never the last word: every
+# check still runs, so one run reports everything.
+strict_failed=0
+report_gap() {
+  if [ "$STRICT" -eq 1 ]; then
+    echo "::error::$1"
+    strict_failed=1
+  else
+    echo "::warning::$1"
+  fi
+}
+
 echo "Probing the negative path: ${url}"
 
 status=''
@@ -143,8 +153,8 @@ for attempt in $(seq 1 "$SMOKE_ATTEMPTS"); do
     printf '%s\n' "$content_types" | grep -qvE '^text/html[[:space:]]*(;.*)?$'; then
     gaps="${gaps}content-type: expected text/html, got '${content_type:-<missing>}'; "
   fi
-  # Inside the retry loop, so a distribution still propagating the new function
-  # gets the same budget as the shape. An empty body is already a gap above.
+  # Inside the retry loop, so a rollout in progress gets the same budget as the
+  # shape. An empty body is already a gap above.
   if [ "$REQUIRE_BRANDED" -eq 1 ] && [ -s "$body" ] && ! has_marker; then
     gaps="${gaps}body: expected the branded 404 (no case-insensitive match for '${SMOKE_404_MARKER}'); "
   fi
@@ -169,30 +179,30 @@ fi
 if has_marker; then
   echo "✓ ${url} is the branded 404 (matched '${SMOKE_404_MARKER}')"
 else
-  echo "::warning::${url} is not the branded 404 (no case-insensitive match for '${SMOKE_404_MARKER}'); the edge document in scripts/cloudfront_routing.js did not answer — see docs/deployment-runbook.md"
+  echo "::warning::${url} is not the branded 404 (no case-insensitive match for '${SMOKE_404_MARKER}'); config/serving/404.html did not answer — see docs/deployment-runbook.md"
 fi
 
-# --- Advisory: the CloudFront response-headers policy on the 404 response ------
+# --- The security headers on the 404 response ----------------------------------
 
 # Materialised before the loop, not piped in: a process substitution's exit status
 # is not the `while`'s, so a missing/unreadable/truncated policy would each feed
-# the loop zero lines and drop the advisory silently.
+# the loop zero lines and drop the check silently.
 if ! command -v "$JQ_BIN" > /dev/null 2>&1; then
-  echo "::warning::${JQ_BIN} is not installed; skipped the header advisory"
+  report_gap "${JQ_BIN} is not installed; skipped the header check"
 elif ! policy_headers="$("$JQ_BIN" -r '.headers | keys[]' "$SECURITY_HEADERS_POLICY" 2> /dev/null)"; then
-  echo "::warning::${SECURITY_HEADERS_POLICY} is unreadable or is not valid JSON; skipped the header advisory"
+  report_gap "${SECURITY_HEADERS_POLICY} is unreadable or is not valid JSON; skipped the header check"
 elif [ -z "$policy_headers" ]; then
-  echo "::warning::${SECURITY_HEADERS_POLICY} declares no headers; skipped the header advisory"
+  report_gap "${SECURITY_HEADERS_POLICY} declares no headers; skipped the header check"
 else
   while IFS= read -r name; do
     [ -n "$name" ] || continue
     if [ -z "$(header_value "$name")" ]; then
-      echo "::warning::${url} is missing the ${name} header; neither the viewer-request function nor the response-headers policy put it on the synthetic 404"
+      report_gap "${url} is missing the ${name} header; neither the server nor the edge put it on the 404"
     fi
   done <<< "$policy_headers"
 fi
 
-# --- Advisory: the probed origin must not be indexable, when asked -----------
+# --- The probed origin must not be indexable, when asked ----------------------
 
 if [ "$EXPECT_NOINDEX" -eq 1 ]; then
   robots="$(header_value 'x-robots-tag')"
@@ -205,19 +215,17 @@ if [ "$EXPECT_NOINDEX" -eq 1 ]; then
     grep -qx 'noindex'; then
     echo "✓ ${url} carries X-Robots-Tag: ${robots}"
   else
-    echo "::warning::${url} is not noindexed (X-Robots-Tag: ${robots:-<missing>}); this origin must not be indexable"
+    report_gap "${url} is not noindexed (X-Robots-Tag: ${robots:-<missing>}); this origin must not be indexable"
   fi
 fi
 
-# --- Advisory: the cache-control contract in docs/cdn-cache-strategy.md -------
+# --- The cache-control contract in docs/cdn-cache-strategy.md ------------------
 #
-# docs/cdn-cache-strategy.md's two cache classes are set in `website-infrastructure`
-# (S3 metadata, CloudFront cache policy), not here, so this only reads them back:
-# class 2 (un-hashed document, sampled at `/`) and class 1 (content-addressed
-# `/_next/static/**` asset, discovered from `/`'s HTML since the hash can't be
-# hardcoded). Advisory, not blocking, same ownership-split reason as the header
-# check above. Directive PRESENCE is graded, not an exact string, since S3/
-# CloudFront don't promise a fixed serialization order.
+# config/serving-policy.json owns the two cache classes. This reads them back over
+# the public path: class 2 (un-hashed document, sampled at `/`) and class 1
+# (content-addressed `/_next/static/**` asset, discovered from `/`'s HTML since the
+# hash can't be hardcoded). Directive PRESENCE is graded, not an exact string,
+# because a cache in front of the server may rewrite the order.
 
 # Comma-split, trimmed, lower-cased directive tokens, one per line, so
 # `Public,max-age=0,  must-revalidate` and `public, must-revalidate, max-age=0`
@@ -248,40 +256,56 @@ missing_cache_control_directives() {
 
 root_head="$work/root-headers.out"
 root_body="$work/root-body.out"
-root_status="$(site_curl -s -o "$root_body" -D "$root_head" -w '%{http_code}' --max-time 15 "${base}/" 2>/dev/null || true)"
-root_status="${root_status:-000}"
-tr -d '\r' < "$root_head" > "$root_head.clean" 2> /dev/null && mv "$root_head.clean" "$root_head"
+# Prints the status code. `$1` is the path, `$2` the header file, the rest are curl
+# arguments. Retried like the 404, because one dropped connection is not a gap.
+fetch_page() {
+  local path="$1" headers="$2" code attempt
+  shift 2
+  for attempt in $(seq 1 "$SMOKE_ATTEMPTS"); do
+    : > "$headers"
+    code="$(site_curl -s -D "$headers" -w '%{http_code}' --max-time 15 "$@" "${base}${path}" 2>/dev/null || true)"
+    tr -d '\r' < "$headers" > "$headers.clean" && mv "$headers.clean" "$headers"
+    [ "$code" != '200' ] && [ "$attempt" -lt "$SMOKE_ATTEMPTS" ] || break
+    sleep "$SMOKE_DELAY"
+  done
+  printf '%s' "${code:-000}"
+}
+
+root_status="$(fetch_page / "$root_head" -o "$root_body")"
 
 if [ "$root_status" != '200' ]; then
-  echo "::warning::${base}/ returned ${root_status} instead of 200 ($(site_answered_by "$root_head")); skipped the cache-control advisory"
+  report_gap "${base}/ returned ${root_status} instead of 200 ($(site_answered_by "$root_head")); skipped the cache-control check"
 else
   class2_missing="$(missing_cache_control_directives "$root_head" 'public,max-age=0,must-revalidate')"
   if [ -n "$class2_missing" ]; then
-    echo "::warning::${base}/ is missing cache-control directive(s): ${class2_missing}; class 2 (un-hashed documents) expects public, max-age=0, must-revalidate — see docs/cdn-cache-strategy.md"
+    report_gap "${base}/ is missing cache-control directive(s): ${class2_missing}; class 2 (un-hashed documents) expects public, max-age=0, must-revalidate — see docs/cdn-cache-strategy.md"
   else
     echo "✓ ${base}/ carries the class-2 cache-control (public, max-age=0, must-revalidate)"
   fi
 
   # Bounded character class, not a hardcoded filename: the asset is content-hashed
-  # per build. One live sample is enough for the advisory.
+  # per build. One live sample is enough.
   asset_path="$(grep -oE '/_next/static/[A-Za-z0-9_./-]+\.(js|css)' "$root_body" | sort -u | head -n 1 || true)"
   if [ -z "$asset_path" ]; then
-    echo "::warning::found no /_next/static/**.(js|css) reference in ${base}/'s HTML; skipped the class-1 cache-control advisory"
+    report_gap "found no /_next/static/**.(js|css) reference in ${base}/'s HTML; skipped the class-1 cache-control check"
   else
     asset_head="$work/asset-headers.out"
     # `-I`: only the headers are graded here.
-    asset_status="$(site_curl -s -o /dev/null -D "$asset_head" -I -w '%{http_code}' --max-time 15 "${base}${asset_path}" 2>/dev/null || true)"
-    asset_status="${asset_status:-000}"
-    tr -d '\r' < "$asset_head" > "$asset_head.clean" 2> /dev/null && mv "$asset_head.clean" "$asset_head"
+    asset_status="$(fetch_page "$asset_path" "$asset_head" -o /dev/null -I)"
     if [ "$asset_status" != '200' ]; then
-      echo "::warning::${base}${asset_path} returned ${asset_status} instead of 200 ($(site_answered_by "$asset_head")); skipped the class-1 cache-control advisory"
+      report_gap "${base}${asset_path} returned ${asset_status} instead of 200 ($(site_answered_by "$asset_head")); skipped the class-1 cache-control check"
     else
       class1_missing="$(missing_cache_control_directives "$asset_head" 'public,max-age=31536000,immutable')"
       if [ -n "$class1_missing" ]; then
-        echo "::warning::${base}${asset_path} is missing cache-control directive(s): ${class1_missing}; class 1 (content-addressed assets) expects public, max-age=31536000, immutable — see docs/cdn-cache-strategy.md"
+        report_gap "${base}${asset_path} is missing cache-control directive(s): ${class1_missing}; class 1 (content-addressed assets) expects public, max-age=31536000, immutable — see docs/cdn-cache-strategy.md"
       else
         echo "✓ ${base}${asset_path} carries the class-1 cache-control (public, max-age=31536000, immutable)"
       fi
     fi
   fi
+fi
+
+if [ "$strict_failed" -eq 1 ]; then
+  echo "::error::${base} does not send what the serving configuration declares (see the errors above)"
+  exit 1
 fi

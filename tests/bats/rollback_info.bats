@@ -120,7 +120,7 @@ setup() {
   assert_output_contains 'deployed: 2026-09-09T22:15:40Z'
   assert_output_contains "run:      $GREEN_RUN"
   # The caveat is part of the output, not only of the docs.
-  assert_output_contains 'the deploy job finished triggering CodePipeline'
+  assert_output_contains 'the deploy job started the pipeline that was retired on 2026-12-11'
   assert_log_contains 'gh api repos/VilnaCRM-Org/website/deployments?environment=production&per_page=20'
 }
 

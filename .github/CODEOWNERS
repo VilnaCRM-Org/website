@@ -44,12 +44,14 @@
 # on 2026-12-11 when the AWS accounts they deployed through were emptied.
 /.github/workflows/ @Kravalg
 
-# The CloudFront edge. scripts/cloudfront_routing.js is the most-fixed file in the
-# repository (four production incidents: #226, #229, #235/#248, #249/#250) and it
-# runs at the edge, where the static export cannot honour Next `headers()` — so it
-# is also the only enforcement point for the security-header policy.
-/scripts/cloudfront_routing.js @Kravalg
-/scripts/cloudfront_security_headers.js @Kravalg
+# What production serves: the allow-list, the generated server and edge configuration, and the
+# code that generates it and fills the served root. The path rules caused four production
+# incidents (#226, #229, #235/#248, #249/#250), and the static export cannot honour Next
+# `headers()`, so these files are also the only place that sets the security headers.
+/config/serving-policy.json @Kravalg
+/config/serving/ @Kravalg
+/scripts/ci/serving-config.mjs @Kravalg
+/scripts/ci/served-root.mjs @Kravalg
 
 # The gate configs. Weakening one of these is the quietest way to make a red
 # check green: TypeScript strictness, an ESLint rule, the Jest coverage

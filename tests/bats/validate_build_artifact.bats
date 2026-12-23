@@ -16,7 +16,7 @@ SCRIPT_REL='scripts/ci/validate-build-artifact.sh'
 # Base files are 7 (index.html, en.html, 404.html, swagger.html, en/docs/api.html,
 # one .js, and .well-known/security.txt), so a caller pinning an exact total must
 # pass filler = total - 7. Every base path is deliberately allow-list-compatible for
-# the fail-closed edge handler (issue #383): `_next` is an allowed directory and
+# the fail-closed serving policy (issue #383): `_next` is an allowed directory and
 # css/js/html are allowed extensions, so the completeness gate the validator runs
 # last stays green for a well-formed fixture.
 make_valid_artifact() {
@@ -28,7 +28,7 @@ make_valid_artifact() {
   printf '<!doctype html><title>404</title>' >"$dir/404.html"
   printf '<!doctype html><title>Swagger UI</title>' >"$dir/swagger.html"
   printf 'console.log(1);' >"$dir/_next/static/chunks/main.js"
-  # Every ROUTE_MAP target must exist in the export (issue #333), so a valid fixture
+  # Every rewrite target must exist in the export (issue #333), so a valid fixture
   # ships the object each curated route rewrites to — /en/docs/api.html and the flat
   # /en.html of the English landing (issue #340) as well as the index and swagger
   # documents above.
@@ -150,7 +150,7 @@ setup() {
 
 @test "fails when the exported security.txt differs from the committed source" {
   # Shape checks alone would pass a policy whose contacts were altered somewhere
-  # between the repository and the bucket, publishing a disclosure channel nobody
+  # between the repository and the image, publishing a disclosure channel nobody
   # reviewed.
   make_valid_artifact "$ARTIFACT"
   printf 'Contact: mailto:attacker@example.com\nExpires: 2027-06-30T23:59:59Z\nCanonical: https://vilnacrm.com/.well-known/security.txt\n' \
@@ -189,9 +189,9 @@ setup() {
   assert_output_contains 'byte-identical'
 }
 
-@test "fails when a shipped path is blocked by the fail-closed edge allow-list" {
+@test "fails when a shipped path is blocked by the fail-closed allow-list" {
   # The acceptance criterion's own example: an exported /secret.json would be
-  # 404ed in production by scripts/cloudfront_routing.js, and that must be caught
+  # missing from the image and answer 404 in production, and that must be caught
   # here rather than at deploy time.
   make_valid_artifact "$ARTIFACT"
   printf '{}' >"$ARTIFACT/secret.json"
@@ -201,11 +201,11 @@ setup() {
   assert_output_contains 'blocked: /secret.json'
 }
 
-@test "fails when a ROUTE_MAP entry rewrites to an object the export does not ship" {
-  # The live pre-#333 defect: ROUTE_MAP mapped /about and /en at objects no page
-  # produced, so those routes served S3's raw error document instead of the site 404.
-  # A rewrite target is not covered by the completeness check above -- the requested
-  # URI never reaches the origin -- so removing its object must be caught here.
+@test "fails when a route rewrites to an object the export does not ship" {
+  # The live pre-#333 defect: the rewrites named objects for /about and /en that no page
+  # produced, so those routes served a raw error instead of a page.
+  # A rewrite target is not covered by the completeness check above -- a missing file is
+  # no exported path -- so removing its object must be caught here.
   make_valid_artifact "$ARTIFACT"
   rm "$ARTIFACT/en/docs/api.html"
 
@@ -217,7 +217,7 @@ setup() {
 @test "fails when the English landing object behind /en is missing" {
   # /en is the route the pre-#333 table mapped at a nonexistent /en/index.html; its
   # real object is the FLAT /en.html, and a build that drops it must be caught before
-  # the edge rewrites a live route to a missing key again.
+  # the server rewrites a live route to a missing file again.
   make_valid_artifact "$ARTIFACT"
   rm "$ARTIFACT/en.html"
 
@@ -232,13 +232,13 @@ setup() {
 
   run_validator "$ARTIFACT"
   [ "$status" -eq 1 ]
-  # /swagger -> /swagger.html is also a ROUTE_MAP entry, but swagger.html has its own
+  # /swagger -> /swagger.html is also a route rewrite, but swagger.html has its own
   # earlier, more specific contract check; the operator must get that message rather than
   # a generic dangling-target report, which would say less about what broke.
   assert_output_contains 'swagger.html'
 }
 
-@test "accepts an export whose every ROUTE_MAP target is present" {
+@test "accepts an export whose every rewrite target is present" {
   make_valid_artifact "$ARTIFACT"
 
   run_validator "$ARTIFACT"

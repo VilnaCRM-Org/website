@@ -3,7 +3,7 @@
  *
  * `playwright.config.ts` sets `retries: 2` in CI, so a spec that fails and then passes on a
  * retry is reported green and the flake signal is discarded. That is how the WebKit swagger
- * flake in #290 reached the production CodePipeline. This module reads the machine-readable
+ * flake in #290 reached a production deploy. This module reads the machine-readable
  * Playwright JSON report and turns it into two verdicts:
  *
  * - **retry-pass** — a test whose reported status is `flaky` passed only because of a retry.

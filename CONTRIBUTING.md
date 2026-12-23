@@ -198,7 +198,7 @@ green.
 
 `playwright.config.ts` sets `retries: 2` in CI, so a spec that fails and then
 passes is reported green and the flake signal is thrown away. That is how the
-WebKit swagger flake in #290 reached the production CodePipeline. Two jobs in
+WebKit swagger flake in #290 reached a production deploy. Two jobs in
 `browser-suites.yml` recover the signal, both scoped to the specs your pull request
 actually changed:
 
@@ -507,12 +507,12 @@ otherwise only hold in production:
   non-pull-request trigger, is listed under `on.workflow_run.workflows` in
   `ci-health-alerts.yml`. **A workflow's `name:` is therefore load-bearing** — if
   you rename one, update that list in the same commit or `make lint` goes red.
-- `scripts/cloudfront_routing.js` keeps its frozen allow-lists and its synthetic
-  404, and stays pinned inside the 100%-coverage `edge` Jest layer, so it cannot
-  regress to passing arbitrary paths to the S3 origin.
+- The allow-list and the 404 of `config/serving-policy.json` stay intact: no emptied
+  list, no wildcard, no `map` extension, a branded 404 with status 404 (assertion B2).
+  `public/sw.js` and the modules of the generator stay pinned at 100% coverage.
 - `next.config.js` does not enable `productionBrowserSourceMaps`.
-- Both CloudFront Function sources stay inside the service's 10 KB quota
-  (`docs/edge-routing.md`); a comment costs what code costs.
+- The committed files in `config/serving/` are the generated ones and stay below
+  their size limits (assertion D2).
 - Every job that assumes an AWS role — through
   `aws-actions/configure-aws-credentials`, a `role-to-assume` input, or
   `aws sts assume-role`, followed into a local composite action — in a workflow
@@ -520,16 +520,9 @@ otherwise only hold in production:
   `environment:`, so its protection rules stand in front of the role (issue
   #375). `pull_request` alone is exempt: naming an environment changes the OIDC
   subject the job mints, and the role's trust policy has to accept that exact
-  subject or the key would fail `sts:AssumeRoleWithWebIdentity` on every run;
-  widening the trust policy is what lifts the exemption. No workflow in this
-  repository currently assumes an AWS role: `deploy.yml` and the
-  sandbox-creation/sandbox-deletion pair were retired on 2026-12-11 when the AWS
-  accounts they deployed through were emptied, along with the sandbox-lifecycle
-  invariant this gate used to hold (issue #380) — that assertion existed only to
-  audit those two workflows' CodePipeline triggers and would fail
-  unconditionally with nothing left to find them. This environment-gate
-  invariant stays, dormant, ready to catch a future workflow that reintroduces
-  an AWS role without an environment in front of it.
+  subject or the key would fail `sts:AssumeRoleWithWebIdentity` on every run.
+  No workflow assumes an AWS role since 2026-12-11, and assertion G refuses a
+  new one. This rule stays for the case that G is ever relaxed.
 - A `run:` step that appends a credential-named variable (`TOKEN`, `SECRET`,
   `PASSWORD`, `PRIVATE_KEY`, `CREDENTIAL`) to `$GITHUB_ENV` or `$GITHUB_OUTPUT`
   prints `::add-mask::` for that value earlier in the same step, so it is
@@ -540,13 +533,13 @@ otherwise only hold in production:
 
 Route knowledge is derived, not remembered. After adding or removing a page, run
 `make generate-routes` to regenerate the committed `config/routes.json` from
-`pages/`, and — unless the route is deliberately unreachable at an extensionless
-URL — add its entry (both the bare and the trailing-slash spelling) to
-`ROUTE_MAP` in `scripts/cloudfront_routing.js`. Skipping either turns the client
-suite red: `src/test/unit/routes/route-manifest.test.ts` compares the manifest
-against `pages/` and against `ROUTE_MAP` in both directions. A route left
-unmapped on purpose needs a recorded exemption with its reason in that spec,
-not a deleted assertion.
+`pages/`, then `make generate-serving-config`, which writes the rewrites of the
+static server from it. A page whose file is at the root, such as `/en.html`, also
+needs its line under `files` in `config/serving-policy.json`. Skipping one turns
+the client suite or `make lint-serving-config` red:
+`src/test/unit/routes/route-manifest.test.ts` compares the manifest with `pages/`
+and with the rewrites in both directions. A route left unmapped on purpose needs
+a recorded exemption with its reason in that spec, not a deleted assertion.
 
 #### Upstream contracts (user-service)
 
@@ -692,11 +685,11 @@ they have deliberately different jobs:
 - **External (advisory, Mondays).** Resolves external URLs too, over Markdown plus the built
   `out/` export, and files or refreshes the _Weekly link check failures_ tracking issue
   instead of blocking. Root-relative links resolve against `out/`, and an extensionless
-  route such as `/swagger` resolves the way the CloudFront edge rewrites it:
-  `scripts/ci/link-check-remaps.mjs` turns every `ROUTE_MAP` entry in
-  `scripts/cloudfront_routing.js` into a lychee `--remap` rule. A route the edge does not
-  map, such as `/offline`, still fails. One gap predates the remaps: `--root-dir` accepts
-  a link to any directory the export contains (`/en/docs`, `/images`), although the edge
+  route such as `/swagger` resolves the way the server rewrites it:
+  `scripts/ci/link-check-remaps.mjs` turns every route of
+  `config/serving/static-web-server.toml` into a lychee `--remap` rule. A path that is no
+  route, such as `/offline`, still fails. One gap predates the remaps: `--root-dir` accepts
+  a link to any directory the export contains (`/en/docs`, `/images`), although the server
   404s it, so the leg does not catch every link production would 404. A dead link leaves
   the run green; a run that cannot build the export or derive the remaps goes red, and
   `ci-health-alerts.yml` files that as a `ci-alert` issue.

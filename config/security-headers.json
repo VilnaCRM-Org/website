@@ -2,10 +2,10 @@
   "policyName": "vilnacrm-website-security-headers",
   "documentation": "docs/security-headers.md",
   "appliedBy": [
-    "scripts/cloudfront_security_headers.js",
-    "scripts/cloudfront_routing.js",
     "scripts/ci/generate-serving-config.mjs",
-    "scripts/ci/serving-config.mjs"
+    "scripts/ci/serving-config.mjs",
+    "config/serving/static-web-server.toml",
+    "config/serving/edge-dynamic.yml"
   ],
   "headers": {
     "content-security-policy": "frame-ancestors 'none'",

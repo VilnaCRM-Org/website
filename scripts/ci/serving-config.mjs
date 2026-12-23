@@ -346,7 +346,7 @@ export class ServingPolicy {
     Object.freeze(this);
   }
 
-  /** Same decision as cloudfront_routing.js `isAllowedAsset` for an already-safe path. */
+  /** The decision for an already-safe path; `AllowList.isServed` also refuses an unsafe one. */
   isAllowedFile(requestPath) {
     if (this.files.includes(requestPath)) {
       return true;
@@ -448,7 +448,7 @@ function routeEntries(routes, policy) {
   return entries;
 }
 
-/** Route rewrites (cloudfront ROUTE_MAP) followed by the deny rewrites for implicit .html. */
+/** Route rewrites followed by the deny rewrites for implicit .html. */
 export class RewriteTable {
   constructor(routes, policy) {
     requireObject(routes, 'routes');

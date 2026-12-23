@@ -154,7 +154,7 @@ setup() {
   grep -qxF './scripts/ci/uptime-check.sh "https://${apex}" || rc=1' <<< "$positive"
   grep -qxF './scripts/ci/uptime-check.sh "https://www.${apex}" || rc=1' <<< "$positive"
   [ "$(tail -n 1 <<< "$positive")" = 'exit "$rc"' ]
-  [ "$negative" = './scripts/ci/smoke-response-shape.sh "$SITE_URL"' ]
+  [ "$negative" = './scripts/ci/smoke-response-shape.sh "$SITE_URL" --require-branded --strict' ]
   # Both are invoked by path, so a lost exec bit is a silent break no YAML
   # assertion would catch.
   [ -x "$PROJECT_ROOT/scripts/ci/uptime-check.sh" ]

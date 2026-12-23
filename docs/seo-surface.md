@@ -135,9 +135,9 @@ passes a value from outside today; refusing is what keeps that true as callers a
 
 `pages/404.tsx` gives the export a branded, localized `404.html` (rendered inside the
 shared Layout, so a visitor who mistypes a URL keeps the header, footer and language).
-`scripts/cloudfront_routing.js` does **not** rewrite unknown URIs to it: a viewer-request
-function can only rewrite the URI or return a response of its own, and a rewrite would
-serve the page with a `200` — the soft 404 that tells a crawler the address is real. The
-edge keeps returning its synthetic `404` (asserted on every deploy by
-`scripts/ci/smoke-response-shape.sh`); this document is what S3 serves as the bucket's
-error document and what the dev server renders.
+The server does **not** use it for unknown addresses. A rewrite to it would answer with a `200` — the
+soft 404 that tells a crawler the address is real. The server sends the generated
+`config/serving/404.html` with status `404` instead, in both languages, because it has one file for
+every unknown path ([`edge-routing.md`](edge-routing.md#the-404-document)). The uptime check asserts
+it on the public site (`scripts/ci/smoke-response-shape.sh`). `404.html` of the export is what the
+dev server renders, and what `serve` sends in the older test stack.
