@@ -321,7 +321,7 @@ build without its chunks.
 ### The predecessor of a published image
 
 The job `predecessor` of `publish.yml` reads `image.digest` from `deploy/chart/release.yaml` of the
-published commit (`scripts/ci/predecessor-build-inputs.sh`) and hands the org workflow the build
+published commit (`scripts/ci/released-image.sh`) and hands the org workflow the build
 context `predecessor` with the build arguments `PREDECESSOR_DIGEST` and
 `PREDECESSOR_END_OF_SERVICE`.
 

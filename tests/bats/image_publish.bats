@@ -72,7 +72,7 @@ setup() {
 @test "publish.yml passes the signing key by name, because GitHub gives the environment's value only then" {
   [ "$(jq -r '.jobs.publish.secrets.COSIGN_PRIVATE_KEY' "$PUBLISH_DOC")" = '${{ secrets.COSIGN_PRIVATE_KEY }}' ]
   [ "$(jq -r '.jobs.publish.secrets.COSIGN_PASSWORD' "$PUBLISH_DOC")" = '${{ secrets.COSIGN_PASSWORD }}' ]
-  [ "$(jq -r '.jobs.publish.with["build-args"]' "$PUBLISH_DOC")" = $'COMMIT_SHA=${{ github.sha }}\n${{ needs.predecessor.outputs.build-args }}' ]
+  [ "$(jq -r '.jobs.publish.with["build-args"]' "$PUBLISH_DOC")" = $'COMMIT_SHA=${{ github.sha }}\n${{ needs.predecessor.outputs.digest-arg }}\n${{ needs.predecessor.outputs.end-arg }}' ]
   [ "$(jq -r '.jobs.publish.with.chart' "$PUBLISH_DOC")" = 'deploy/chart' ]
   # No other workflow may read the key: it would have to exist outside the environment.
   run grep -rlE 'COSIGN_(PRIVATE_KEY|PASSWORD)' "$PROJECT_ROOT/.github"
@@ -466,10 +466,9 @@ find_predecessor() { # find_predecessor <release.yaml body>
   [ "$status" -eq 0 ]
   [ "$(sed -n 1p "$GITHUB_OUTPUT")" = "build-contexts=predecessor=docker-image://ghcr.io/vilnacrm-org/website@${RELEASED}" ]
   grep -qE '^build-contexts=([a-z][a-z0-9_-]*)=docker-image://[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$' "$GITHUB_OUTPUT"
-  [[ "$(sed -n 2p "$GITHUB_OUTPUT")" == 'build-args<<'* ]]
-  [ "$(sed -n 3p "$GITHUB_OUTPUT")" = "PREDECESSOR_DIGEST=${RELEASED}" ]
-  [[ "$(sed -n 4p "$GITHUB_OUTPUT")" =~ ^PREDECESSOR_END_OF_SERVICE=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]]
-  [ "$(wc -l < "$GITHUB_OUTPUT")" -eq 5 ]
+  [ "$(sed -n 2p "$GITHUB_OUTPUT")" = "digest-arg=PREDECESSOR_DIGEST=${RELEASED}" ]
+  [[ "$(sed -n 3p "$GITHUB_OUTPUT")" =~ ^end-arg=PREDECESSOR_END_OF_SERVICE=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]]
+  [ "$(wc -l < "$GITHUB_OUTPUT")" -eq 3 ]
   [ "$(jq -r '.jobs.publish.needs' "$PUBLISH_DOC")" = predecessor ]
   [ "$(jq -r '.jobs.publish.with["build-contexts"]' "$PUBLISH_DOC")" = '${{ needs.predecessor.outputs.build-contexts }}' ]
 }
@@ -479,7 +478,7 @@ find_predecessor() { # find_predecessor <release.yaml body>
   for body in $'schemaVersion: 1\nservice: website' $'image:\n  digest: ""' $'image:\n  digest:'; do
     find_predecessor "$body"
     [ "$status" -eq 0 ]
-    [ -z "$(tr -d '\n' < "$GITHUB_OUTPUT")" ]
+    [ ! -s "$GITHUB_OUTPUT" ]
   done
 }
 
@@ -492,7 +491,7 @@ find_predecessor() { # find_predecessor <release.yaml body>
     [[ "$output" == *'::error::'* ]]
     [ ! -s "$GITHUB_OUTPUT" ]
   done
-  run "$PROJECT_ROOT/scripts/ci/predecessor-build-inputs.sh" "$BATS_TEST_TMPDIR/absent.yaml"
+  run "$PROJECT_ROOT/scripts/ci/released-image.sh" "$BATS_TEST_TMPDIR/absent.yaml"
   [ "$status" -ne 0 ]
   [[ "$output" == *'cannot read'* ]]
 }

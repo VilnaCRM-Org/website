@@ -1848,7 +1848,7 @@ import json, sys
 path = sys.argv[1]
 with open(path, encoding='utf-8') as fh:
     policy = json.load(fh)
-policy['notFound']['message'] = 'x' * 6000
+policy['notFound']['copies'][0]['message'] = 'x' * 6000
 with open(path, 'w', encoding='utf-8') as fh:
     json.dump(policy, fh)
 PY

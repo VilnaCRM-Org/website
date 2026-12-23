@@ -43,7 +43,8 @@ jobs:
       contents: read
     outputs:
       build-contexts: ${{ steps.inputs.outputs.build-contexts }}
-      build-args: ${{ steps.inputs.outputs.build-args }}
+      digest-arg: ${{ steps.inputs.outputs.digest-arg }}
+      end-arg: ${{ steps.inputs.outputs.end-arg }}
     env:
       # Same pin as in the job `smoke`.
       COSIGN_VERSION: 3.1.6
@@ -58,8 +59,16 @@ jobs:
         id: inputs
         run: |
           set -euo pipefail
-          inputs="$(./scripts/ci/predecessor-build-inputs.sh)"
-          printf '%s\n' "$inputs" >> "$GITHUB_OUTPUT"
+          released="$(./scripts/ci/released-image.sh)"
+          [ -n "$released" ] || exit 0
+          digest="${released#*@}"
+          # It still serves now, so this is a lower bound of its end of service (docs/serving.md).
+          build_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          {
+            echo "build-contexts=predecessor=docker-image://${released}"
+            echo "digest-arg=PREDECESSOR_DIGEST=${digest}"
+            echo "end-arg=PREDECESSOR_END_OF_SERVICE=${build_time}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Install the pinned cosign
         if: steps.inputs.outputs.build-contexts != ''
@@ -112,7 +121,8 @@ jobs:
       # Reported by /version.json, which the promotion to prod reads.
       build-args: |
         COMMIT_SHA=${{ github.sha }}
-        ${{ needs.predecessor.outputs.build-args }}
+        ${{ needs.predecessor.outputs.digest-arg }}
+        ${{ needs.predecessor.outputs.end-arg }}
       build-contexts: ${{ needs.predecessor.outputs.build-contexts }}
     # The key exists only in this repository's environment `publish`, which admits only `main` and
     # which the org workflow's job enters. Never create these two as repository or organisation
