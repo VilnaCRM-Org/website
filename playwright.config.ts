@@ -32,7 +32,10 @@ const MOBILE_TEST_IGNORE: string = '**/src/test/e2e/mobile/**';
 // HTTP requests.
 const SERVING_TEST_DIR: string = './src/test/serving';
 const SERVING_TEST_IGNORE: string = '**/src/test/serving/**';
+// The short leak check drives the DevTools Protocol (`newCDPSession`), which only Chromium has.
+const LEAK_TEST_IGNORE: string = '**/src/test/e2e/leak/**';
 const BROWSER_TEST_IGNORE: string[] = [MOBILE_TEST_IGNORE, SERVING_TEST_IGNORE];
+const NON_CHROMIUM_TEST_IGNORE: string[] = [...BROWSER_TEST_IGNORE, LEAK_TEST_IGNORE];
 
 export default defineConfig({
   testMatch: ['**/*.spec.ts'],
@@ -81,13 +84,13 @@ export default defineConfig({
 
     {
       name: 'firefox',
-      testIgnore: BROWSER_TEST_IGNORE,
+      testIgnore: NON_CHROMIUM_TEST_IGNORE,
       use: { ...devices['Desktop Firefox'] },
     },
 
     {
       name: 'webkit',
-      testIgnore: BROWSER_TEST_IGNORE,
+      testIgnore: NON_CHROMIUM_TEST_IGNORE,
       use: { ...devices['Desktop Safari'] },
     },
 
