@@ -88,6 +88,29 @@ tests:
             any: true,
           }
 
+  - it: keeps the synthetic load running in test, with one more object than prod
+    values:
+      - ../values-test.yaml
+    release:
+      namespace: website-test
+    asserts:
+      - hasDocuments:
+          count: 14
+      - containsDocument:
+          {
+            apiVersion: batch/v1,
+            kind: CronJob,
+            name: website-load,
+            namespace: website-test,
+            any: true,
+          }
+
+  - it: runs the synthetic load in prod only while a rollout runs
+    asserts:
+      - containsDocument:
+          { apiVersion: batch/v1, kind: CronJob, name: website-load, namespace: website, any: true }
+        not: true
+
   - it: runs two prod replicas of the released digest without losing capacity in a rollout
     documentSelector: { path: kind, value: Rollout }
     asserts:
