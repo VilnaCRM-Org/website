@@ -19,7 +19,7 @@ export default class ScenarioUtils {
   getOptions() {
     return {
       setupTimeout: this.setupTimeout,
-      insecureSkipTLSVerify: !__ENV.SITE_URL,
+      insecureSkipTLSVerify: !this.utils.deployedUrl,
       scenarios: this.getScenarios(),
       thresholds: this.getThresholds(),
     };
