@@ -86,7 +86,8 @@ with `no-store` ([Missing scripts](helm-chart.md#missing-scripts)).
   homepage names, and fails when a required directive is missing. It checks that the directives are
   there, not their order. It runs every 30 minutes and with `make smoke-prod`.
 
-Not checked on the public site: the other files of class 2, class 3 and the 404 values.
+Not checked on the public site: the other files of class 2, class 3 and the 404 values. They were read
+once, on 2026-12-23 ([snapshot](header-snapshot-2026-12.md)).
 
 ## Changing a class
 

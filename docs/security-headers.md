@@ -137,6 +137,55 @@ verify_security_headers() {
 verify_security_headers
 ```
 
+## The live site against the policy
+
+Compared on 2026-12-23 ([snapshot](header-snapshot-2026-12.md)) with `config/security-headers.json`
+and `config/serving-policy.json`. The six security headers have no difference, on any path or host.
+All others, with the decision:
+
+- **An ordinary 404 has `public, max-age=0, must-revalidate`; the policy says `public, max-age=60`.**
+  Accepted. The server sets the header by path and not by status, and the cluster gateway does not
+  correct it ([class 4](cdn-cache-strategy.md#4-the-404)). The live value is the stricter one: nobody
+  keeps the 404. The policy value still holds for the local edge. The 404 of a hashed file has
+  `no-store`, as the policy says.
+- **`speculation-rules` on `vilnacrm.com` and `www`.** Accepted. Cloudflare adds it (Speed Brain); it
+  names a list of pages that a browser may fetch early. It is no security header and weakens none.
+  Whoever wants it gone switches it off in the Cloudflare zone, which belongs to the platform.
+- **`x-robots-tag: noindex` on `vilnacrmtest.com`.** Wanted: test must not be in a search engine.
+  On `vilnacrm.com` the uptime check fails when it appears.
+- **No `last-modified` on the pages.** Wanted: the gateway removes it
+  ([who sets what](cdn-cache-strategy.md#who-sets-what)).
+- **`accept-ranges: bytes` on the 404s.** Accepted: the server adds it, and it has no effect here.
+- **`server`, `cf-cache-status`, `cf-ray`, `age` and `vary`.** Accepted: they come from Cloudflare or
+  from the compression, and name no version of our server.
+
+### The headers of the old AWS site
+
+The old Terraform files had more headers. Nobody can check any more whether the old site really sent
+them, because the AWS accounts were emptied on 2026-12-11. Decisions:
+
+- **CSP with `default-src`, `img-src` and `connect-src`.** Not taken over: its `connect-src` did not
+  name the API host, so it would have blocked the sign-up. A full CSP is separate work
+  ([above](#the-policy)).
+- **`Cross-Origin-Embedder-Policy: require-corp`.** Not sent. It would block every resource of
+  another host that does not opt in, such as Google Analytics, and the site uses no feature that
+  needs it.
+- **`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin`.** Not
+  sent. Both would be tighter. CORP can stop other sites from showing our preview images. Add them
+  only after a test of the built image.
+- **`X-XSS-Protection`.** Not sent: browsers have removed the filter that it switched on.
+- **`Referrer-Policy: same-origin`.** Replaced by `strict-origin-when-cross-origin`, which gives other
+  sites our origin and never the full address.
+- **HSTS of one year.** Replaced by two years.
+- **`Cache-Control: max-age=31536000` on every answer, pages too.** Replaced by the
+  [cache classes](cdn-cache-strategy.md).
+
+### Open
+
+There is **no browser test for a CSP that blocks the sign-up or the analytics script**. Today the CSP
+has only `frame-ancestors`, which can block neither, and prod runs with the sign-up form closed. The
+test must come together with the first `script-src` or `connect-src`.
+
 ## Changing the policy
 
 1. Edit `config/security-headers.json`.
