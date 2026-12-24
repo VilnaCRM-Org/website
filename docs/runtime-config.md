@@ -34,8 +34,6 @@ site.
 - `NEXT_PUBLIC_MOCKOON_CONTAINER_API_URL` / `NEXT_PUBLIC_MOCKOON_LOCAL_API_URL` —
   Build-time, infra-only; Mockoon wiring in `docker-compose*.yml`, never read by
   `src/` or `pages/`.
-- `NEXT_PUBLIC_MOCKOON_PORT` — Build-time, infra-only; read by
-  `scripts/ci/batch_pw_load.sh`, never by `src/` or `pages/`.
 - `NEXT_PUBLIC_PROD_HOST_API_URL` — Build-time, infra-only; read by
   `lighthouserc.*.js` collect URLs.
 - `NEXT_PUBLIC_API_BASE_URL` — Build-time, infra-only; read by
@@ -167,11 +165,9 @@ itself still never written to by the render step regardless of which branch runs
 render script directly against that extracted copy (see below). `.env.production` also now
 declares this exact same production value as a
 checked-in `RUNTIME_GRAPHQL_API_URL` default (issue #571 pass 17, below) for the
-static-export side of this story. No CI workflow in this repository sets `RUNTIME_*` on a
-deployed container at all yet — `deploy.yml` and the CodePipeline it used to trigger were
-retired on 2026-12-11, and nothing has replaced them — so a real orchestrated deployment of
-this image, with its own staging/production distinction, is still a capability the image
-carries rather than an operational deploy path; see `docs/adr/0017-runtime-config-seam.md`.
+static-export side of this story. The clusters do not run this stage: they run the published
+image, whose settings the chart mounts for each environment
+([`helm-chart.md`](helm-chart.md#runtime-config), `docs/adr/0018-runtime-config-mounted-script.md`).
 The stage now copies `scripts/render-runtime-config.mjs`, `src/config/runtime/` and the
 `zod` package it imports (its one third-party dependency) from the `base` stage's
 `node_modules`, but nothing else — the `production` stage still installs no other
@@ -676,7 +672,7 @@ not read the real schema or env files, so it was never affected.
 document and no longer name a removed `NEXT_PUBLIC_*` variable as the live mechanism.
 `docs/cdn-cache-strategy.md` also dropped its "Continuous deployment and staging" section,
 since `NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER_NAME` / `_VALUE` (T19.1.4 above) were removed
-outright with no replacement, and `scripts/ci/batch_lhci_leak.sh` no longer exports them.
+outright with no replacement.
 
 ## Pass 17: the Dockerfile's "serve `out/` unrendered" fallback was the actual outage
 

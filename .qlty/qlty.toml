@@ -50,11 +50,8 @@ exclude_patterns = [
   "**/*.yaml",
   ".github/**",
   "CHANGELOG.md",
-  # Infra files with intentional non-standard patterns, outside the repo's eslint
-  # scope: an ES5.1 CloudFront function (uses `var` by design) and a server
-  # bootstrap that configures dotenv before its other imports load.
-  "scripts/cloudfront_routing.js",
-  "scripts/cloudfront_security_headers.js",
+  # Infra file with an intentional non-standard pattern, outside the repo's eslint
+  # scope: a server bootstrap that configures dotenv before its other imports load.
   "docker/apollo-server/server.mts",
   # Node CLI helpers under scripts/. eslint.config.mjs already ignores
   # `scripts/**` (the FlatCompat `ignorePatterns` block, which ESLint turns into

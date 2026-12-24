@@ -50,8 +50,7 @@ stage's own `CMD` now runs that script at container start unconditionally (issue
 item 1, always since pass 17), rendering into a scratch directory and serving that
 instead of the immutable `out/`; a container started with `RUNTIME_GRAPHQL_API_URL`
 unset or empty defaults it to the real production endpoint,
-`https://api.vilnacrm.com/graphql`, before rendering — the same value the retired
-external AWS CodePipeline used to bake into the static export at build time — and warns
+`https://api.vilnacrm.com/graphql`, before rendering, and warns
 on stderr naming the default, rather than serving `out/` carrying the neutral
 placeholder as it once did. A test or staging deploy of this image must set
 `RUNTIME_GRAPHQL_API_URL` itself, or it now gets production traffic by default.
@@ -192,38 +191,32 @@ Pages live under `pages/` (Next.js pages router, static export).
 4. Regenerate the route manifest with `make generate-routes` (host-only; it runs
    `node scripts/ci/generate-route-manifest.mjs`) and commit the resulting
    [`config/routes.json`](../config/routes.json).
-5. Add tests per [`AGENTS.md`](../AGENTS.md): a client render test and, when the
+5. Regenerate the server configuration with `make generate-serving-config` and commit
+   [`config/serving/`](../config/serving/static-web-server.toml). A page whose file is at the root of
+   the export also needs its line under `files` in
+   [`config/serving-policy.json`](../config/serving-policy.json) first.
+6. Add tests per [`AGENTS.md`](../AGENTS.md): a client render test and, when the
    route has behaviour, a Playwright e2e spec under `src/test/e2e`.
 
 The static export is flat: `pages/contact.tsx` becomes `out/contact.html`, not
-`out/contact/index.html`. Reaching it as `/contact` therefore depends on the CloudFront
-edge function — [`scripts/cloudfront_routing.js`](../scripts/cloudfront_routing.js)
-hard-404s any extensionless single-segment path that is not in its `ROUTE_MAP`, so a
-new top-level route needs an entry there mapping `/contact` to `/contact.html` (and a
-row in the edge spec, which is gated at 100% coverage). Match the flat filename the
-export really writes, the way the nested `/en/docs/api` route maps to
-`/en/docs/api.html` and `/en` — a directory index under `pages/`, but still a flat
-`out/en.html` — maps to `/en.html`; a target the export never produces rewrites to a
-missing S3 key. A root-level `.html` also needs its own `ALLOWED_FILES` entry: root files
-are exact-matched rather than extension-matched, so `/en.html` is not covered by the `en`
-directory entry that serves `/en/docs/api.html`.
+`out/contact/index.html`. The generator writes the rewrites from `/contact` and `/contact/` to
+`/contact.html` out of the manifest, so no route is written by hand. Files at the root are matched
+exactly: without `/contact.html` in the policy the generator stops and names the route. A page in an
+allowed directory, such as `/en/docs/api.html`, needs no line.
+
 A page that is only ever fetched with its `.html` extension — like `pages/offline.tsx`,
-which the service worker serves from cache as `/offline.html` — needs no edge change,
-but it still belongs in the manifest, which records it as a documented exemption.
+which the service worker serves from cache as `/offline.html` — still belongs in the manifest, which
+records it as a documented exemption.
 
-The edge function is published by the infra repository from `main`, not by the website
-deploy, so the new entry is live on the CDN only after a Terraform apply there — see
-"How the edge functions reach CloudFront" in the
-[deployment runbook](deployment-runbook.md). Keep additions to the tables themselves:
-the file is capped at 10 KB by CloudFront, and its rationale lives in
-[`edge-routing.md`](edge-routing.md).
+The page is live with the next release; nothing has to be published apart from it. The rules and their
+reasons are in [`edge-routing.md`](edge-routing.md).
 
-Both surfaces are gated together by
+All of it is gated by
 [`src/test/unit/routes/route-manifest.test.ts`](../src/test/unit/routes/route-manifest.test.ts):
 it re-runs the generator in `--check` mode and fails unless the committed
 `config/routes.json` matches `pages/` byte for byte, then fails again if a manifest
-route has no `ROUTE_MAP` entry (bar the recorded exemptions) or a `ROUTE_MAP` target is
-not a path the manifest lists. Skipping step 4 reds the client unit suite.
+route has no rewrite (bar the recorded exemptions) or a rewrite points to a path that the
+manifest does not list. Skipping step 4 or 5 reds the client unit suite.
 
 ## Add a feature
 
@@ -314,5 +307,5 @@ pathname at render time:
 
 Adding a third locale means a new prefix in `src/config/locales.ts`, a new
 `pages/<prefix>/index.tsx`, a third screenshot set (or a deliberate fallback), and the
-same route registrations a new page needs (manifest, edge `ROUTE_MAP` and
-`ALLOWED_FILES`, the a11y route registry, the sitemap).
+same route registrations a new page needs (manifest, serving policy and configuration, the a11y
+route registry, the sitemap).

@@ -82,28 +82,15 @@ const INTEGRATION_COVERAGE_THRESHOLD = {
   global: { branches: 100, functions: 100, lines: 100, statements: 100 },
 };
 
-// The `edge` layer covers the deployed runtime scripts that ship outside the Next.js
-// bundle and are therefore invisible to every other coverage scope:
+// The `edge` layer covers `public/sw.js`, the offline-shell service worker (issue #338). It is
+// copied verbatim into the export, so it is neither imported by `src/` nor collected by the
+// integration scope, and would otherwise ship with zero coverage (issue #349).
 //
-// - `scripts/cloudfront_routing.js` — the CloudFront Functions viewer-request handler
-//   fronting every production request; the repo's most-fixed file (7 fix commits / 4
-//   production incidents) yet historically at zero coverage (issue #349).
-// - `scripts/cloudfront_security_headers.js` — the CloudFront Functions viewer-response
-//   handler that attaches the security-header policy to every production response
-//   (issue #377).
-// - `public/sw.js` — the offline-shell service worker (issue #338). It is copied verbatim
-//   into the export, so it is neither imported by `src/` nor collected by the integration
-//   scope, and would otherwise ship with exactly the zero coverage #349 closed.
-//
-// Every spec loads the byte-identical shipped file via `node:vm` with its real path as the
-// vm `filename`, so the v8 provider attributes the executed code back to the source file.
-// This layer is isolated from client/server/integration so it enforces 100% on exactly
-// these scripts without touching their coverage reports.
-const EDGE_COVERAGE_FROM = [
-  '<rootDir>/scripts/cloudfront_routing.js',
-  '<rootDir>/scripts/cloudfront_security_headers.js',
-  '<rootDir>/public/sw.js',
-];
+// The spec loads the byte-identical shipped file via `node:vm` with its real path as the vm
+// `filename`, so the v8 provider attributes the executed code back to the source file. This
+// layer is isolated from client/server/integration so it enforces 100% on exactly this script
+// without touching their coverage reports.
+const EDGE_COVERAGE_FROM = ['<rootDir>/public/sw.js'];
 
 const EDGE_COVERAGE_THRESHOLD = {
   global: { branches: 100, functions: 100, lines: 100, statements: 100 },
@@ -128,14 +115,23 @@ const CLIENT_COVERAGE_THRESHOLD = {
   // makes the criterion fail in both directions — an uncovered branch AND a run
   // that never loads the module at all.
   './scripts/verifyUiToolkit.mjs': { branches: 100, functions: 100, lines: 100, statements: 100 },
-  // The static-server configuration generator and the served-root builder (S19.3) decide
-  // what the production origin serves and what it keeps for rollback, so each is held to
-  // 100% on its own by the same path-keyed mechanism. Both are loaded by their unit specs
+  // The static-server configuration generator, the served-root builder (S19.3) and the reader of
+  // the generated configuration (S19.4) decide what the production origin serves, what it keeps
+  // for rollback and what the gates see, so each is held to
+  // 100% on its own by the same path-keyed mechanism. All are loaded by their unit specs
   // under src/test/unit/serving, which run in this client suite (UNIT_GLOB), so the v8
   // provider collects them without any `collectCoverageFrom`. The B2 assertion of
-  // scripts/ci/lint-prod-guardrails.mjs fails when either key is dropped or lowered.
+  // scripts/ci/lint-prod-guardrails.mjs fails when a key is dropped or lowered.
   './scripts/ci/serving-config.mjs': { branches: 100, functions: 100, lines: 100, statements: 100 },
   './scripts/ci/served-root.mjs': { branches: 100, functions: 100, lines: 100, statements: 100 },
+  './scripts/ci/serving-toml.mjs': { branches: 100, functions: 100, lines: 100, statements: 100 },
+  // The rules of the content check of a deployed site (S19.10).
+  './scripts/ci/deployed-content.mjs': {
+    branches: 100,
+    functions: 100,
+    lines: 100,
+    statements: 100,
+  },
 };
 
 const SERVER_COVERAGE_THRESHOLD = {

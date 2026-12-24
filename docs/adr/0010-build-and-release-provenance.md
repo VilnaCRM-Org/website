@@ -12,7 +12,9 @@ discussed throughout this record as the half of #325 this ADR explicitly deferre
 retired when the AWS accounts they deployed through were emptied — so the
 "CodePipeline-execution half" below stays open permanently rather than pending. The
 `out/version.json` and `release-provenance.yml` attestation this ADR actually ships are
-unaffected and remain as decided.
+unaffected and remain as decided. The routing script named below is gone too: since
+[ADR 0020](0020-static-server-behind-the-cluster-gateway.md) `/version.json` is served because
+`config/serving-policy.json` lists it, and the published image has its own signed provenance.
 
 ## Context
 

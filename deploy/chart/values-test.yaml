@@ -9,6 +9,9 @@ runtimeConfig:
 vilna-service:
   replicas: 1
   priorityClassName: vilna-test
+  # The load of values.yaml runs all the time here, not only while a rollout runs. Test only.
+  syntheticLoad:
+    continuous: true
   canary:
     # At most 80 % and under 40 minutes in total (docs/helm-chart.md, Rollout).
     steps:

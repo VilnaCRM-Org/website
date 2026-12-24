@@ -46,7 +46,7 @@ async function measureViewportFit(page: Page): Promise<ViewportFit> {
   }));
 }
 
-test.describe('Mobile layout invariants', () => {
+test.describe('Mobile layout invariants', { tag: '@deployed' }, () => {
   test('the exported page adopts the device layout viewport', async ({ page }) => {
     await page.goto('/');
 

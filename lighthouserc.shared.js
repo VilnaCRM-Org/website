@@ -102,4 +102,22 @@ function assertMatrix({ homepage, swagger }) {
   ];
 }
 
-module.exports = { assertMatrix, pageBudgets, BYTE_BUDGETS, HOMEPAGE_PATTERN, SWAGGER_PATTERN };
+/**
+ * Extra collect settings for a deployed site (`make test-deployed-lighthouse-*`), none otherwise.
+ * The audit names itself there. `is-crawlable` is left out because the test site sends
+ * `x-robots-tag: noindex` on purpose; every budget stays the same.
+ */
+function deployedSettings(checkName = process.env.SITE_CHECK_NAME) {
+  return checkName
+    ? { emulatedUserAgent: `${checkName} (Lighthouse)`, skipAudits: ['is-crawlable'] }
+    : {};
+}
+
+module.exports = {
+  assertMatrix,
+  deployedSettings,
+  pageBudgets,
+  BYTE_BUDGETS,
+  HOMEPAGE_PATTERN,
+  SWAGGER_PATTERN,
+};

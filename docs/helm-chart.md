@@ -139,9 +139,12 @@ test at 50 %. A step takes about 10 minutes.
 - Too few requests prove nothing, so the rollout pauses until a person ends it. `minRequestRate` says
   how many requests per second each version needs: 0.5. **This value is calculated and not yet
   measured on a cluster.** The canary test of bootstrap-infrastructure must confirm it.
-- The site has too few visitors for that, so `syntheticLoad` requests `/` while a rollout runs: 4
-  requests per second in prod and 2 in test, twice what the smallest share needs. They come in
+- The site has too few visitors for that, so `syntheticLoad` requests `/`: 4 requests per second in
+  prod and 2 in test, twice what the smallest share needs. They come in
   through the Gateway `edge-load`, which visitors cannot reach, and are judged apart from visitors.
+- In prod this load runs only while a rollout runs. In test it runs all the time as well
+  (`syntheticLoad.continuous`, a CronJob that starts every hour), which the platform allows since
+  bootstrap-infrastructure#898. A rollout there adds its own load on top.
 - The first release has no old version, so nothing is compared. Watch it by hand.
 
 `promote.yml` of bootstrap-infrastructure takes a release to prod only if the chart, in test and in

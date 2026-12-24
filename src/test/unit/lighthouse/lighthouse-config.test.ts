@@ -1,5 +1,6 @@
 import desktopConfig from '../../../../lighthouserc.desktop';
 import mobileConfig from '../../../../lighthouserc.mobile';
+import { deployedSettings } from '../../../../lighthouserc.shared';
 
 /**
  * Ratchet guard for the Lighthouse gate — so a future edit cannot silently weaken
@@ -218,5 +219,27 @@ describe('lighthouse config', () => {
   it('lifts the mobile performance floors above the retired 0.24 non-gate', () => {
     expect(EXPECTED.mobile.home.performance).toBeGreaterThan(0.24);
     expect(EXPECTED.mobile.swagger.performance).toBeGreaterThan(0.24);
+  });
+});
+
+describe('Lighthouse on a deployed site (S19.10)', () => {
+  it('names the audit and leaves out only the audit that the noindex of the test site fails', () => {
+    expect(deployedSettings('some-check')).toEqual({
+      emulatedUserAgent: 'some-check (Lighthouse)',
+      skipAudits: ['is-crawlable'],
+    });
+  });
+
+  it.each([undefined, ''])('changes nothing without the name of our checks (%p)', name => {
+    expect(deployedSettings(name)).toEqual({});
+  });
+
+  it.each(configs)('%s audits the local image with its own settings alone', (_name, config) => {
+    const { settings } = (
+      config as unknown as { ci: { collect: { settings: Record<string, unknown> } } }
+    ).ci.collect;
+
+    expect(settings).not.toHaveProperty('skipAudits');
+    expect(settings).not.toHaveProperty('emulatedUserAgent');
   });
 });

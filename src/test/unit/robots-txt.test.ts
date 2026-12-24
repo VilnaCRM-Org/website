@@ -3,7 +3,7 @@
  *
  * Until #383 this file declared `Sitemap:` on a foreign preview-hosting project
  * subdomain — a host on a shared, self-service namespace that anyone reading this public
- * repository could have registered, on a site actually deployed to S3 + CloudFront. A
+ * repository could have registered, on a site deployed somewhere else. A
  * claimed project would then have served content that the site's own sitemap pointer
  * vouched for: SEO poisoning and phishing under a brand-associated host.
  *
@@ -22,8 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// The apex origin the site is deployed to. `PROD_BUCKET_NAME` is `vilnacrm.com` and
-// docs/deployment-runbook.md documents the same host; a Sitemap declared on any other
+// The apex origin the site is deployed to; docs/deployment-runbook.md documents the same host. A Sitemap declared on any other
 // host is discarded by crawlers as cross-host, so the two must not drift.
 const CANONICAL_ORIGIN: string = 'https://vilnacrm.com';
 

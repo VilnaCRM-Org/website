@@ -8,6 +8,7 @@ import heapAnalysis from '@memlab/heap-analysis';
 import {
   evaluateLeakRun,
   formatVerdict,
+  selectScenarios,
   summarizeTrace,
   TRACE_CHAR_LIMIT,
   TRACE_COUNT_LIMIT,
@@ -26,7 +27,7 @@ const consoleMode = 'VERBOSE';
  * Accepted-debt allowances for clusters that already existed when the gate was armed
  * (issue #354). Every entry is time-boxed; see `utils/leakGate.js` for the rules.
  */
-const baseline = JSON.parse(
+const fullBaseline = JSON.parse(
   fs.readFileSync(new URL('./leak-baseline.json', import.meta.url), 'utf8')
 );
 
@@ -36,13 +37,19 @@ function write(line) {
 }
 
 (async function runMemlab() {
-  const testFilePaths = fs
+  const available = fs
     .readdirSync(`${memoryLeakDir}/${testsDir}`)
     // Only executable `.js` scenarios — skip co-located type declarations such as
     // `logoNavigation.d.ts` (added so the unit test can import the scenario under
     // `allowJs: false`); a `.d.ts` has no runtime body and would throw when imported.
     .filter(test => test.endsWith('.js'))
-    .map(test => `${testsDir}/${test}`);
+    .map(test => path.basename(test, '.js'));
+  // A deployed site takes only the scenarios that send nothing but GET (docs/serving.md).
+  const { names, baseline } = selectScenarios(
+    available,
+    fullBaseline,
+    process.env.MEMLAB_SCENARIOS
+  );
 
   /** @type {Record<string, number>} */
   const clustersByScenario = {};
@@ -64,11 +71,12 @@ function write(line) {
   const keepWorkDirFor = new Set();
 
   try {
-    for (const testFilePath of testFilePaths) {
-      const testName = path.basename(testFilePath, '.js');
+    for (const testName of names) {
       const workDir = `${baseWorkDir}/${testName}`;
 
-      const scenarioModule = await import(new URL(testFilePath, import.meta.url).href);
+      const scenarioModule = await import(
+        new URL(`${testsDir}/${testName}.js`, import.meta.url).href
+      );
       const scenario = scenarioModule.default ?? scenarioModule;
 
       // `leaks` holds one entry per clustered leak trace. Discarding it (as this runner did

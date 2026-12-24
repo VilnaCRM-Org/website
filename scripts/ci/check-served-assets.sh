@@ -12,6 +12,8 @@
 #
 # Usage: check-served-assets.sh <base-url> [<commit>]
 set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=site-probe.sh
+source "$(dirname "${BASH_SOURCE[0]}")/site-probe.sh"
 
 if [ $# -lt 1 ] || [ $# -gt 2 ] || [ -z "$1" ]; then
   echo "::error::usage: check-served-assets.sh <base-url> [<commit>]"
@@ -36,12 +38,15 @@ fail() {
 
 # Saves the body and the headers of $1; prints the status, `000` when there is no answer. The exit
 # status of curl follows when the transfer failed, so a body that breaks off is never a plain `200`.
+# Who answered follows any other status.
 fetch() {
   local code rc=0
-  code="$(curl -s --max-time 20 --retry 2 --retry-connrefused -o "$work/body" -D "$work/headers" \
+  : > "$work/headers"
+  code="$(site_curl -s --max-time 20 --retry 2 --retry-connrefused -o "$work/body" -D "$work/headers" \
     -w '%{http_code}' "$base$1" 2> /dev/null)" || rc=$?
   code="${code:-000}"
   [ "$rc" -eq 0 ] || code="${code} (curl exit ${rc})"
+  [ "${code%% *}" = 200 ] || code="${code} ($(site_answered_by "$work/headers"))"
   printf '%s' "$code"
 }
 
@@ -84,7 +89,6 @@ while IFS= read -r asset; do
   [ -n "$asset" ] || continue
   count=$((count + 1))
   : > "$work/body"
-  : > "$work/headers"
   status="$(fetch "$asset")"
   if [ "$status" != 200 ]; then
     fail "asset ${asset}: expected 200, got ${status}"

@@ -10,12 +10,11 @@
 #
 # Each path is graded on four things, and every gap is reported in one line so
 # the incident issue names the whole shape rather than the first miss:
-#   * status 200 — a CloudFront 5xx, an S3 error document, or a redirect loop
-#     each surface here;
-#   * content-type text/html — an S3 XML error document is served as
-#     application/xml with a 200-looking body, so the status alone can lie;
-#   * a non-empty body — CloudFront can answer 200 with nothing behind it when
-#     the object is missing from the bucket the distribution points at;
+#   * status 200 — an error of the server or the edge, or a redirect loop,
+#     surfaces here;
+#   * content-type text/html — an error document of another kind can carry a
+#     200-looking body, so the status alone can lie;
+#   * a non-empty body — a 200 with nothing behind it is not a page;
 #   * a body marker, a case-insensitive ERE — `__next` or `<title` for the
 #     homepage, `swagger` for /swagger (the page's own chunk path and
 #     __NEXT_DATA__ name it, the homepage does not), so a /swagger rewritten to
@@ -28,6 +27,8 @@
 #
 # Usage: uptime-check.sh <base-url>
 set -euo pipefail
+# shellcheck source-path=SCRIPTDIR source=site-probe.sh
+source "$(dirname "${BASH_SOURCE[0]}")/site-probe.sh"
 
 BASE_URL="${1:-}"
 
@@ -36,8 +37,8 @@ if [ -z "$BASE_URL" ]; then
   exit 2
 fi
 
-# Trailing slashes would produce `//swagger`, which CloudFront treats as a
-# different URI than the one the routing handler is written against.
+# Trailing slashes would produce `//swagger`, which is a different
+# path than the one the server has a route for.
 base="${BASE_URL%/}"
 
 # A synthetic check is not waiting for a deploy to propagate, so the retry budget
@@ -61,8 +62,8 @@ body="$work/body.out"
 head="$work/headers.out"
 
 # EVERY value for `name`, one per line, CR stripped and leading spaces trimmed. A
-# response can carry a header twice — an origin value plus one the CloudFront
-# response-headers policy adds — and grading only the first copy is wrong in both
+# response can carry a header twice — one from the server and one from
+# a proxy in front of it — and grading only the first copy is wrong in both
 # directions.
 #
 # `|| true`: grep exits 1 on a missing header, which under `set -e` + `pipefail`
@@ -70,10 +71,6 @@ head="$work/headers.out"
 header_values() {
   local name="$1"
   grep -i "^${name}:" "$head" | cut -d: -f2- | sed 's/^ *//' || true
-}
-
-header_value() {
-  header_values "$1" | head -n 1
 }
 
 fetch() {
@@ -85,7 +82,7 @@ fetch() {
   # curl writes its `%{http_code}` even on a transport failure — `000` — and THEN
   # exits non-zero, so an `|| echo '000'` fallback would print the code twice and
   # the operator would read `got 000000`. Capture it and default only when empty.
-  code="$(curl -s -o "$body" -D "$head" -w '%{http_code}' --max-time 15 "$url" 2>/dev/null || true)"
+  code="$(site_curl -s -o "$body" -D "$head" -w '%{http_code}' --max-time 15 "$url" 2>/dev/null || true)"
   printf '%s' "${code:-000}"
 }
 
@@ -103,12 +100,11 @@ grade() {
   # Case-INSENSITIVE, because RFC 9110 media types and subtypes are; whole-value,
   # because `text/htmlish` is a different media type; and EVERY value, because
   # one correct copy must not excuse a wrong one beside it.
-  local content_type content_types
-  content_type="$(header_value 'content-type')"
+  local content_types
   content_types="$(header_values 'content-type' | tr '[:upper:]' '[:lower:]')"
   if [ -z "$content_types" ] ||
     printf '%s\n' "$content_types" | grep -qvE '^text/html[[:space:]]*(;.*)?$'; then
-    gaps="${gaps}content-type: expected text/html, got '${content_type:-<missing>}'; "
+    gaps="${gaps}content-type: expected text/html, got '$(site_header "$head" content-type)'; "
   fi
 }
 
@@ -127,6 +123,7 @@ probe() {
       return 0
     fi
     echo "… ${label} unhealthy (attempt ${attempt}/${UPTIME_ATTEMPTS}): ${gaps}"
+    [ "$status" = '200' ] || echo "  answered by: $(site_answered_by "$head")"
     if [ "$attempt" -lt "$UPTIME_ATTEMPTS" ]; then
       sleep "$UPTIME_DELAY"
     fi

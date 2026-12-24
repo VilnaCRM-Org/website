@@ -1,6 +1,6 @@
 require('dotenv').config();
 
-const { assertMatrix } = require('./lighthouserc.shared');
+const { assertMatrix, deployedSettings } = require('./lighthouserc.shared');
 
 // Mobile runs under Lighthouse's default emulation (Moto G4, 4x CPU throttle,
 // simulated slow 4G), so scores sit well below desktop for the same build: the
@@ -60,6 +60,7 @@ module.exports = {
       psiStrategy: 'mobile',
       settings: {
         chromeFlags: '--no-sandbox',
+        ...deployedSettings(),
       },
     },
     upload: {

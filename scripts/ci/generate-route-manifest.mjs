@@ -3,21 +3,18 @@
  * Generate `config/routes.json`: the machine-readable map from public route to the object
  * key the static export actually produces (issue #333).
  *
- * WHY IT EXISTS. Route knowledge in this repository is hand-duplicated — the CloudFront
- * edge handler's `ROUTE_MAP` (`scripts/cloudfront_routing.js`), the a11y route registry,
- * the Lighthouse URL lists, the K6 endpoint block — and it had already drifted: `ROUTE_MAP`
- * mapped `/about` and `/en` at objects the export has never produced (there is no
- * `pages/about`, and `pages/en/` holds only `docs/api.tsx`), so both curated routes
- * rewrote to a missing S3 key and leaked a raw storage error instead of the site's
- * synthetic 404 — while `/en/docs/api`, the one route under `/en` that does ship, had no
- * entry at all and hard-404'd at the edge. Nothing in CI could see any of that, because
- * nothing derived the route set from `pages/`.
+ * WHY IT EXISTS. Route knowledge was duplicated by hand (the rewrites of the edge, the a11y
+ * route registry, the Lighthouse URL lists, the K6 endpoint block) and it had already drifted:
+ * `/about` and `/en` were rewritten to objects the export had never produced, while
+ * `/en/docs/api`, which did ship, had no rewrite and answered 404. Nothing in CI could see any
+ * of that, because nothing derived the route set from `pages/`.
  *
  * WHAT IT PROVES. The committed manifest is the derived truth, and
  * `src/test/unit/routes/route-manifest.test.ts` regenerates it from `pages/` and compares
  * byte-for-byte, so an added page with no manifest entry — or a manifest entry with no page
- * — reds a PR. That spec also holds `ROUTE_MAP` to the manifest in both directions, which
- * is what would have caught the `/about` drift on the commit that introduced it.
+ * — reds a PR. That spec also holds the rewrites of the server configuration to the manifest in
+ * both directions, which is what would have caught the `/about` drift on the commit that
+ * introduced it.
  *
  * THE EXPORT LAYOUT IT ENCODES. `next.config.js` sets `output: 'export'` and leaves
  * `trailingSlash` unset, so Next writes one flat `<route>.html` per route rather than
@@ -27,11 +24,9 @@
  * into `swagger/index.html`.
  *
  * WHAT IT DELIBERATELY DOES NOT DO.
- *   - It does not write `ROUTE_MAP`. The edge handler stays a hand-reviewed ES5.1 artifact
- *     that ships byte-identical to what is committed; the manifest gates it, it does not
- *     generate it. A curated map is also intentionally narrower than the manifest: a page
- *     may ship without being reachable at an extensionless edge URL (see the exemption
- *     recorded in the drift spec).
+ *   - It does not write the rewrites. `scripts/ci/generate-serving-config.mjs` derives them from
+ *     the manifest, and leaves out a page that must not be reachable at an extensionless URL
+ *     (see the exemption recorded in the drift spec).
  *   - It does not read `out/`. It must run with no build, so the gate is hermetic and
  *     costs a PR nothing. Parity against a real export is a separate, build-time check
  *     (`scripts/ci/verify-edge-allowlist.mjs`).
@@ -63,14 +58,13 @@ const PAGE_EXTENSIONS = new Set(['.tsx', '.ts', '.jsx', '.js']);
 //
 // `404` and `500` are excluded for the reason the a11y route registry already excludes
 // them (`src/test/unit/a11y/routes.test.ts`): an error document is reached by status code,
-// never by navigation. Listing `/404` as a route would leave the ROUTE_MAP parity rule in
-// `src/test/unit/routes/route-manifest.test.ts` demanding an edge rewrite for it — and a
-// rewrite is exactly what must not exist. A CloudFront Functions viewer-request handler
-// rewrites the URI rather than the status, so `/404` -> `/404.html` would serve the error
-// document with a `200`, the soft-404 that tells a crawler the address is a real page. The
-// edge keeps returning its own response with the real `404` status instead; `/404.html` is
-// reachable directly through ALLOWED_FILES, which is what lets S3 serve it as the bucket's
-// error document.
+// never by navigation. Listing `/404` as a route would leave the parity rule in
+// `src/test/unit/routes/route-manifest.test.ts` demanding a rewrite for it — and a
+// rewrite is exactly what must not exist. A rewrite changes the path and not the status, so
+// `/404` -> `/404.html` would serve the error document with a `200`, the soft-404 that tells a
+// crawler the address is a real page. The server answers with its own document
+// (`config/serving/404.html`) and the real `404` status instead; `/404.html` is an exact file
+// of the allow-list.
 const NON_ROUTE_BASENAMES = new Set(['_app', '_document', '_error', '404', '500']);
 const NON_ROUTE_DIRS = new Set(['i18n']);
 

@@ -47,7 +47,7 @@ async function openRoute(page: Page, route: A11yRoute): Promise<void> {
   await expect(page.locator('html')).toHaveAttribute('lang', route.lang);
 }
 
-test.describe('route accessibility', () => {
+test.describe('route accessibility', { tag: '@deployed' }, () => {
   A11Y_ROUTES.forEach(route => {
     test(`${route.name} (${route.path}) has no WCAG 2.1 AA violations`, async ({ page }) => {
       test.slow();

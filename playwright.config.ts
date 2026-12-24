@@ -11,11 +11,20 @@ const BASE_URL: string = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://prod:30
 // Required for cross-container communication in Docker test environment (for CORS).
 // Shared by both Chromium-based projects so the two can never drift apart and
 // leave one of them failing every cross-origin request.
-const CHROMIUM_CROSS_CONTAINER_ARGS: string[] = [
-  '--disable-web-security',
-  '--disable-features=IsolateOrigins',
-  '--disable-site-isolation-trials',
-];
+// A deployed site (`SITE_CHECK_NAME`, make test-deployed-e2e) needs none of it: it is tested as a
+// visitor's browser sees it, with a valid certificate, and the user agent also names our check.
+const SITE_CHECK_NAME: string | undefined = process.env.SITE_CHECK_NAME;
+const CHROMIUM_CROSS_CONTAINER_ARGS: string[] = SITE_CHECK_NAME
+  ? []
+  : [
+      '--disable-web-security',
+      '--disable-features=IsolateOrigins',
+      '--disable-site-isolation-trials',
+    ];
+
+function named(userAgent: string): string {
+  return SITE_CHECK_NAME ? `${userAgent} ${SITE_CHECK_NAME}` : userAgent;
+}
 
 // The touch specs get their own directory, and the split is declared once here so
 // `testDir` and `testIgnore` cannot drift: Playwright interpolates the project
@@ -58,7 +67,7 @@ export default defineConfig({
   ],
   use: {
     trace: 'on-first-retry',
-    ignoreHTTPSErrors: true,
+    ignoreHTTPSErrors: !SITE_CHECK_NAME,
     baseURL: BASE_URL,
   },
   projects: [
@@ -78,6 +87,7 @@ export default defineConfig({
       testIgnore: BROWSER_TEST_IGNORE,
       use: {
         ...devices['Desktop Chrome'],
+        userAgent: named(devices['Desktop Chrome'].userAgent),
         launchOptions: { args: CHROMIUM_CROSS_CONTAINER_ARGS },
       },
     },
@@ -109,6 +119,7 @@ export default defineConfig({
         // without it). Playwright rejects `isMobile` on Firefox, so a touch
         // project has to be Chromium-based.
         ...devices['Pixel 7'],
+        userAgent: named(devices['Pixel 7'].userAgent),
         launchOptions: { args: CHROMIUM_CROSS_CONTAINER_ARGS },
       },
     },

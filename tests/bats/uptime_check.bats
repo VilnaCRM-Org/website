@@ -38,6 +38,8 @@ teardown() {
 start_origin() {
   cat > "$ORIGIN_CONFIG"
 
+  # Emptied here: the background job can be too late, and an old PORT= line would be read below.
+  : > "$ORIGIN_LOG"
   node "$PROJECT_ROOT/tests/bats/fixtures/uptime-origin.mjs" "$ORIGIN_CONFIG" \
     > "$ORIGIN_LOG" 2>&1 &
   ORIGIN_PID=$!
@@ -88,8 +90,8 @@ HEALTHY="{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
 }
 
 @test "strips a trailing slash rather than probing a double slash" {
-  # `//swagger` is a different URI to CloudFront than the one the routing handler
-  # is written against, so the probe would grade the wrong path.
+  # `//swagger` is another path than the route `/swagger`, so the probe would grade
+  # the wrong one.
   start_origin <<< "$HEALTHY"
   BASE_URL="${BASE_URL}/"
   run_uptime
@@ -124,8 +126,8 @@ HEALTHY="{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
 }
 
 @test "fails when a 200 is served with a non-HTML content type" {
-  # An S3 XML error document behind a misconfigured distribution looks exactly
-  # like this: the status can be right while the document is not the site.
+  # An error page of a layer in front of the site looks like this: the status can be
+  # right while the document is not the site.
   start_origin <<< "{\"/\":{\"status\":200,\"headers\":{\"content-type\":\"application/xml\"},\"body\":\"<Error/>\"},\"/swagger\":${SWAGGER_OK}}"
   run_uptime
   [ "$status" -eq 1 ]
@@ -136,7 +138,7 @@ HEALTHY="{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
   start_origin <<< "{\"/\":{\"status\":200,\"headers\":{\"content-type\":null},\"body\":\"<div id=__next></div>\"},\"/swagger\":${SWAGGER_OK}}"
   run_uptime
   [ "$status" -eq 1 ]
-  assert_output_contains "content-type: expected text/html, got '<missing>'"
+  assert_output_contains "content-type: expected text/html, got '<none>'"
 }
 
 @test "fails when the page body is empty" {
@@ -225,8 +227,8 @@ HEALTHY="{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
 }
 
 @test "accepts a content-type repeated with the same correct value" {
-  # An origin value plus one the CloudFront response-headers policy adds. Grading
-  # only the first copy would be wrong in both directions, so every value is read.
+  # The server's value plus one that a layer in front of it adds. Grading only the
+  # first copy would be wrong in both directions, so every value is read.
   start_origin <<< "{\"/\":{\"status\":200,\"headers\":{\"content-type\":[\"text/html; charset=utf-8\",\"text/html\"]},\"body\":\"<div id=__next></div>\"},\"/swagger\":${SWAGGER_OK}}"
   run_uptime
   [ "$status" -eq 0 ]

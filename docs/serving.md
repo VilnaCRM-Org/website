@@ -3,10 +3,10 @@
 How the website is served from a container: the pinned static server, the edge in front
 of it, what the capability spike measured, and how to run the whole stack locally. The
 planning bundle is `specs/546-k8s-static-web-server/`; this page is the in-repo record
-of story S19.3 (issue #552) and the contract that S19.5 and S19.7 build on. The
-CloudFront material of [`edge-routing.md`](edge-routing.md),
-[`security-headers.md`](security-headers.md) and
-[`cdn-cache-strategy.md`](cdn-cache-strategy.md) stays in force until S19.9 retires it.
+of story S19.3 (issue #552) and the contract that S19.5 and S19.7 build on. It replaced the static
+export behind a CDN ([ADR 0020](adr/0020-static-server-behind-the-cluster-gateway.md)). The rules
+themselves are in [`edge-routing.md`](edge-routing.md),
+[`security-headers.md`](security-headers.md) and [`cdn-cache-strategy.md`](cdn-cache-strategy.md).
 
 ## Pieces
 
@@ -224,8 +224,8 @@ hashed paths it references (its chunk index). Pruning takes the union of the ind
 current build and every retained release and deletes only expired paths outside that union, so a
 path shared with a retained release stays. A `.br` or `.gz` sibling follows its original. The
 listing test fails on any path outside the allow-list, the indexes and the siblings. In the
-greenfield build (ADR W-23) the first image holds only its own chunks; the S3 seeding of the
-earlier design is void. S19.7 pulls the predecessor from the lineage head (next section).
+greenfield build (ADR W-23) the first image holds only its own chunks. S19.7 pulls the predecessor
+from the lineage head (next section).
 
 ## The image (S19.7)
 
@@ -447,6 +447,69 @@ so a redirect would only add a second address. `src/test/e2e/not-found.spec.ts` 
 and learns the server from `SITE_SERVER`. Under `HOST_STACK=1` the suites
 stay on the host-served export, because the image needs Docker.
 
+### The suites on a deployed site
+
+The suites above can also open a site that is already deployed (S19.10). They read its address from
+`SITE_URL`, build and start no site, and send only GET and HEAD. The defaults of the local stack
+do not change.
+
+```bash
+make check-deployed-content SITE_URL=https://vilnacrmtest.com
+make test-deployed-e2e SITE_URL=https://vilnacrmtest.com
+make test-deployed-lighthouse-desktop SITE_URL=https://vilnacrmtest.com
+make test-deployed-lighthouse-mobile SITE_URL=https://vilnacrmtest.com
+make test-deployed-memory-leak SITE_URL=https://vilnacrmtest.com
+make test-deployed-load SITE_URL=https://vilnacrmtest.com
+```
+
+The workflow **deployed site suites** runs all of them against test and keeps the reports for 14
+days. It holds no secret, and only the two people on its list can start it. The specs come from the
+branch that is started, so run it when test serves that code: compare `/version.json`.
+
+**It has no schedule.** On 2026-12-23 Cloudflare answered GitHub's runners with 403 (issue #549),
+so a nightly run could be red although the site is well. The content check runs first and prints
+who answered; when it fails, no other suite starts. **No run has happened yet**, so it is not known
+which suites pass on the deployed site.
+
+- **Playwright and the accessibility scans** run the specs with the tag `@deployed`, in Chromium and
+  the mobile project. Such a spec uses no mock, submits nothing and calls no API; a unit test reads
+  the tagged code for that. TLS is verified, and the browser security that the local stack switches
+  off stays on.
+- **Lighthouse** has the same budgets. It leaves out the audit `is-crawlable`, because test sends
+  `x-robots-tag: noindex` on purpose.
+- **Memlab** leaves out `fillForm`, which needs the sign-up form, and `swaggerInteractions`, which
+  calls the API. The other allowances of the leak baseline apply.
+- **K6** runs the smoke of the home page: 5 requests a second for 10 seconds. The heavier scenarios
+  are not for a public site.
+- **All of them** send `vilna-website-check` in their user agent
+  ([why](runbooks/monitoring.md#how-our-checks-name-themselves)).
+
+These stay on the local image: the visual suite, whose baselines show the open sign-up form and a
+schema with the address of the mock, and every spec that uses the form, a mock or the API. So do two
+Swagger tests, `should display main Swagger UI components` and `should handle authorization modal`:
+they need the authorize button, and the page hides it while sign-up is closed, as it is on test.
+
+#### The content check
+
+`make check-deployed-content` asks for every page of `config/routes.json` and fails unless it answers
+200 and is the right page. It takes the place of `route_healthcheck.py` of the old AWS pipeline:
+
+| Check                | `route_healthcheck.py` | `check-deployed-content.mjs`             |
+| -------------------- | ---------------------- | ---------------------------------------- |
+| Pages                | `/`, `/en`, `/en/`     | Every page of the manifest               |
+| Status               | 200                    | 200, and a redirect is a failure         |
+| `<html lang>`        | `uk`, `en`, `en`       | `uk`, and `en` for `/en…` and `/swagger` |
+| `__NEXT_DATA__.page` | `/`, `/en`, `/en`      | The route itself                         |
+| Settings             | Not checked            | Not the neutral defaults                 |
+
+- `/offline` is not asked for, because it answers 404 on purpose. `/offline.html` stands for it.
+- `/en/` is not in the manifest. The server answers it with the page of `/en`.
+- The [settings](runtime-config.md) are those that the browser gets: the mounted
+  `/layout/runtime-config.js` when it sets any, otherwise the block in the page.
+
+What is missing until the platform has its part (S37.2 to S37.4): the start by the Rollout analysis,
+a red result that stops a release, the nightly run with its issue, and the Jobs inside the cluster.
+
 ### Registry policy
 
 `make lint-docker-policy` fails a `FROM` on Docker Hub or Amazon ECR (public or private)
@@ -469,13 +532,41 @@ pinned workflow identity, pulls the digest and runs `scripts/ci/test-image.sh` o
 bytes (read-only, uid 65532, route probes). There is **no website promote workflow**: the
 release PR (`release-pr.yml`) and `promote.yml` are org workflows (S6.3, S37.2).
 
+### The quality gate of a publish
+
+The job `quality` runs `make lint`, `make test-unit-all` (client, server and edge) and
+`make test-integration` on the pushed commit, side by side. The job `publish` needs all three, so a
+commit that fails one of them builds, signs and pushes nothing. The org workflow has no input for a
+quality target, so the gate is in `publish.yml` itself.
+
+Mutation testing is not part of the gate (open question OQ-11). The measured numbers:
+
+- Lint takes about 4 to 5 minutes, unit 5 to 8 and integration 2.5 to 4 (six pull request runs each,
+  2026-12-23, without the wait for a runner). The rest of a publish takes 5 to 7 minutes, so the
+  gate about doubles it.
+- Mutation took 13 and 16 minutes in two shards, about 35 runner minutes with its other jobs
+  ([ci.md](ci.md)). It would be the longest job of every publish, and more shards would take more
+  runners from a pool that the whole organisation shares.
+
+So mutation runs only on a developer's machine, as before. `make ci-quality` runs the full set
+there: `ci-lint`, `ci-test` and `ci-mutation`. **No job on GitHub checks the mutation score**, on
+pull requests or on a publish.
+
+A check that hangs is stopped by the limit of its step, 6 minutes for the dev container and 12 for the
+check. The job may take 20, but a job that reaches its own limit ends as `cancelled`, and
+`ci-health-alerts.yml` does not report that for `publish`.
+
+Publishes of `main` run one at a time. When several commits wait, GitHub keeps only the newest one,
+and with the gate a publish takes longer, so this happens more often. The newest image holds the
+skipped commits too.
+
 ### The publishing switch
 
-All three jobs of `publish.yml` carry `if: vars.WEBSITE_PUBLISH_ENABLED == 'true'`. The repository
+All four jobs of `publish.yml` carry `if: vars.WEBSITE_PUBLISH_ENABLED == 'true'`. The repository
 variable is `true` since 2026-12-23, so every push to `main` publishes, except one that changes only
-`deploy/chart/release.yaml`. `ci-health-alerts.yml` watches `publish`: a failed build, signature,
-push or smoke test files a `ci-alert` issue. To stop publishing, set the variable to another value;
-the jobs are then skipped, not failed. What publishing needs:
+`deploy/chart/release.yaml`. `ci-health-alerts.yml` watches `publish`: a failed quality check,
+build, signature, push or smoke test files a `ci-alert` issue. To stop publishing, set the variable
+to another value; the jobs are then skipped, not failed. What publishing needs:
 
 1. The library `vilna-service` 0.8.0 is published, and its digest is in
    `deploy/chart/vilna-service.digest`. The workflow packages the chart with exactly that library.
@@ -525,10 +616,11 @@ with `Cache-Control: no-store`, because the promotion to prod reads the running 
   predecessor ([above](#the-predecessor-of-a-published-image)), and `release-pr.yml` compares it
   with the current release since bootstrap-infrastructure#884. Its input `allow-stale-predecessor`
   switches that off for an urgent fix. Retention also runs for local and manually staged builds.
-- **No promote yet.** `release-pr.yml` is on since 2026-12-23 and writes
-  `deploy/chart/release.yaml` through a pull request. It looks for published commits by
-  itself, so this repository has no release-trigger job (T19.7.10). `promote.yml` is on the org's
-  `main` too and has not promoted a release of the website yet.
+- **The release and the promotion live in the org.** `release-pr.yml` writes
+  `deploy/chart/release.yaml` through a pull request. It looks for published commits by itself, so
+  this repository has no release-trigger job (T19.7.10). `promote.yml` takes a release to prod since
+  2026-12-23; the first one has the tag `prod/20261223.1`
+  ([releases and rollbacks](runbooks/release.md)).
 - **Signing key.** The pinned workflow holds the public key and stops before it builds anything when
   the environment `publish` lacks the private key or its password. The first publish
   (2026-12-23) passed this check and failed later, in the build ([Platforms](#platforms)).
@@ -577,6 +669,19 @@ or dependency that blocks it.
 
 Also open: the gaps against the org workflows (above).
 
+Left out of the other stories of epic E19:
+
+- **S19.2.** The platform defaults of the local host name `website.localhost` and the Tilt wiring.
+  _Owner or dependency:_ The local platform (org S10.1 and S10.3).
+- **S19.8a and S19.8b.** The flag client and the move of the flags to the runtime settings.
+  _Owner or dependency:_ There is no flags service. The sign-up switch is a runtime setting instead.
+- **S19.12.** The browser test for a CSP that blocks the sign-up or the analytics script. _Owner or
+  dependency:_ The first `script-src` or `connect-src` ([open](security-headers.md#open)).
+- **S19.13, T19.13.4.** The parity trace, row by row, against the old AWS site. _Owner or
+  dependency:_ This repository; not written yet.
+- **S19.14, S19.15 and S19.16.** Shadow canary, experiments, and speed. _Owner or dependency:_ Later
+  phases; they are proposals to the org plan.
+
 ## Running it locally
 
 ```bash
@@ -586,12 +691,17 @@ make build-out                                        # the export in out/
 make build-served-root                                # the allow-listed copy, .serving/site
 make start-serving                                    # compose up -d --force-recreate
 make test-serving                                     # the spec below, against both layers
+make lint-headers-live                                # header and cache values, both layers
 make stop-serving
 ```
 
 Traefik does not watch `config/serving/edge-dynamic.yml` (`watch: false`). After
 `make generate-serving-config`, run `make start-serving` again: it recreates both containers,
 so the edge reads the regenerated headers and routes.
+
+In a browser, open <http://website.localhost:18081/>. Browsers resolve every `*.localhost` name to
+this machine, and neither layer routes by host, so nothing has to be configured. The local platform
+that will serve this name without a port does not exist yet (T19.2.2, org stories S10.1 and S10.3).
 
 `SERVING_SITE` (passed as its absolute path, `SERVING_SITE_ABS`, because Compose reads a bare
 `dir/site` as a named volume), `SERVING_DIRECT_PORT` and `SERVING_EDGE_PORT` are passed to
@@ -635,6 +745,7 @@ What the spec covers:
   recorded as `allowPresent` and, when present, free of POST, PUT, PATCH, DELETE and
   TRACE (Q9 deviation); edge 403 or 405, never 200, six headers. `OPTIONS *` at the edge is
   the recorded exception (edge contract item 2).
+- `Host: website.localhost` gives `/` and `/en`, the same bytes as `127.0.0.1` (S19.2).
 - Cache classes, 304 on `If-Modified-Since` and pre-compressed siblings.
 - WEB-FR-13: the pinned image (read from `docker-compose.serving.yml`) started on a
   deliberately broken TOML reports its own parse diagnostic, exits non-zero within 30 seconds
@@ -642,3 +753,56 @@ What the spec covers:
   Docker on the host and runs in the build-artifact serving job.
 
 `make test-a11y` scans the generated 404 with axe, contrast included, with no allow-list.
+
+### The live header check
+
+`make lint-headers` reads the policy and the generated files. `make lint-headers-live` asks the running
+server and its edge (`SERVING_DIRECT_URL`, `SERVING_EDGE_URL`; both are needed) and compares each
+answer with `config/security-headers.json` and `config/serving-policy.json`:
+
+- The six headers and the cache class on the home page, on its HEAD, on a hashed asset that the page
+  names, and on the 304 of both.
+- An unknown path, in general and under `/_next/static/`, with GET and HEAD: 404 and the six headers.
+  At the edge also the content type, the cache value, a body for GET and none for HEAD.
+- POST and OPTIONS: refused, the edge answer with the six headers. An `Allow` header is optional (Q9),
+  but must offer no method that changes something.
+
+A layer that does not answer fails the check, and so does a home page without a hashed asset. It runs
+in `build-artifact.yml` against the local stack and in `make test-image` against the built image. It
+does not fit the public site: the cluster gateway removes `Last-Modified`, so there is no 304
+([Pages after a rollback](helm-chart.md#pages-after-a-rollback)).
+
+## What replaced the tests of the old edge functions
+
+Until S19.9 two functions at the CDN chose the file and set the headers, and `src/test/edge/` tested
+them. This table names, for each of their cases, what holds the same rule now (T19.4.3):
+
+- **A**, the allow-list: `src/test/unit/serving/served-root.test.ts`.
+- **G**, the generator: `src/test/unit/serving/serving-config.test.ts`.
+- **L**, a live server and edge: `src/test/serving/serving.spec.ts`.
+- **H**, the header check: `make lint-headers` and `make lint-headers-live`.
+- **n/a**, not applicable: the reason is below the table.
+
+| Case of the old tests                                | What holds it now              |
+| ---------------------------------------------------- | ------------------------------ |
+| The seven route rewrites                             | G, the same seven; L, six      |
+| The 25 served paths of the export                    | A, the same 25                 |
+| The 34 blocked paths                                 | A, the same 34; L, 17 others   |
+| An unexported route (`/about`) is a 404              | A, and `route-manifest.test`   |
+| Every unknown path gets the same 404                 | L, at the edge                 |
+| 404: status, type, body, `max-age=60`                | L and H, the answer; G, values |
+| 404: title, `noindex`, heading, link, colours        | G; `make test-a11y`            |
+| 404: loads no stylesheet and no script               | G                              |
+| 404: every policy header                             | H and L                        |
+| The policy has exactly these six headers             | G, the exact values            |
+| The policy denies every feature that the site lacks  | G, the exact value; H          |
+| Every header on a page, a script and an image        | H; the `**` rule has all paths |
+| A weaker header of the origin is replaced            | H: only `**` may set one       |
+| A request is missing, or its address is not a string | n/a (1)                        |
+| A response is missing, no object, or has no headers  | n/a (1)                        |
+| An error in a function lets the request through      | n/a (2)                        |
+| An error in a function lets the response through     | n/a (2)                        |
+
+1. The server reads the request and writes the answer itself. No code of ours gets either as a value.
+2. No code of ours runs per request, so none can fail there. A configuration that does not parse stops
+   the server at the start, and L proves it.

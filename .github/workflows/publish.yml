@@ -2,8 +2,9 @@
 #
 # The build, SBOM, SLSA provenance, cosign signatures (key and keyless) and the push by digest
 # are the org reusable workflow `service-publish.yml` of bootstrap-infrastructure, pinned by a
-# full commit SHA. This file adds only what that workflow does not do for the website: the previous
-# release as an input of the build, and a smoke test of the signed digest. The website has NO promote workflow: `release.yaml` is written by
+# full commit SHA. This file adds only what that workflow does not do for the website: the quality
+# checks of the commit (S19.11), the previous release as an input of the build, and a smoke test of
+# the signed digest. The website has NO promote workflow: `release.yaml` is written by
 # the org `release-pr.yml` and `deploy/prod` is moved by the org `promote.yml` (ADR W-2, T19.7.3).
 # `release-pr.yml` finds a published commit by itself, so nothing here dispatches it
 # (docs/serving.md, "Gaps against the org workflows").
@@ -31,6 +32,49 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A commit that fails one of these checks publishes nothing. They are the commands of the pull
+  # request checks, run on the pushed commit, because a merge can break what each branch passed.
+  #
+  # Mutation testing is not here (OQ-11). Measured before it left GitHub: two shards of 13 and 16
+  # minutes. These three run side by side and took 2 to 8 minutes each on 2026-12-23, and a publish
+  # took 5 to 7. So mutation would be the longest job by far; it stays local, in `make ci-quality`.
+  quality:
+    name: Quality (${{ matrix.check }})
+    if: ${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      # Each check reports, so one run shows everything that is wrong with the commit.
+      fail-fast: false
+      matrix:
+        check: [lint, test-unit-all, test-integration]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Only `make lint` runs Node on the host (static-testing.yml).
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+
+      # A job that reaches its own limit ends as `cancelled`, which ci-health-alerts.yml does not
+      # report for this workflow. A step that reaches its limit should fail the job instead, so
+      # these two stop before the job does.
+      - name: Start the dev container
+        timeout-minutes: 6
+        uses: ./.github/actions/dev-container
+
+      - name: Run the check
+        timeout-minutes: 12
+        env:
+          CHECK: ${{ matrix.check }}
+        run: make "$CHECK"
+
   # The image also carries the scripts of the previous two builds, which the build takes from the
   # released image. Its scripts run on our site, so the image must be one that the org workflow
   # signed for this repository. When it cannot be read or verified, nothing is published.
@@ -113,7 +157,7 @@ jobs:
 
   publish:
     name: Build, sign and push
-    needs: predecessor
+    needs: [predecessor, quality]
     if: ${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}
     # A called workflow cannot exceed the permissions of its caller.
     permissions:

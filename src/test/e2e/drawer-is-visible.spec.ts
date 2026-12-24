@@ -29,7 +29,7 @@ async function closeDrawer(page: Page): Promise<void> {
   await expect(page.getByRole(drawerRole)).toBeHidden();
 }
 
-test('Checking whether the drawer opens and closes', async ({ page }) => {
+test('Checking whether the drawer opens and closes', { tag: '@deployed' }, async ({ page }) => {
   await page.goto('/');
   await page.setViewportSize({ width: 450, height: 812 });
 

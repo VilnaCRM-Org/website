@@ -6,17 +6,13 @@
 # used to run inside the `production` GitHub Environment, so every push to
 # main recorded a Deployment (sha + ref) whose statuses GitHub wrote as the
 # job ran: `in_progress`, then `success` or `failure`. That workflow was
-# retired on 2026-12-11 when the AWS accounts it deployed through were
-# emptied, so this now reads only deployments recorded before that date,
-# until some other mechanism starts recording new ones. It is read-only and
-# needs no AWS access.
+# retired on 2026-12-11, so this now reads only deployments recorded before that date,
+# until some other mechanism starts recording new ones. It is read-only.
 #
-# HONEST LIMIT -- `success` here historically meant the deploy JOB succeeded,
-# i.e. the CodePipeline execution was TRIGGERED (ADR 0001,
-# "deploys are fire-and-forget"), not that the pipeline had finished or that
-# the build was live. So this is "the last commit handed to the pipeline", not
-# "the last commit proved live". The runbook says the same; do not read more
-# into the output than that.
+# HONEST LIMIT -- `success` here meant that the deploy JOB succeeded, i.e. that it had started
+# the retired delivery pipeline, not that the build was live. So this is "the last commit
+# handed to the pipeline", not "the last commit proved live". The runbook says the same; do
+# not read more into the output than that.
 #
 # Read-only by construction: the only calls are `gh auth status` and `gh api`
 # GETs. Exit codes are distinct so a caller can tell the cases apart:
@@ -87,7 +83,7 @@ while IFS=$'\t' read -r id sha ref; do
   printf '  deployed: %s\n' "$deployed_at"
   printf '  run:      %s\n' "$run_url"
   printf '\n'
-  printf '%s\n' "success = the deploy job finished triggering CodePipeline; the pipeline result and the live site are not verified by this record (docs/deployment-runbook.md, Rollback procedure)."
+  printf '%s\n' "success = the deploy job started the pipeline that was retired on 2026-12-11; its result and the live site are not verified by this record (docs/deployment-runbook.md, Rollback procedure)."
   exit 0
 done < <(printf '%s' "$deployments" | jq -r '.[] | "\(.id)\t\(.sha)\t\(.ref)"')
 

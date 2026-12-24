@@ -53,7 +53,7 @@ async function followHomeLink(page: Page, name: string): Promise<void> {
   await expect(page).toHaveTitle(t('seo.landing.title'));
 }
 
-test.describe('Not-found page', () => {
+test.describe('Not-found page', { tag: '@deployed' }, () => {
   test('is the localized, branded 404 document', async ({ page }) => {
     await openPath(page, EXPORTED_PAGE_PATH, EXPORTED_PAGE_STATUS);
 
@@ -74,7 +74,7 @@ test.describe('Not-found page', () => {
   });
 });
 
-test.describe('Not-found answer of the published image', () => {
+test.describe('Not-found answer of the published image', { tag: '@deployed' }, () => {
   test.skip(!SERVED_BY_IMAGE, 'only the published image serves the generated document');
 
   [UNKNOWN_PATH, UNKNOWN_NESTED_PATH].forEach(path => {

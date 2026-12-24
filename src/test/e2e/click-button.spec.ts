@@ -29,7 +29,7 @@ const clickTryItNowButtonByFilteredSection: (
   await link.click();
 };
 
-test.describe('Buttons navigation tests', () => {
+test.describe('Buttons navigation tests', { tag: '@deployed' }, () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
   });

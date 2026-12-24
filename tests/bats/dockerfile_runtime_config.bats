@@ -11,12 +11,9 @@
 # a directory OTHER than out/ (out/ stays the immutable source docker-compose.test.yml's
 # "prod" service and its `docker cp` e2e extraction depend on).
 #
-# Pass 17 (issue #571): the external AWS CodePipeline that used to bake
-# NEXT_PUBLIC_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql into the static export from
-# .env.production at build time no longer exists (the AWS accounts it deployed through
-# were emptied, docs/availability.md), so a Docker/Compose deploy of this image is the one
-# live path left — and the item-1 CMD above silently served the neutral `.invalid`
-# placeholder, breaking sign-up, on any such deploy that forgot to set
+# Pass 17 (issue #571): nothing bakes the production endpoint into the static export any
+# more, so the item-1 CMD above silently served the neutral `.invalid` placeholder,
+# breaking sign-up, on any deploy of this image that forgot to set
 # RUNTIME_GRAPHQL_API_URL. The CMD no longer has a "serve out/ unrendered" branch at all:
 # an unset or empty RUNTIME_GRAPHQL_API_URL now defaults to that same real production
 # endpoint before rendering, so the container always renders and serves /tmp/site, never

@@ -1,6 +1,6 @@
 import { test, expect, Locator } from '@playwright/test';
 
-test('Checking the current year', async ({ page }) => {
+test('Checking the current year', { tag: '@deployed' }, async ({ page }) => {
   await page.goto('/');
 
   const currentYear: number = new Date().getFullYear();

@@ -36,11 +36,17 @@ setup() {
   [[ "$output" =~ ^VilnaCRM-Org/bootstrap-infrastructure/\.github/workflows/service-publish\.yml@[0-9a-f]{40}$ ]]
 }
 
+# An action of this repository has no SHA to pin: it runs at the commit of the workflow. So the
+# actions that it uses itself must be pinned instead.
 @test "every reusable workflow and action either workflow uses is pinned to a 40-character lowercase SHA" {
   local doc refs ref
   for doc in "$PUBLISH_DOC" "$IMAGE_TESTING_DOC"; do
     refs="$(jq -r '[.jobs[] | (.uses // empty), (.steps[]? | .uses // empty)] | .[]' "$doc")"
     [ -n "$refs" ]
+    for ref in $(grep '^\./\.github/actions/' <<<"$refs" | sort -u); do
+      refs="$(grep -vxF "$ref" <<<"$refs")
+$(sed -nE 's/^[ -]*uses: *([^ ]+).*/\1/p' "$PROJECT_ROOT/$ref/action.yml")"
+    done
     while IFS= read -r ref; do
       [[ "$ref" =~ @[0-9a-f]{40}$ ]] || { echo "not SHA-pinned: $ref"; return 1; }
     done <<<"$refs"
@@ -59,7 +65,17 @@ setup() {
   [ "$(jq -cS '.jobs.publish.permissions' "$PUBLISH_DOC")" = '{"contents":"read","id-token":"write","packages":"write"}' ]
   [ "$(jq -cS '.jobs.predecessor.permissions' "$PUBLISH_DOC")" = '{"contents":"read"}' ]
   [ "$(jq -cS '.jobs.smoke.permissions' "$PUBLISH_DOC")" = '{"contents":"read","packages":"read"}' ]
-  [ "$(jq -r '.jobs | keys | join(",")' "$PUBLISH_DOC")" = "predecessor,publish,smoke" ]
+  [ "$(jq -r '.jobs | keys | join(",")' "$PUBLISH_DOC")" = "predecessor,publish,quality,smoke" ]
+  [ "$(jq -cS '.jobs.quality.permissions' "$PUBLISH_DOC")" = '{"contents":"read"}' ]
+}
+
+@test "a quality check that hangs is stopped by its step, before the limit of the job" {
+  # Two minutes stay for the checkout and Node.
+  run jq -e '.jobs.quality | ["Start the dev container", "Run the check"] as $names |
+    [.steps[] | select(.name | IN($names[])) | .["timeout-minutes"]] as $limits |
+    ($limits | length == 2 and all(type == "number" and . > 0)) and
+    ($limits | add) + 2 <= .["timeout-minutes"]' "$PUBLISH_DOC"
+  [ "$status" -eq 0 ]
 }
 
 @test "publish.yml uses no static or AWS credential" {
@@ -393,11 +409,60 @@ shipped_stage_copies_only_the_site() {
   shipped_stage_copies_only_the_site "$copy"
 }
 
-@test "publish.yml runs only while WEBSITE_PUBLISH_ENABLED is true, for all three jobs" {
-  [ "$(jq '.jobs | length' "$PUBLISH_DOC")" = 3 ]
+@test "publish.yml runs only while WEBSITE_PUBLISH_ENABLED is true, for all four jobs" {
+  [ "$(jq '.jobs | length' "$PUBLISH_DOC")" = 4 ]
+  [ "$(jq -r '.jobs.quality.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
   [ "$(jq -r '.jobs.predecessor.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
   [ "$(jq -r '.jobs.publish.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
   [ "$(jq -r '.jobs.smoke.if' "$PUBLISH_DOC")" = "\${{ vars.WEBSITE_PUBLISH_ENABLED == 'true' }}" ]
+}
+
+# --- The quality gate (S19.11): no failing commit is published --------------------------
+
+@test "publish waits for lint, unit and integration, and a failed or skipped check stops it" {
+  [ "$(jq -c '.jobs.quality.strategy.matrix' "$PUBLISH_DOC")" = '{"check":["lint","test-unit-all","test-integration"]}' ]
+  [ "$(jq -r '.jobs.publish.needs | index("quality") != null' "$PUBLISH_DOC")" = true ]
+  [ "$(jq -r '.jobs.smoke.needs' "$PUBLISH_DOC")" = publish ]
+  # GitHub skips a job whose need did not succeed, unless a status function or a tolerated failure
+  # says otherwise. None may appear anywhere in the file.
+  run jq -r '[.. | objects | to_entries[] | select(.key == "continue-on-error" or
+    (.key == "if" and (.value | tostring | test("always|cancelled|failure|success"))))] | length' "$PUBLISH_DOC"
+  [ "$output" = 0 ]
+}
+
+@test "the quality checks run on the pushed commit, with no secret and no way to swallow a failure" {
+  # No `ref`: on a push the checkout takes github.sha, the commit that the build arguments name.
+  [ "$(jq -c '.jobs.quality.steps[0].with' "$PUBLISH_DOC")" = '{"persist-credentials":false}' ]
+  [[ "$(jq -r '.jobs.publish.with["build-args"]' "$PUBLISH_DOC")" == 'COMMIT_SHA=${{ github.sha }}'* ]]
+  run jq -r '.jobs.quality | tostring | test("secrets\\.|github\\.token|inherit")' "$PUBLISH_DOC"
+  [ "$output" = false ]
+  [ "$(jq -c '[.jobs.quality.steps[] | select(.run) | {env, run}]' "$PUBLISH_DOC")" = \
+    '[{"env":{"CHECK":"${{ matrix.check }}"},"run":"make \"$CHECK\""}]' ]
+}
+
+@test "the check step passes the verdict of make on, and fails for a target that does not exist" {
+  local body check
+  body="$(jq -er '.jobs.quality.steps[] | select(.name == "Run the check") | .run' "$PUBLISH_DOC")"
+  while IFS= read -r check; do
+    grep -qE "^${check}:" "$PROJECT_ROOT/Makefile"
+  done < <(jq -r '.jobs.quality.strategy.matrix.check[]' "$PUBLISH_DOC")
+
+  printf 'lint:\n\t@true\ntest-unit-all:\n\t@false\n' > "$BATS_TEST_TMPDIR/Makefile"
+  run env -C "$BATS_TEST_TMPDIR" CHECK=lint bash -e -c "$body"
+  [ "$status" -eq 0 ]
+  run env -C "$BATS_TEST_TMPDIR" CHECK=test-unit-all bash -e -c "$body"
+  [ "$status" -ne 0 ]
+  run env -C "$BATS_TEST_TMPDIR" CHECK=test-integration bash -e -c "$body"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *'test-integration'* ]]
+}
+
+@test "the quality checks are the commands of the pull request checks" {
+  local pair doc="$BATS_TEST_TMPDIR/pr.json"
+  for pair in static-testing:lint unit-testing:test-unit-all integration-testing:test-integration; do
+    workflow_json "$PROJECT_ROOT/.github/workflows/${pair%%:*}.yml" > "$doc"
+    [ "$(jq -r '[.jobs[].steps[].run // empty] | last' "$doc")" = "make ${pair#*:}" ]
+  done
 }
 
 @test "ci-health-alerts watches publish by its workflow name" {
@@ -467,7 +532,7 @@ find_predecessor() { # find_predecessor <release.yaml body>
   grep -qE '^build-contexts=([a-z][a-z0-9_-]*)=docker-image://[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$' "$GITHUB_OUTPUT"
   [ "$(sed -n 2p "$GITHUB_OUTPUT")" = "digest-arg=PREDECESSOR_DIGEST=${RELEASED}" ]
   [ "$(wc -l < "$GITHUB_OUTPUT")" -eq 2 ]
-  [ "$(jq -r '.jobs.publish.needs' "$PUBLISH_DOC")" = predecessor ]
+  [ "$(jq -c '.jobs.publish.needs' "$PUBLISH_DOC")" = '["predecessor","quality"]' ]
   [ "$(jq -r '.jobs.publish.with["build-contexts"]' "$PUBLISH_DOC")" = '${{ needs.predecessor.outputs.build-contexts }}' ]
 }
 
@@ -533,7 +598,23 @@ serving_step() { # serving_step <body of /version.json> [<curl exit code>]
   serving_step "{\"commit\":\"$sha\"}" 28
   [ "$status" -eq 0 ]
   [[ "$output" == *'::warning::cannot read'* ]]
+  [[ "$output" == *'(cf-mitigated: <none>, server: <none>, cf-ray: <none>)'* ]]
   [ ! -s "$GITHUB_OUTPUT" ]
+}
+
+@test "publish.yml asks prod under our own name and warns who refused" {
+  serving_step '' 22
+  grep -qF -- '--user-agent vilna-website-check ' "$COMMAND_LOG"
+  # curl writes the headers of a refusal although --fail drops its body.
+  cat > "$STUB_BIN_DIR/curl" <<'STUB'
+#!/usr/bin/env bash
+while [ "$1" != --dump-header ]; do shift; done
+printf 'HTTP/2 403\r\nserver: cloudflare\r\ncf-mitigated: challenge\r\ncf-ray: 9b2f-IAD\r\n' > "$2"
+exit 22
+STUB
+  run bash "$PROJECT_ROOT/scripts/ci/serving-release.sh"
+  [ "$status" -eq 0 ]
+  [ "$output" = '::warning::cannot read https://vilnacrm.com/version.json (cf-mitigated: challenge, server: cloudflare, cf-ray: 9b2f-IAD); the image keeps earlier scripts by their dates only' ]
 }
 
 @test "publish.yml verifies the released image with the cosign of the smoke job before it is used" {

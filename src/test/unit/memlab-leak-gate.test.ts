@@ -3,6 +3,7 @@ import {
   evaluateLeakRun,
   formatVerdict,
   isExpired,
+  selectScenarios,
   summarizeTrace,
   TRACE_CHAR_LIMIT,
   TRACE_COUNT_LIMIT,
@@ -25,6 +26,40 @@ function baseline(scenario: string, overrides: Partial<LeakAllowance> = {}): Lea
 }
 
 describe('memlab leak gate', () => {
+  describe('selectScenarios', () => {
+    const SUITE: string[] = ['fillForm', 'servicesTooltip', 'toggleMobileMenu'];
+    const FULL: LeakBaseline = {
+      scenarios: { fillForm: VALID_ALLOWANCE, servicesTooltip: VALID_ALLOWANCE },
+    };
+
+    it.each([undefined, ''])('runs the whole suite without a list (%p)', requested => {
+      expect(selectScenarios(SUITE, FULL, requested)).toEqual({ names: SUITE, baseline: FULL });
+    });
+
+    it('leaves out the allowances of the scenarios that do not run', () => {
+      const names: string[] = ['toggleMobileMenu', 'servicesTooltip'];
+      const selected = selectScenarios(SUITE, FULL, names.join(','));
+
+      expect(selected).toEqual({
+        names,
+        baseline: { scenarios: { servicesTooltip: VALID_ALLOWANCE } },
+      });
+      expect(
+        evaluateLeakRun({ toggleMobileMenu: 0, servicesTooltip: 1 }, selected.baseline, TODAY).ok
+      ).toBe(true);
+    });
+
+    it('accepts a baseline without allowances', () => {
+      expect(selectScenarios(SUITE, {}, 'fillForm').baseline).toEqual({ scenarios: {} });
+    });
+
+    it('refuses a name that the suite does not have', () => {
+      expect(() => selectScenarios(SUITE, FULL, 'fillForm,logo')).toThrow(
+        'MEMLAB_SCENARIOS names no scenario of the suite: logo'
+      );
+    });
+  });
+
   describe('describeAllowanceProblem', () => {
     it('accepts a fully specified allowance', () => {
       expect(describeAllowanceProblem(VALID_ALLOWANCE)).toBeNull();

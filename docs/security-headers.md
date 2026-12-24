@@ -4,37 +4,22 @@ How the production site emits its security headers, where the policy lives, and 
 the CI gate keeps the two in sync. Introduced by issue #377 (OWASP A05:2021 Security
 Misconfiguration, OWASP Secure Headers Project, ASVS V14.4).
 
-## Owner in the container build (S19.3)
+## Who sets the headers
 
-From S19.3 the generator owns the headers for a container that serves the export:
-`scripts/ci/generate-serving-config.mjs` copies the six values of
-`config/security-headers.json` into a `**` header rule of
-`config/serving/static-web-server.toml`, so static-web-server adds them to every answer it
-generates, the 404 included (capability spike Q1). That closes, in the container, the gap
-that [CloudFront cannot close](#known-gap-origin-errors-of-400-and-above). Two answers
-need a second layer, because the server does not add the headers to them: its 405 for
-other methods carries none, and the edge's own method deny (403) is not the server's
-answer at all. So the edge adds the six headers to every answer it makes with a `headers`
-middleware whose values equal the JSON
-(`config/serving/edge-dynamic.yml`, generated from the JSON by
-`scripts/ci/generate-serving-config.mjs`). The live spec asserts the six headers on every row it can.
+The site is a static export (`output: 'export'` in `next.config.js`), so the `headers()` API of
+Next.js does nothing: it needs a running Next server. Do **not** bring it back.
 
-`appliedBy` of `config/security-headers.json` names the generator and its rules module
-(`scripts/ci/serving-config.mjs`) beside the two CloudFront
-functions. The CloudFront sections below, including the association table and
-`make lint-headers`, describe the current production path and **stay in force until
-S19.9**. See [`serving.md`](serving.md) for the edge contract.
+Two layers set the headers, and both take the values from the one policy file:
 
-## Why the edge
+- **The static server.** `make generate-serving-config` copies the six values into the `**` rule of
+  `config/serving/static-web-server.toml`. The server adds them to every file and to its own 404.
+  It adds none to its 405.
+- **The edge in front of it.** It sets them on every answer, also on the ones that the server never
+  sees, such as a refused method. For the local stack the generator writes them into
+  `config/serving/edge-dynamic.yml`. On the clusters the gateway takes them from
+  `deploy/chart/values.yaml`; a unit test compares that list with the policy file.
 
-The site is a static export (`output: 'export'` in `next.config.js`), which makes the
-Next.js `headers()` API a no-op — it only applies to a running Next server. The
-CloudFront distribution in front of the S3 origin is therefore the only layer that can
-attach headers to a response, so the policy is enforced by CloudFront Functions kept
-in this repository.
-
-Do **not** try to reintroduce `headers()` in `next.config.js`: it silently does
-nothing under `output: 'export'`.
+Both layers set the value and do not add a second one, so a weaker header cannot stay beside it.
 
 ## The policy
 
@@ -72,134 +57,37 @@ of truth. Every other artifact is checked against it.
 The `script-src` / `connect-src` half of the CSP (gtag, Sentry) is deliberately **not**
 in this policy — it is owned by the client-side hardening issue and needs its own
 rollout with report-only monitoring. Adding it here later is a value change in
-`config/security-headers.json` plus the matching edge functions.
+`config/security-headers.json`, in the baseline of the gate and in `deploy/chart/values.yaml`.
 
-## Where the policy is applied
+## The gates
 
-- Every page and asset response — `scripts/cloudfront_security_headers.js`
-  (viewer-response event).
-- The synthetic 404 for unknown top-level paths — `scripts/cloudfront_routing.js`
-  (viewer-request event).
+`make lint-headers` (part of `make lint`, so it runs on every pull request) reads the policy and the
+two generated files. It fails when:
 
-Two functions are needed because CloudFront does **not** run the viewer-response
-function when a viewer-request function short-circuits with its own response. The
-synthetic 404 built in `cloudfront_routing.js` therefore carries the same header set
-inline, and `make lint-headers` proves both copies match the policy file.
+1. The policy is weaker than the baseline in `scripts/ci/lint-headers.mjs`: `frame-ancestors 'none'`
+   and `X-Frame-Options: DENY` exactly (`'self'` and `SAMEORIGIN` would still allow framing by the
+   same origin), `nosniff`, a `Referrer-Policy` that leaks no full address, HSTS with a `max-age` of
+   at least one year, `includeSubDomains` and `preload`, and a `Permissions-Policy` that denies
+   `camera`, `display-capture`, `geolocation`, `microphone`, `payment` and `usb` with an **empty**
+   allow-list (`camera=(self)` and `camera=*` still permit the feature). To weaken the policy you
+   must change that baseline in the same reviewed diff.
+2. The server rules do not give every header with its exact value on a page, a hashed asset, a file
+   that no cache may store, or one of the two 404 documents; or a rule for a single path sets one of
+   the headers itself.
+3. The edge middleware holds another value, or one of the edge's routers does not use it.
 
-Values are set, not merged, so an origin response can never weaken or drop a header.
+`make lint-headers-live` asks a running server and its edge and compares the answers with the same
+policy, by name and value: a page, a hashed asset, their 304, two unknown paths, POST and OPTIONS.
+It is blocking in `build-artifact.yml` and in `make test-image`, so every pull request proves the
+headers on the built image. See [`serving.md`](serving.md#the-live-header-check).
 
-### Known gap: origin errors of 400 and above
-
-CloudFront does **not** run a viewer-response function when the origin returns HTTP 400
-or higher — "If the origin returns an HTTP error of 400 and above, the CloudFront
-Function will not run"
-([CloudFront Functions event structure](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/functions-event-structure.html)).
-
-So an S3 403/404 for a path the routing function passes through to the origin (a dotted
-asset path, or an unknown multi-segment path) is returned without the policy. The
-synthetic 404 covers only unknown single-segment paths, which the routing function
-answers itself.
-
-That gap cannot be closed from a viewer-response function. Close it at the distribution
-with a **response headers policy** (below), which CloudFront applies to error responses
-too, or with custom error pages served from the same origin.
-
-## CloudFront association (out-of-repo infrastructure)
-
-The distribution itself is managed outside this repository. Associate both functions
-with the default cache behaviour:
-
-| Function source                          | CloudFront event type |
-| ---------------------------------------- | --------------------- |
-| `scripts/cloudfront_routing.js`          | Viewer request        |
-| `scripts/cloudfront_security_headers.js` | Viewer response       |
-
-The routing function is published by Terraform in the `website-infrastructure`
-repository (`terraform/app/modules/aws/cloudfront/function.tf`), which fetches the source
-from this repository's `main` branch and publishes it with `publish = true`. A change to
-it reaches the CDN only when that stack is planned and applied against the production
-account — a website deploy alone does not update it. As of September 2026 that module
-declares no resource for the viewer-response function, so its association is the target
-state this table describes, not one the repository has observed; only the manual `HEAD`
-check in ["Verifying by hand"](#verifying-by-hand) below confirms it — there is no
-automated post-deploy header probe any more, and `make smoke-prod`'s own header read never
-reaches a page or asset response (see below). Both files are held under CloudFront's
-non-adjustable 10 KB function quota by `make lint-prod-guardrails`; see
-[`edge-routing.md`](edge-routing.md) for the incident behind that gate and the full
-deployment path.
-
-A CloudFront **response headers policy** carrying the same values is the stronger
-enforcement point, because CloudFront also applies it to the 400-and-above origin
-responses the viewer-response function never sees. Adopting one is recommended; keep
-`config/security-headers.json` as the reviewed source and mirror it there. The functions
-stay useful either way — they are the in-repo, testable, reviewable copy of the policy.
-
-## The CI gate
-
-`make lint-headers` (part of `make lint`, so it runs in the static testing workflow on
-every PR) executes the checked-in edge functions and fails if any policy header is
-missing or altered:
-
-```bash
-make lint-headers
-```
-
-It checks three things:
-
-1. The policy in `config/security-headers.json` still meets the baseline encoded in
-   `scripts/ci/lint-headers.mjs`: `frame-ancestors 'none'` and `X-Frame-Options: DENY`
-   exactly (`'self'` / `SAMEORIGIN` are rejected — they would still permit same-origin
-   framing), `nosniff`, a `Referrer-Policy` from the non-leaking set, and HSTS with
-   `max-age` of at least one year plus `includeSubDomains` and `preload`, and a
-   `Permissions-Policy` that denies `camera`, `display-capture`, `geolocation`,
-   `microphone`, `payment` and `usb` with an **empty** allow-list (`camera=(self)` and
-   `camera=*` are rejected — they still permit the feature). Weakening the policy
-   therefore requires editing that baseline in the same reviewed diff.
-2. The viewer-response function emits every policy header, with the exact value, on a
-   page response, an asset response, and a redirect — the statuses CloudFront actually
-   runs it for (see the known gap above).
-3. The synthetic 404 from the routing function carries the same headers.
-
-The gate reasons about the checked-in handlers, not about production: it cannot see
-whether the functions are associated with the distribution. That is the smoke test's
-job (below).
-
-Behaviour is additionally pinned by the edge unit layer
-(`make test-unit-edge`, 100% coverage) in `src/test/edge/`.
-
-`make smoke-prod` (`scripts/ci/smoke-response-shape.sh` plus `scripts/ci/uptime-check.sh`)
-probes the live site: a path that does not exist, to grade the synthetic 404's response
-shape and branding, and `/` and `/swagger`, to grade their status, content type and
-expected content. Only the negative-path leg (`smoke-response-shape.sh`) reads back
-security headers, and only on that synthetic 404. That one response can carry headers
-from two layers at once — the inline `SECURITY_HEADERS` table in
-`scripts/cloudfront_routing.js` (see "The synthetic 404" in
-[`edge-routing.md`](edge-routing.md)) and, if one is attached to the distribution, a
-CloudFront response-headers policy — and the check has no way to tell which layer
-supplied a given header. It only asserts that each policy header's NAME is present
-somewhere in the response, as an **advisory** `::warning::`, never its value, so a
-presence-only read across two possible sources proves coverage of neither layer on its
-own; it is a smoke signal, not proof. It stays advisory because the response-headers
-policy lives in the infra repository and a first landing that blocked risked reddening a
-deploy for a cause this repository may not own; it is promoted to blocking once a green
-deploy shows no warnings. `uptime-check.sh` (the `/` and `/swagger` leg) reads response
-headers only for its `content-type` assertion, never for any security-policy header. What
-catches a missing _routing_ function association is therefore the shape/content
-assertions, not the header check.
-
-The ["Verifying by hand"](#verifying-by-hand) section below, which checks every header's
-NAME **and** value on a real page and a real asset response, is what actually proves
-policy coverage — nothing in `make smoke-prod` does. Run it by hand after every
-deployment and whenever the policy changes: passing `make smoke-prod`, or reading its
-warnings, is not a substitute. It used to run automatically as the `post-deploy smoke
-test` job in `deploy.yml`, retired on 2026-12-11 along with the AWS accounts it deployed
-through, and there is no automated post-deploy trigger for it any more.
+`scripts/ci/smoke-response-shape.sh` watches the public site, every 30 minutes and by hand with
+`make smoke-prod`. It requires the **names** of the six headers on the 404, not their values, and a
+missing one fails the check. For the values on the public site use the commands below.
 
 ## Verifying by hand
 
-The only check of the full policy, by name AND value, on a real page and asset response —
-`make smoke-prod`'s negative-path leg only checks header names, advisory, on the synthetic
-404 (see above), and the scheduled uptime check reads no security-policy headers at all:
+The check of the full policy, by name **and** value, on a page and a file of the public site:
 
 ```bash
 verify_security_headers() {
@@ -249,20 +137,67 @@ verify_security_headers() {
 verify_security_headers
 ```
 
+## The live site against the policy
+
+Compared on 2026-12-23 and 2026-12-24 ([snapshot](header-snapshot-2026-12.md)) with `config/security-headers.json`
+and `config/serving-policy.json`. The six security headers have no difference, on any path or host.
+All others, with the decision:
+
+- **An ordinary 404 has `public, max-age=0, must-revalidate`; the policy says `public, max-age=60`.**
+  Accepted. The server sets the header by path and not by status, and the cluster gateway does not
+  correct it ([class 4](cdn-cache-strategy.md#4-the-404)). The live value is the stricter one: nobody
+  keeps the 404. The policy value still holds for the local edge. The 404 of a hashed file has
+  `no-store`, as the policy says.
+- **`speculation-rules` on `vilnacrm.com` and `www`.** Accepted. Cloudflare adds it (Speed Brain); it
+  names a list of pages that a browser may fetch early. It is no security header and weakens none.
+  Whoever wants it gone switches it off in the Cloudflare zone, which belongs to the platform.
+- **`x-robots-tag: noindex` on `vilnacrmtest.com`.** Wanted: test must not be in a search engine.
+  On `vilnacrm.com` the uptime check fails when it appears.
+- **No `last-modified` on the pages.** Wanted: the gateway removes it
+  ([who sets what](cdn-cache-strategy.md#who-sets-what)).
+- **`accept-ranges: bytes` on the 404s.** Accepted: the server adds it, and it has no effect here.
+- **`alt-svc: h3=":443"`.** Accepted. Cloudflare adds it: it offers HTTP/3 on the same host.
+- **`nel` and `report-to`.** _A decision for the owner; nothing is changed._ Cloudflare adds both. They
+  let a browser that supports them report a failed request to our site to `a.nel.cloudflare.com`, for
+  7 days after a visit. `success_fraction` is 0, so successful requests are not reported. Such a
+  report goes from the visitor to Cloudflare, not to us. To stop it, switch off Network Error Logging
+  in the Cloudflare zone, which belongs to the platform.
+- **`server`, `cf-cache-status`, `cf-ray`, `age` and `vary`.** Accepted: they come from Cloudflare or
+  from the compression, and name no version of our server.
+
+### The headers of the old AWS site
+
+The old Terraform files had more headers. Nobody can check any more whether the old site really sent
+them, because the AWS accounts were emptied on 2026-12-11. Decisions:
+
+- **CSP with `default-src`, `img-src` and `connect-src`.** Not taken over: its `connect-src` did not
+  name the API host, so it would have blocked the sign-up. A full CSP is separate work
+  ([above](#the-policy)).
+- **`Cross-Origin-Embedder-Policy: require-corp`.** Not sent. It would block every resource of
+  another host that does not opt in, such as Google Analytics, and the site uses no feature that
+  needs it.
+- **`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin`.** Not
+  sent. Both would be tighter. CORP can stop other sites from showing our preview images. Add them
+  only after a test of the built image.
+- **`X-XSS-Protection`.** Not sent: browsers have removed the filter that it switched on.
+- **`Referrer-Policy: same-origin`.** Replaced by `strict-origin-when-cross-origin`, which gives other
+  sites our origin and never the full address.
+- **HSTS of one year.** Replaced by two years.
+- **`Cache-Control: max-age=31536000` on every answer, pages too.** Replaced by the
+  [cache classes](cdn-cache-strategy.md).
+
+### Open
+
+There is **no browser test for a CSP that blocks the sign-up or the analytics script**. Today the CSP
+has only `frame-ancestors`, which can block neither, and prod runs with the sign-up form closed. The
+test must come together with the first `script-src` or `connect-src`.
+
 ## Changing the policy
 
 1. Edit `config/security-headers.json`.
-2. Mirror the value in `scripts/cloudfront_security_headers.js` and in the
-   `SECURITY_HEADERS` table of `scripts/cloudfront_routing.js`.
-3. Run `make lint-headers` and `make test-unit-edge`.
-4. Re-deploy, then run the ["Verifying by hand"](#verifying-by-hand) commands against the
-   deployed site to confirm a real page response AND a real asset response both carry the
-   new value — there is no automated post-deploy check. Do **not** rely on
-   `make smoke-prod` for this: its header read checks header NAMES only, is advisory, and
-   only ever looks at the synthetic 404 — it never reads a page or asset response and never
-   compares a value, so it can pass (or stay silent) even when a real response is missing
-   the header entirely or still carries a stale value. Keep `make smoke-prod` for what it
-   actually verifies — content, branding and cache-control checks, plus its narrower,
-   advisory synthetic-404 header-name check — not as a stand-in for this step.
+2. Run `make generate-serving-config` and commit the result.
+3. Change the same value in `deploy/chart/values.yaml`; the unit test fails until both agree.
+4. Run `make lint-headers`.
+5. After the release, run ["Verifying by hand"](#verifying-by-hand) against the public site.
 
 Never relax a header to make a gate pass — fix the cause instead.

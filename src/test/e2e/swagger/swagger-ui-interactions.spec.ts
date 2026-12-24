@@ -42,6 +42,7 @@ test.describe('Swagger UI Enhanced Interactions', () => {
       .waitFor({ state: 'visible', timeout: SWAGGER_READY_TIMEOUT });
   });
 
+  // No tag: a site with sign-up closed, as the deployed ones, has no authorize button.
   test('should handle authorization modal', async ({ page }) => {
     // Swagger is the heaviest page in the suite and this test also runs an axe
     // scan over it, so give it the slow-test budget rather than risk a timeout
@@ -86,7 +87,7 @@ test.describe('Swagger UI Enhanced Interactions', () => {
     await expect(authModal).not.toBeVisible();
   });
 
-  test('should handle response examples', async ({ page }) => {
+  test('should handle response examples', { tag: '@deployed' }, async ({ page }) => {
     // Carries the expanded-operation axe scan; see the note above.
     test.slow();
 
@@ -121,7 +122,7 @@ test.describe('Swagger UI Enhanced Interactions', () => {
     expect(() => JSON.parse(exampleText) as unknown).not.toThrow();
   });
 
-  test('should handle model schema expansion', async ({ page }) => {
+  test('should handle model schema expansion', { tag: '@deployed' }, async ({ page }) => {
     const endpoint: Locator = page.locator(USER_ENDPOINTS.GET_COLLECTION);
     await endpoint.click();
 
@@ -144,40 +145,44 @@ test.describe('Swagger UI Enhanced Interactions', () => {
     await expect(schemaPanel).not.toBeEmpty();
   });
 
-  test('should not render the Schemas section', async ({ page }) => {
+  test('should not render the Schemas section', { tag: '@deployed' }, async ({ page }) => {
     await page.locator('.opblock-tag-section').first().waitFor({ state: 'visible' });
 
     await expect(page.getByRole('button', { name: /^schemas$/i })).toHaveCount(0);
     await expect(page.locator('section.models')).toHaveCount(0);
   });
 
-  test('should list every documented endpoint under its tag', async ({ page }) => {
-    const tagSections: Locator = page.locator('.opblock-tag-section');
-    await tagSections.first().waitFor({ state: 'visible' });
+  test(
+    'should list every documented endpoint under its tag',
+    { tag: '@deployed' },
+    async ({ page }) => {
+      const tagSections: Locator = page.locator('.opblock-tag-section');
+      await tagSections.first().waitFor({ state: 'visible' });
 
-    // Every rendered operation belongs to a tag section — nothing is orphaned.
-    //
-    // The whole comparison is re-evaluated by `toPass()` rather than assembled
-    // from counts read at three different moments. Swagger mounts its operation
-    // blocks progressively, so a section appearing between the per-section reads
-    // and the final total would fail a strict equality as a flake with an "X is
-    // not Y" diff, not as a real orphan. Retrying the entire tally means both
-    // sides are compared against one settled render, and a genuine orphan still
-    // fails — it just fails after the retries instead of on the first race.
-    await expect(async () => {
-      const sectionCount: number = await tagSections.count();
-      expect(sectionCount).toBeGreaterThan(0);
+      // Every rendered operation belongs to a tag section — nothing is orphaned.
+      //
+      // The whole comparison is re-evaluated by `toPass()` rather than assembled
+      // from counts read at three different moments. Swagger mounts its operation
+      // blocks progressively, so a section appearing between the per-section reads
+      // and the final total would fail a strict equality as a flake with an "X is
+      // not Y" diff, not as a real orphan. Retrying the entire tally means both
+      // sides are compared against one settled render, and a genuine orphan still
+      // fails — it just fails after the retries instead of on the first race.
+      await expect(async () => {
+        const sectionCount: number = await tagSections.count();
+        expect(sectionCount).toBeGreaterThan(0);
 
-      let taggedOperations: number = 0;
-      for (let index: number = 0; index < sectionCount; index += 1) {
-        const operations: number = await tagSections.nth(index).locator('.opblock').count();
-        expect(operations).toBeGreaterThan(0);
-        taggedOperations += operations;
-      }
+        let taggedOperations: number = 0;
+        for (let index: number = 0; index < sectionCount; index += 1) {
+          const operations: number = await tagSections.nth(index).locator('.opblock').count();
+          expect(operations).toBeGreaterThan(0);
+          taggedOperations += operations;
+        }
 
-      expect(taggedOperations).toBe(await elements.endpoints.count());
-    }).toPass({ timeout: TAG_TALLY_TIMEOUT });
-  });
+        expect(taggedOperations).toBe(await elements.endpoints.count());
+      }).toPass({ timeout: TAG_TALLY_TIMEOUT });
+    }
+  );
 
   test('should expose the curl command and its copy control after execute', async ({ page }) => {
     const endpoint: Locator = page.locator(USER_ENDPOINTS.GET_COLLECTION);

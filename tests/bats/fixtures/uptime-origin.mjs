@@ -8,24 +8,26 @@
 // this fixture keys its shapes by PATH, and each path may carry a list replayed
 // one entry per request to that path.
 //
-// A path the config does not name answers the site's own 404, which is what a
-// deployed distribution does for a document that is not in the export — so a
+// A path the config does not name answers the site's own 404: the generated document with the
+// headers of the policies, as edge-404-shape.mjs builds it from the committed files. So a
 // case that configures only `/` is a case where `/swagger` is missing.
 //
 // Requests to a `www.` host answer from the config's `www` object when it has one, so a case can
 // take that host down alone.
 //
 // Dependency-free (node:http only) so it runs wherever `make test-bats` runs.
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 
 const config = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 
-const NOT_FOUND = {
-  status: 404,
-  headers: { 'content-type': 'text/html' },
-  body: '<html><body>404</body></html>',
-};
+const NOT_FOUND = JSON.parse(
+  execFileSync(process.execPath, [path.join(import.meta.dirname, 'edge-404-shape.mjs')], {
+    encoding: 'utf8',
+  })
+);
 
 const served = new Map();
 
@@ -39,6 +41,8 @@ function shapesFor(host, pathname) {
 }
 
 const server = http.createServer((request, response) => {
+  // The log lets a case assert under which name the script asked.
+  process.stdout.write(`UA=${request.headers['user-agent']} ${request.method} ${request.url}\n`);
   const { pathname } = new URL(request.url, 'http://127.0.0.1');
   const responses = shapesFor(request.headers.host, pathname);
   const count = served.get(pathname) ?? 0;

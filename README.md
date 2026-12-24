@@ -7,8 +7,8 @@
 
 The public marketing site and landing page of [VilnaCRM](https://vilnacrm.com/), the free
 and open source CRM. It is a [Next.js](https://nextjs.org/) (pages router) application on
-[React](https://react.dev/), built as a static export and served from S3 behind CloudFront
-(see [ADR 0001](docs/adr/0001-static-export-s3-cloudfront.md)).
+[React](https://react.dev/), built as a static export and served by a small static server on the
+platform clusters (see [ADR 0020](docs/adr/0020-static-server-behind-the-cluster-gateway.md)).
 
 ## What is in the box
 
@@ -150,9 +150,10 @@ Linting & Formatting
   make lint-security-txt: validates the RFC 9116 security.txt fields and Expires runway
   make lint-prod-guardrails: enforces the production-safety invariants (issue #383)
   make lint-placeholders: fails on template placeholder tokens in sources, env files and the README
+  make lint-env-domains: fails on a hard-coded environment domain outside its allow-list
   make lint: runs all linters (ESLint, TypeScript, markdownlint, dependency-cruiser,
     API versions, Docker policy, version pins, security headers, security.txt,
-    production guardrails, placeholder tokens)
+    production guardrails, placeholder tokens, environment domains)
   make lint-metrics: runs the rust-code-analysis complexity gate (host-only, not in make lint)
   make lint-contracts: validates the pinned user-service contracts (not in make lint; needs network)
   make lint-openapi: reports breaking upstream OpenAPI drift (host-only, needs network; advisory)
@@ -169,7 +170,7 @@ Testing
   make test-unit-all: runs the client, server, and edge unit layers
   make test-unit-client: runs unit tests for the client using Jest
   make test-unit-server: runs unit tests for the server using Jest
-  make test-unit-edge: runs the edge layer (cloudfront_routing.js, public/sw.js; 100%)
+  make test-unit-edge: runs the edge layer (public/sw.js; 100%)
   make test-integration: runs the integration layer (real Apollo transport, network stubbed)
   make test-integration-watch: runs the integration layer in watch mode
   make test-contract: checks the Mockoon mock against the committed OpenAPI contract
@@ -209,6 +210,7 @@ full CI run — or any single phase — locally:
   make ci-lint: runs the lint phase (ESLint, TypeScript, Markdown) in parallel with grouped output
   make ci-test: runs the dev-side tests (unit client/server, integration) in parallel
   make ci-mutation: runs Stryker mutation testing in isolation
+  make ci-quality: runs the website quality checks: ci-lint, ci-test, ci-mutation, in that order
   make ci-prod-setup: starts the prod stack and installs Chromium/LHCI for prod-side tests
   make ci-test-prod: runs the prod-side tests (e2e, visual, a11y, memory-leak, load, lighthouse) sequentially
   make ensure-dev: starts the dev service only when it is not already running
@@ -789,10 +791,10 @@ Rules for changing any of this:
 - Write the worker through `globalThis` member access only. `public/` is linted, and bare
   `self`/`addEventListener` are `no-restricted-globals` errors while `clients`/`skipWaiting`
   are `no-undef` errors. Suppressing either is banned.
-- The fallback is reached as `/offline.html`, never `/offline` — the CloudFront edge
-  function hard-404s an extensionless single-segment path.
+- The fallback is reached as `/offline.html`, never `/offline` — the server answers the bare
+  address with the 404 on purpose.
 - `public/sw.js` is gated at 100% per-file coverage by the edge Jest layer
-  (`make test-unit-edge`), the same layer that covers the CloudFront handler.
+  (`make test-unit-edge`).
 - Every navigable URL in the manifest is checked against the real route set by
   `src/test/unit/pwa/manifest-contract.test.ts`. That gate exists because the manifest once
   advertised a shortcut to a `/dashboard` route that does not exist.
@@ -801,50 +803,30 @@ Rules for changing any of this:
 
 ## Routing
 
-This project includes a routing script for managing URLs.
-The routing script maps requests to the correct HTML files, ensuring proper navigation.
-For detailed information, check the [routing script](scripts/cloudfront_routing.js).
+The site is a static export, so nothing computes an answer at request time. A generated
+configuration of the static server says which address gives which file.
 
-### How It Works
+- Routes: `config/routes.json` is generated from `pages/`. Each route gives its exported file
+  (`/swagger` gives `/swagger.html`), with and without a trailing slash.
+- Allow-list: `config/serving-policy.json` names the files, directories and extensions that may be
+  served. The image holds nothing else, so `/secret.json`, `/.env` or a source map gives the 404 of
+  the site (issue #383).
+- `make generate-serving-config` writes `config/serving/` from these files. Never edit it by hand;
+  `make lint-serving-config` fails when it differs.
+- `scripts/ci/verify-edge-allowlist.mjs` checks on every pull request that the allow-list covers the
+  whole export.
 
-The handler is a CloudFront Functions **viewer-request** script and is
-**fail-closed** (issue #383): it is the only in-repo layer in front of the S3
-origin, so anything it does not recognise must not reach the bucket.
-
-- Mapping: specific URL paths are rewritten to their exported HTML files
-  (`/swagger` to `/swagger.html`, and so on).
-- Allow-list: every other request passes through only if it is an exact
-  allow-listed file, or lives under an allow-listed top-level directory
-  (`_next/`, `en/`, `images/`, `layout/`) **and** carries an allow-listed file
-  extension.
-- Fail-closed default: everything else — `/secret.json`, `/.env`, any `*.map`,
-  any unknown nested path — is answered with the site's synthetic 404 instead of
-  being forwarded to the origin.
-- Completeness gate: `scripts/ci/verify-edge-allowlist.mjs` runs the real handler
-  over every file of a freshly built export on each PR, so the allow-list can
-  never drift narrower than what the site actually ships.
-- Error handling: if the handler itself throws, it logs and returns the original
-  request, so a bug in this function can never black-hole the whole site.
-
-This routing logic serves the statically exported site (`output: 'export'`) from
-AWS CloudFront in front of an S3 origin.
+See [the edge routing note](docs/edge-routing.md) for the rules and
+[Serving the static export](docs/serving.md) for the image and the local stack.
 
 ## Security headers
 
-The production site is a static export, so Next's `headers()` API is a no-op and the
-CloudFront edge is the only place security headers can be attached. The policy lives
-in [`config/security-headers.json`](config/security-headers.json) and is applied to
-every response by the viewer-response function
-[`scripts/cloudfront_security_headers.js`](scripts/cloudfront_security_headers.js)
-(the synthetic 404 in the routing function carries the same set inline, because
-CloudFront skips viewer-response functions for a short-circuited request).
+Next's `headers()` API does nothing in a static export, so the static server and the edge in front
+of it set the headers. The policy is [`config/security-headers.json`](config/security-headers.json).
 
-`make lint-headers` — part of `make lint` — runs the checked-in functions and fails if
-they stop emitting the policy; the post-deploy smoke test then verifies the live
-responses with `curl -I`, which is what catches the functions not being associated with
-the distribution. See [the security-headers guide](docs/security-headers.md) and, for
-the routing function's allow-list and the way both functions reach CloudFront,
-[the edge routing note](docs/edge-routing.md).
+`make lint-headers` — part of `make lint` — fails when the policy is weaker than its baseline or the
+generated files do not carry it. `make lint-headers-live` compares the answers of a running server and
+edge with it. See [the security-headers guide](docs/security-headers.md).
 
 ## Documentation
 
@@ -853,8 +835,7 @@ load-bearing decision and its cost, so read the index before re-litigating one o
 The recipes for the most common changes — adding a page, a feature, or a locale — live in
 [extending the website](docs/extending-the-website.md).
 
-For production deploys, the post-deploy smoke test, and the rollback procedure
-(`make rollback-info` prints the last commit handed to the pipeline), see the
+For production deploys, the smoke test and the rollback procedure, see the
 [deployment and rollback runbook](docs/deployment-runbook.md); the topology, failure
 modes and recovery targets behind it are in the
 [availability posture](docs/availability.md).

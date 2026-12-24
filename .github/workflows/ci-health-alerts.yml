@@ -23,6 +23,9 @@ on:
       # CI-health tracking issue and the next green one closes it.
       - load testing
       - memory leak testing
+      # The suites against the deployed test site (S19.10). Started by hand, and
+      # listed because they use the local playwright-image composite.
+      - deployed site suites
       # The nightly e2e flake census brings the same Docker stack up through the
       # local playwright-image composite, so it is alert-listed like the others.
       - e2e flake census
@@ -40,7 +43,7 @@ on:
       # The Monday external link check (#508). A dead link keeps that run green
       # (the lychee step is continue-on-error and files its own tracking issue),
       # so red means the leg itself broke: the export did not build or the
-      # ROUTE_MAP remaps could not be derived. Its tracking step never runs in
+      # route remaps could not be derived. Its tracking step never runs in
       # that case, so without an entry here the break would reach nobody. The
       # offline pull_request leg is excluded by the branches filter below.
       - link check

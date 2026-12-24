@@ -79,7 +79,7 @@ async function swipeCarousel(page: Page, direction: SwipeDirection): Promise<voi
   );
 }
 
-test.describe('Advantages carousel on a touch device', () => {
+test.describe('Advantages carousel on a touch device', { tag: '@deployed' }, () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
     await expect(carousel(page)).toBeVisible({ timeout: 15000 });

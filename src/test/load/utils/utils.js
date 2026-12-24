@@ -1,10 +1,13 @@
+/* global __ENV -- the k6 runtime provides it */
 import { check } from 'k6';
 
 export default class Utils {
   constructor() {
     const { protocol, host, port, params } = this.getConfig();
 
-    this.baseUrl = `${protocol}://${host}:${port}`;
+    // SITE_URL names a deployed site (make test-deployed-load).
+    this.deployedUrl = __ENV.SITE_URL;
+    this.baseUrl = this.deployedUrl || `${protocol}://${host}:${port}`;
     this.params = params;
   }
 

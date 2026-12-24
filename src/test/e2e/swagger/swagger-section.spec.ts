@@ -27,6 +27,7 @@ test.describe('Swagger Section', () => {
     await elements.apiDocumentation.waitFor({ state: 'visible', timeout: 15000 });
   });
 
+  // No tag: a site with sign-up closed, as the deployed ones, has no authorize button.
   test('should display main Swagger UI components', async () => {
     await expect(elements.apiDocumentation).toBeVisible();
     await expect(elements.navigation).toBeVisible();
@@ -34,7 +35,7 @@ test.describe('Swagger Section', () => {
     await expect(elements.schemeContainer).toBeVisible();
   });
 
-  test('should display API endpoints', async () => {
+  test('should display API endpoints', { tag: '@deployed' }, async () => {
     await elements.endpoints.first().waitFor({ state: 'visible' });
     const endpointsCount: number = await elements.endpoints.count();
 
@@ -45,7 +46,7 @@ test.describe('Swagger Section', () => {
     expect(endpointsCount).toBeGreaterThanOrEqual(9);
   });
 
-  test('should expand endpoint details when clicked', async () => {
+  test('should expand endpoint details when clicked', { tag: '@deployed' }, async () => {
     const firstEndpoint: Locator = elements.endpoints.first();
     await firstEndpoint.click();
 
@@ -98,7 +99,7 @@ test.describe('User Section', () => {
     elements = getLocators(page);
     await elements.apiDocumentation.waitFor({ state: 'visible', timeout: 15000 });
   });
-  test('system endpoints', async ({ page }) => {
+  test('system endpoints', { tag: '@deployed' }, async ({ page }) => {
     const systemEndpoints: GetSystemEndpoints = getSystemEndpoints(page);
     const endpoints: (keyof GetSystemEndpoints)[] = ['healthCheck', 'authorize', 'token'];
 
@@ -121,7 +122,7 @@ test.describe('User Section', () => {
       await expect(body).not.toBeVisible();
     }
   });
-  test('should display all User endpoints', async () => {
+  test('should display all User endpoints', { tag: '@deployed' }, async () => {
     const endpoints: (keyof GetUserEndpoints)[] = [
       'getCollection',
       'create',
@@ -137,28 +138,36 @@ test.describe('User Section', () => {
     await expectEndpointsExpandAndCollapse(endpoints.map(endpoint => userEndpoints[endpoint]));
   });
 
-  test('should display all User reset password endpoints', async ({ page }) => {
-    const resetPasswordEndpoints: GetResetPasswordEndpoints = getResetPasswordEndpoints(page);
+  test(
+    'should display all User reset password endpoints',
+    { tag: '@deployed' },
+    async ({ page }) => {
+      const resetPasswordEndpoints: GetResetPasswordEndpoints = getResetPasswordEndpoints(page);
 
-    await expectEndpointsExpandAndCollapse([
-      resetPasswordEndpoints.request,
-      resetPasswordEndpoints.confirm,
-    ]);
-  });
+      await expectEndpointsExpandAndCollapse([
+        resetPasswordEndpoints.request,
+        resetPasswordEndpoints.confirm,
+      ]);
+    }
+  );
 
-  test('should have navigation working', async ({ page }) => {
+  test('should have navigation working', { tag: '@deployed' }, async ({ page }) => {
     await elements.navigation.click();
     await expect(page).toHaveURL('/');
   });
 
-  test('the back link is reachable and operable from the keyboard', async ({ page }) => {
-    await elements.navigation.focus();
-    await expect(elements.navigation).toBeFocused();
+  test(
+    'the back link is reachable and operable from the keyboard',
+    { tag: '@deployed' },
+    async ({ page }) => {
+      await elements.navigation.focus();
+      await expect(elements.navigation).toBeFocused();
 
-    await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
 
-    await expect(page).toHaveURL('/');
-  });
+      await expect(page).toHaveURL('/');
+    }
+  );
 });
 
 test.describe('Swagger schema failure', () => {

@@ -39,7 +39,7 @@ interface CanaryStep {
 
 interface ServiceValues {
   analysis?: { enabled: boolean; minRequestRate: number };
-  syntheticLoad?: { enabled: boolean; paths: string[] };
+  syntheticLoad?: { enabled?: boolean; continuous?: boolean; paths?: string[] };
   canary: { trafficRouting: { enabled: boolean }; steps: CanaryStep[] };
   configFiles: { mountPath: string }[];
   probes: { readiness: { path: string } };
@@ -217,10 +217,10 @@ describe('the rollout of the chart', () => {
 
     expect(analysis?.minRequestRate).toBe(0.5);
     expect(syntheticLoad).toEqual({ enabled: true, paths: ['/'] });
+    expect(readValues('values-prod.yaml')).not.toHaveProperty('syntheticLoad');
+    expect(readValues('values-test.yaml').syntheticLoad).toEqual({ continuous: true });
     for (const environment of ['prod', 'test']) {
-      const values = readValues(`values-${environment}.yaml`);
-      expect(values).not.toHaveProperty('syntheticLoad');
-      expect(values).not.toHaveProperty('analysis');
+      expect(readValues(`values-${environment}.yaml`)).not.toHaveProperty('analysis');
     }
   });
 

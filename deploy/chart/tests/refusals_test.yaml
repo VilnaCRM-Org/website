@@ -17,6 +17,12 @@ tests:
     asserts:
       - failedTemplate: { errorPattern: remove }
 
+  - it: refuses the load that runs all the time in the prod namespace
+    set:
+      vilna-service.syntheticLoad.continuous: true
+    asserts:
+      - failedTemplate: { errorPattern: syntheticLoad.continuous is for test only }
+
   - it: refuses an unreleased chart, which has no image digest
     set:
       vilna-service.image.digest: null
@@ -83,5 +89,6 @@ tests:
     template: templates/cache-guard.yaml
     values:
       - ../values-test.yaml
+    release: { name: website, namespace: website-test }
     asserts:
       - hasDocuments: { count: 0 }

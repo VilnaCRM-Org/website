@@ -14,7 +14,7 @@ name: uptime check
 # surface: nobody watches the Actions tab for a scheduled workflow. Read
 # docs/runbooks/incident-response.md when it opens.
 #
-# This workflow assumes no AWS role, cuts no release and calls no local
+# This workflow holds no cloud credential, cuts no release and calls no local
 # composite action, so `make lint-prod-guardrails` does not require it to be
 # listed in ci-health-alerts.yml — and it deliberately is not: that workflow
 # would file a second, differently-titled issue for every outage.
@@ -83,7 +83,7 @@ jobs:
           ./scripts/ci/uptime-check.sh "https://www.${apex}" || rc=1
           exit "$rc"
 
-      - name: Probe the negative path (404 shape)
+      - name: Probe the negative path (branded 404, security headers, cache classes, indexing)
         id: negative
         continue-on-error: true
         env:
@@ -93,7 +93,7 @@ jobs:
           # positive path: enough to ride out one dropped connection.
           SMOKE_ATTEMPTS: '4'
           SMOKE_DELAY: '15'
-        run: ./scripts/ci/smoke-response-shape.sh "$SITE_URL"
+        run: ./scripts/ci/smoke-response-shape.sh "$SITE_URL" --require-branded --strict --expect-indexable
 
       - name: File or refresh the uptime incident issue
         if: steps.positive.outcome == 'failure' || steps.negative.outcome == 'failure'
@@ -116,7 +116,7 @@ jobs:
             jq -r --arg title "$title" '[.[] | select(.title == $title)][0].number // empty')"
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           runbook="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/runbooks/incident-response.md"
-          verdicts="positive path (/ and /swagger): ${POSITIVE_OUTCOME}; negative path (404 shape): ${NEGATIVE_OUTCOME}"
+          verdicts="positive path (/ and /swagger): ${POSITIVE_OUTCOME}; negative path (404 page, security headers, cache classes, indexing): ${NEGATIVE_OUTCOME}"
           if [ -n "$existing" ]; then
             gh issue comment "$existing" \
               --body "Still failing at $(date -u +%Y-%m-%dT%H:%M:%SZ) — ${verdicts}. Run: ${run_url}"

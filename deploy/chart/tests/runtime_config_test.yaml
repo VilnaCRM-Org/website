@@ -21,6 +21,7 @@ tests:
     template: templates/all.yaml
     values:
       - ../values-test.yaml
+    release: { name: website, namespace: website-test }
     documentSelector: { path: '$[?(@.kind == "ConfigMap")].metadata.name', value: website }
     asserts:
       - equal:

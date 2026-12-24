@@ -1,37 +1,42 @@
 #!/usr/bin/env node
 /**
- * Security-header gate (issue #377) — `make lint-headers`.
+ * Security-header gate: `make lint-headers` (static) and `make lint-headers-live`.
  *
- * The production site is a static export behind CloudFront, so Next's `headers()` is a
- * no-op and the edge functions under `scripts/` are the only place security headers can be
- * attached. This gate makes that enforcement point reviewable and non-regressable:
+ * The site is a static export, so Next's `headers()` never runs. The static server and the edge in
+ * front of it set the headers, and both read a generated configuration (docs/security-headers.md).
  *
  *   1. `config/security-headers.json` is the single source of truth. Its values are checked
  *      against a baseline encoded here, so the policy cannot be silently weakened (dropping
  *      a header, downgrading `X-Frame-Options`, shortening `max-age`) without this gate
  *      failing.
- *   2. `scripts/cloudfront_security_headers.js` (viewer-response) is executed against a real
- *      PAGE response and a real ASSET response — the exact `curl -I` surfaces the issue's
- *      acceptance criteria name — and must emit every policy header with the exact value.
- *   3. `scripts/cloudfront_routing.js` (viewer-request) short-circuits unknown top-level
- *      paths with a synthetic 404. CloudFront does not run the viewer-response function for
- *      such a response, so that 404 must carry the same headers inline; it is executed and
- *      checked here too.
+ *   2. `config/serving/static-web-server.toml`: the rules that the server applies to a page, a
+ *      hashed asset, a file no cache may store and both 404 documents must give every policy
+ *      header with the exact value, and no rule for a single path may set one of them.
+ *   3. `config/serving/edge-dynamic.yml`: the edge middleware must hold the same values, and every
+ *      router must use it, so the 404 document and a refused method carry the headers too.
  *
- * The edge functions are bare CloudFront Functions modules (`function handler(event) {}`
- * with no `module.exports`), so they are loaded through `node:vm` exactly as the edge unit
- * tests do — the deployed artifacts stay byte-identical.
+ * With `--live <direct> <edge>` the gate checks the policy and then the answers of a running
+ * server and edge (live-headers.mjs) instead of the files.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
+
+import yaml from 'js-yaml';
+
+import { LiveHeaders } from './live-headers.mjs';
+import {
+  ERROR_PATH_PAGE,
+  ERROR_PATH_STATIC,
+  SERVING_INPUTS,
+  SERVING_OUTPUTS,
+} from './serving-config.mjs';
+import { ServingToml } from './serving-toml.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const POLICY_PATH = path.join(ROOT, 'config/security-headers.json');
-const RESPONSE_FN_PATH = path.join(ROOT, 'scripts/cloudfront_security_headers.js');
-const ROUTING_FN_PATH = path.join(ROOT, 'scripts/cloudfront_routing.js');
+const EDGE_MIDDLEWARE = 'security-headers';
 
 /**
  * The posture the policy must keep. Each entry validates the VALUE in
@@ -230,15 +235,8 @@ function record(scope, name, ok, detail) {
   }
 }
 
-function loadHandler(filePath) {
-  const source = fs.readFileSync(filePath, 'utf8');
-  const context = { console: { log: () => {} } };
-  vm.createContext(context);
-  vm.runInContext(`${source}\nthis.resolvedHandler = handler;`, context, { filename: filePath });
-  if (typeof context.resolvedHandler !== 'function') {
-    throw new Error(`${path.relative(ROOT, filePath)} did not expose a handler function`);
-  }
-  return context.resolvedHandler;
+function readText(relativePath) {
+  return fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
 }
 
 function readPolicy() {
@@ -267,8 +265,8 @@ function checkPolicyBaseline(policyHeaders) {
 }
 
 /**
- * `appliedBy` documents which edge functions carry the policy; a stale entry would send a
- * reviewer to a file that no longer exists, so it is verified rather than trusted.
+ * `appliedBy` documents which files carry the policy; a stale entry would send a reviewer to a
+ * file that no longer exists, so it is verified rather than trusted.
  */
 function checkAppliedByPaths(appliedBy) {
   for (const relativePath of appliedBy ?? []) {
@@ -279,7 +277,7 @@ function checkAppliedByPaths(appliedBy) {
 
 function checkEmittedHeaders(scope, emitted, policyHeaders) {
   for (const [name, expected] of Object.entries(policyHeaders)) {
-    const actual = emitted?.[name]?.value;
+    const actual = emitted?.[name];
     record(
       scope,
       name,
@@ -289,64 +287,47 @@ function checkEmittedHeaders(scope, emitted, policyHeaders) {
   }
 }
 
-function checkViewerResponse(policyHeaders) {
-  const handler = loadHandler(RESPONSE_FN_PATH);
-
-  const surfaces = [
-    {
-      scope: 'viewer-response (page)',
-      response: {
-        statusCode: 200,
-        statusDescription: 'OK',
-        headers: { 'content-type': { value: 'text/html; charset=utf-8' } },
-      },
-    },
-    {
-      scope: 'viewer-response (asset)',
-      response: {
-        statusCode: 200,
-        statusDescription: 'OK',
-        headers: { 'content-type': { value: 'application/javascript' } },
-      },
-    },
-    {
-      // A 3xx is the last status CloudFront still runs a viewer-response function for:
-      // it skips the function entirely once the origin returns 400 or higher, which is a
-      // documented gap covered by a response headers policy (see docs/security-headers.md),
-      // not something this handler can close.
-      scope: 'viewer-response (redirect)',
-      response: {
-        statusCode: 301,
-        statusDescription: 'Moved Permanently',
-        headers: { location: { value: '/' } },
-      },
-    },
-  ];
-
-  for (const { scope, response } of surfaces) {
-    const result = handler({ request: { uri: '/' }, response });
-    checkEmittedHeaders(scope, result.headers, policyHeaders);
+function checkServerRules(policyHeaders, servingPolicy) {
+  const { headers } = ServingToml.parse(readText(SERVING_OUTPUTS.toml));
+  const surfaces = {
+    page: '/',
+    'hashed asset': servingPolicy.cacheClasses.immutable.source.replace('**', 'chunks/main.js'),
+    'uncached file': servingPolicy.cacheClasses.uncached.sources[0],
+    '404 page': ERROR_PATH_PAGE,
+    '404 of a hashed asset': ERROR_PATH_STATIC,
+  };
+  for (const [surface, requestPath] of Object.entries(surfaces)) {
+    checkEmittedHeaders(`server (${surface})`, headers.of(requestPath), policyHeaders);
   }
-}
-
-function checkRoutingNotFound(policyHeaders) {
-  const handler = loadHandler(ROUTING_FN_PATH);
-  const result = handler({ request: { uri: '/unknown-path' } });
-
-  if (result.statusCode !== 404) {
-    record(
-      'viewer-request (synthetic 404)',
-      'statusCode',
-      false,
-      `expected the unknown-path branch to return a 404, got ${JSON.stringify(result.statusCode)}`
+  // The surfaces above are samples; this holds for the paths that they do not name.
+  for (const { source, headers: ruleHeaders } of headers.rules) {
+    const overridden = Object.keys(ruleHeaders).filter(name =>
+      Object.hasOwn(policyHeaders, name.toLowerCase())
     );
-    return;
+    if (source !== '**' && overridden.length > 0) {
+      record(`server rule ${source}`, overridden.join(', '), false, 'only the ** rule may set it');
+    }
   }
-
-  checkEmittedHeaders('viewer-request (synthetic 404)', result.headers, policyHeaders);
 }
 
-function report() {
+function checkEdgeRouters(policyHeaders) {
+  const http = yaml.load(readText(SERVING_OUTPUTS.edge))?.http;
+  const middleware = http?.middlewares?.[EDGE_MIDDLEWARE]?.headers?.customResponseHeaders;
+  checkEmittedHeaders('edge middleware', middleware, policyHeaders);
+  const routers = Object.entries(http?.routers ?? {});
+  record('edge routers', 'count', routers.length > 0, `${routers.length} declared`);
+  for (const [name, router] of routers) {
+    const used = router?.middlewares?.includes(EDGE_MIDDLEWARE) === true;
+    record(
+      `edge router ${name}`,
+      EDGE_MIDDLEWARE,
+      used,
+      used ? 'used' : 'not in its middlewares, so its answers carry none of the headers'
+    );
+  }
+}
+
+function report(subject) {
   const scopeWidth = Math.max(...checks.map(({ scope }) => scope.length));
   const nameWidth = Math.max(...checks.map(({ name }) => name.length));
 
@@ -359,20 +340,37 @@ function report() {
   if (failures.length > 0) {
     process.stderr.write(
       `\n❌ security headers: ${failures.length} failing check(s).\n` +
-        'Fix the policy or the edge functions — never drop a header to silence this gate.\n'
+        'Fix the policy or the serving configuration; never drop a header to silence this gate.\n'
     );
     process.exit(1);
   }
 
-  process.stdout.write(
-    `\n✅ security headers: ${checks.length} checks passed across the policy, the viewer-response function, and the synthetic 404.\n`
-  );
+  process.stdout.write(`\n✅ security headers: ${checks.length} checks passed (${subject}).\n`);
 }
 
-const policy = readPolicy();
-const policyHeaders = policy.headers;
-checkPolicyBaseline(policyHeaders);
-checkAppliedByPaths(policy.appliedBy);
-checkViewerResponse(policyHeaders);
-checkRoutingNotFound(policyHeaders);
-report();
+async function main(args) {
+  const live = args[0] === '--live';
+  if (!live && args.length > 0) {
+    throw new Error('usage: lint-headers.mjs [--live <direct URL> <edge URL>]');
+  }
+  const { headers, appliedBy } = readPolicy();
+  const servingPolicy = JSON.parse(readText(SERVING_INPUTS.policy));
+  checkPolicyBaseline(headers);
+  if (live) {
+    const urls = args.slice(1);
+    await new LiveHeaders({ urls, headers, policy: servingPolicy, record }).run();
+    report('the policy and the answers of the server and the edge');
+    return;
+  }
+  checkAppliedByPaths(appliedBy);
+  checkServerRules(headers, servingPolicy);
+  checkEdgeRouters(headers);
+  report('the policy, the server rules and the edge routers');
+}
+
+try {
+  await main(process.argv.slice(2));
+} catch (error) {
+  process.stderr.write(`❌ security headers: ${error.message}\n`);
+  process.exit(1);
+}

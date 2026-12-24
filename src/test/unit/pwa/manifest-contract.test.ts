@@ -5,11 +5,11 @@
  * browser tab, and nothing else in the estate reads it: a broken `start_url`, a missing
  * icon, or a shortcut pointing at a route that was never built produces an installed app
  * that fails only on someone's home screen. The defect that opened this issue was exactly
- * that — a shortcut to `/dashboard`, a route this site does not have and the CloudFront edge
- * function hard-404s.
+ * that — a shortcut to `/dashboard`, a route this site does not have and the server answers
+ * with 404.
  *
  * So every navigable URL here is checked against the routes the site actually exports: the
- * `pages/` tree plus the rewrite table in `scripts/cloudfront_routing.js`, both read from
+ * `pages/` tree plus the rewrites of `config/serving/static-web-server.toml`, both read from
  * disk rather than restated, so adding a manifest entry for a route that does not exist
  * fails here instead of on a device.
  *
@@ -19,11 +19,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { ServingToml } from '../../../../scripts/ci/serving-toml.mjs';
+
 const REPO_ROOT: string = path.resolve(__dirname, '..', '..', '..', '..');
 const PUBLIC_DIR: string = path.join(REPO_ROOT, 'public');
 const PAGES_DIR: string = path.join(REPO_ROOT, 'pages');
 const DOCUMENT_PATH: string = path.join(PAGES_DIR, '_document.tsx');
-const ROUTING_PATH: string = path.join(REPO_ROOT, 'scripts', 'cloudfront_routing.js');
+const SERVER_CONFIG_PATH: string = path.join(REPO_ROOT, 'config/serving/static-web-server.toml');
 
 interface ManifestIcon {
   src: string;
@@ -70,20 +72,12 @@ function collectPageRoutes(dir: string, prefix: string): string[] {
   });
 }
 
-// The edge function's rewrite table is the second half of the routable surface: it maps
-// pretty paths onto the flat export (`/swagger` -> `/swagger.html`). Read from the source
+// The rewrites of the server are the second half of the routable surface: they map pretty paths
+// onto the flat export (`/swagger` -> `/swagger.html`). Read from the file the server loads
 // rather than restated, so loosening it there cannot silently widen what the manifest may
 // point at.
-function collectEdgeRoutes(): string[] {
-  const source: string = fs.readFileSync(ROUTING_PATH, 'utf-8');
-  const table: RegExpExecArray | null = /ROUTE_MAP\s*=\s*Object\.freeze\(\{([\s\S]*?)\}\)/.exec(
-    source
-  );
-  const body: string | undefined = table?.[1];
-  if (body === undefined) {
-    throw new Error(`Could not find ROUTE_MAP in ${ROUTING_PATH}`);
-  }
-  return [...body.matchAll(/'([^']+)'\s*:/g)].flatMap(match => (match[1] ? [match[1]] : []));
+function collectServerRoutes(): string[] {
+  return Object.keys(ServingToml.routeMap(fs.readFileSync(SERVER_CONFIG_PATH, 'utf-8')));
 }
 
 function manifestHrefFromDocument(): string {
@@ -102,7 +96,7 @@ const manifest: WebManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'))
 
 const exportedRoutes: ReadonlySet<string> = new Set([
   ...collectPageRoutes(PAGES_DIR, '/'),
-  ...collectEdgeRoutes(),
+  ...collectServerRoutes(),
 ]);
 
 const navigableUrls: [string, string][] = [

@@ -10,7 +10,7 @@ async function verifyEmailLink(page: Page, linkName: string): Promise<void> {
   await expect(linkSelector).toHaveAttribute('href', `mailto:${linkName}`);
 }
 
-test.describe('Verify email', () => {
+test.describe('Verify email', { tag: '@deployed' }, () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
   });

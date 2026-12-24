@@ -102,6 +102,9 @@ jobs:
       - name: Test the static server and its edge
         run: make test-serving
 
+      - name: Compare the live answers with the header and cache policy
+        run: make lint-headers-live
+
       # The spec records the answers it observed (Q9 methods, Q3 encoded spellings, Q8
       # encodings) so the observed behaviour is reviewable beyond pass or fail.
       - name: Upload the observed serving answers

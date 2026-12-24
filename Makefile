@@ -359,7 +359,7 @@ NETWORK_NAME                = website-network
 # Dev-side lint and test phases are grouped so local developers and agents can
 # run the same CI stages as the pipeline. The parallel runners execute each
 # target concurrently, group their output, and aggregate exit codes.
-CI_LINT_TARGETS             = lint-next lint-tsc lint-md lint-api-versions lint-ui-toolkit lint-headers lint-serving-config lint-prod-guardrails lint-pins lint-workflow-pins lint-placeholders
+CI_LINT_TARGETS             = lint-next lint-tsc lint-md lint-api-versions lint-ui-toolkit lint-headers lint-serving-config lint-prod-guardrails lint-pins lint-workflow-pins lint-placeholders lint-env-domains
 CI_TEST_TARGETS             = ci-test-unit-client ci-test-unit-server ci-test-integration ci-test-contract
 CI_LINT_RUNNER              = ./scripts/ci/run-parallel.sh ci-lint
 CI_TEST_RUNNER              = ./scripts/ci/run-parallel.sh ci-test
@@ -932,6 +932,7 @@ start-serving: ## Start the local static server (127.0.0.1:18080) and its Traefi
 		done; \
 		echo "✅ $$probe"; \
 	done
+	@echo "Open http://website.localhost:$(SERVING_EDGE_PORT)/ (every *.localhost name is this machine)"
 
 stop-serving: ## Stop the local static server and its edge (S19.3) — host-only
 	$(SERVING_COMPOSE) down
@@ -942,7 +943,7 @@ stop-serving: ## Stop the local static server and its edge (S19.3) — host-only
 test-serving: ## Run the live-server regression spec against the local static server and edge (S19.3) — host-only (needs host node_modules and Playwright)
 	env SERVING_DIRECT_URL="$(SERVING_DIRECT_URL)" SERVING_EDGE_URL="$(SERVING_EDGE_URL)" SERVING_SITE_ROOT="$(SERVING_SITE)" $(PLAYWRIGHT_BIN) test $(TEST_DIR_SERVING) --project=serving
 
-.PHONY: build-suite-images save-suite-images load-suite-images build-image test-image test-chart lint lint-api-versions lint-headers lint-docker-policy lint-security-txt lint-placeholders lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
+.PHONY: build-suite-images save-suite-images load-suite-images build-image test-image test-chart lint lint-api-versions lint-headers lint-headers-live lint-docker-policy lint-security-txt lint-placeholders lint-env-domains lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
 
 # The user-service inventory invariant (issue #381, F4): every consumer of the
 # upstream contracts — the GraphQL schema behind the Apollo mock and the OpenAPI
@@ -973,8 +974,14 @@ lint-deps: generate-localization ## Validate architecture/import boundaries with
 # Runs through the package manager like the other node gates, so it obeys
 # EXEC_MODE: in container mode it executes inside the dev image the rest of the
 # lint lane already uses, rather than needing a host node_modules.
-lint-headers: ## Verify the edge security-header policy (config/security-headers.json) reaches every production response
+lint-headers: ## Verify the security-header policy (config/security-headers.json) and the generated server and edge rules that carry it
 	$(DEV_READY) $(PM_EXEC) node scripts/ci/lint-headers.mjs
+
+# The live half of lint-headers (S19.4). Outside the `lint` aggregate and CI_LINT_TARGETS, because
+# it asks a running stack: `make start-serving` on the host, or the image under test
+# (scripts/ci/test-image.sh). Host-only like test-serving, and it needs both layers.
+lint-headers-live: ## Compare the answers of the running static server and its edge with the header and cache policy (S19.4) — host-only (needs host node_modules and `make start-serving`)
+	node scripts/ci/lint-headers.mjs --live "$(SERVING_DIRECT_URL)" "$(SERVING_EDGE_URL)"
 
 # Host-only by nature, in either EXEC_MODE: it is a self-contained shell script
 # that reads the Dockerfiles from the worktree, needs no node_modules, and the
@@ -1017,7 +1024,13 @@ lint-security-txt: ## Validate the published RFC 9116 security.txt (fields + Exp
 lint-placeholders: ## Fail on template placeholder tokens in the shipped sources, env files and README (issue #327)
 	@bash scripts/ci/check-placeholders.sh
 
-lint-prod-guardrails: ## Enforce the production-safety invariants (privileged-workflow alerting, fail-closed edge routing, no source maps, masked credentials, AWS-retirement guard)
+# One image serves every environment, so src/, pages/, public/ and deploy/ may name an environment's
+# domain only where the reasoned list in the script says so. Host-only and dependency-free, like
+# lint-pins, and a member of `lint` and CI_LINT_TARGETS.
+lint-env-domains: ## Fail on a hard-coded environment domain (vilnacrm.com, vilnacrmtest.com) outside the allow-list (S19.2)
+	@node scripts/ci/lint-env-domains.mjs
+
+lint-prod-guardrails: ## Enforce the production-safety invariants (privileged-workflow alerting, generated fail-closed server configuration, no source maps, masked credentials, AWS-retirement guard)
 	$(DEV_READY) $(PM_EXEC) node scripts/ci/lint-prod-guardrails.mjs
 
 # S19.1 runtime-config seam (docs/runtime-config.md). Scans `out/` BEFORE
@@ -1115,7 +1128,7 @@ render-runtime-config: ## Render the runtime-config data block into RUNTIME_CONF
 # `node` reading worktree Dockerfiles the dev image would only see stale — which
 # is why its YAML half split into lint-workflow-pins (#447), the one that needs
 # a node_modules import.
-lint: generate-localization lint-next lint-tsc lint-md lint-deps lint-api-versions lint-ui-toolkit lint-docker-policy lint-headers lint-serving-config lint-security-txt lint-prod-guardrails lint-pins lint-workflow-pins lint-placeholders ## Runs all linters: ESLint, TypeScript, Markdown, dependency-cruiser, the API version invariant, the Dockerfile registry/digest policy, the security-header gate, the generated server-config drift gate, the RFC 9116 security.txt gate, the production-safety guardrails, the version-pin drift gate, the workflow Node-pin gate and the placeholder-token gate in sequence.
+lint: generate-localization lint-next lint-tsc lint-md lint-deps lint-api-versions lint-ui-toolkit lint-docker-policy lint-headers lint-serving-config lint-security-txt lint-prod-guardrails lint-pins lint-workflow-pins lint-placeholders lint-env-domains ## Runs all linters: ESLint, TypeScript, Markdown, dependency-cruiser, the API version invariant, the Dockerfile registry/digest policy, the security-header gate, the generated server-config drift gate, the RFC 9116 security.txt gate, the production-safety guardrails, the version-pin drift gate, the workflow Node-pin gate, the placeholder-token gate and the environment-domain gate in sequence.
 
 # Diverges from the npm-tool lint gates (lint-next/tsc/md/deps), same reason as
 # lint-metrics below: not in `lint`/CI_LINT_TARGETS because the drift check
@@ -1234,22 +1247,60 @@ rollback-info: ## Print the last successful production deployment (commit, ref, 
 # Issue #329: the target fails when the homepage, /swagger OR the 404 misbehaves.
 # The positive half reuses the scheduled uptime check's script with a
 # deploy-sized retry budget (24 x 15s, overridable as SMOKE_PROD_ATTEMPTS and
-# SMOKE_PROD_DELAY); the negative half blocks on the branded edge 404 as well as
-# its shape. Both always run and either one failing fails the target, so a down
-# homepage still reports the 404 verdict beside it. The 404 runs FIRST: its
-# budget is the shorter one (12 attempts) and it is where every production
-# incident has been, so a homepage that hangs until the job timeout cannot keep
-# that verdict from printing. SITE_URL is required; each script's own usage
+# SMOKE_PROD_DELAY); the negative half blocks on the generated branded 404 as
+# well as its shape, on the security headers and the cache classes (S19.9), and on
+# a `noindex` of the homepage, which the public site must never send.
+# Both always run and either one failing fails the target, so a down homepage
+# still reports the 404 verdict beside it. The 404 runs FIRST: its budget is the
+# shorter one (12 attempts) and it is where every production incident has been,
+# so a homepage that hangs until the job timeout cannot keep that verdict from
+# printing. SITE_URL is required; each script's own usage
 # check is what fails a missing one (exit 2).
-smoke-prod: ## Probe SITE_URL's branded 404, homepage and /swagger by hand (host-only; issues #329, #331)
+smoke-prod: ## Probe SITE_URL's branded 404 with its headers and cache classes, homepage and /swagger by hand (host-only; issues #329, #331)
 	rc=0; \
-	./scripts/ci/smoke-response-shape.sh "$(SITE_URL)" --require-branded || rc=$$?; \
+	./scripts/ci/smoke-response-shape.sh "$(SITE_URL)" --require-branded --strict --expect-indexable || rc=$$?; \
 	UPTIME_ATTEMPTS="$${SMOKE_PROD_ATTEMPTS:-24}" UPTIME_DELAY="$${SMOKE_PROD_DELAY:-15}" \
 		./scripts/ci/uptime-check.sh "$(SITE_URL)" || rc=$$?; \
 	exit $$rc
 
 check-served-assets: ## Check that every page and hashed asset of SITE_URL answers, optionally of COMMIT (host-only; S19.6)
 	./scripts/ci/check-served-assets.sh "$(SITE_URL)" $(COMMIT)
+
+check-deployed-content: ## Check that every page of SITE_URL has its language, its route and the settings of an environment (host-only; S19.10)
+	node scripts/ci/check-deployed-content.mjs "$(SITE_URL)"
+
+# ===== The suites on a deployed site (S19.10; docs/serving.md, "The suites on a deployed site") =====
+# They read SITE_URL and send only GET and HEAD. SITE_CHECK_NAME, the name of our checks, tells a
+# suite that the site is a deployed one: it then names itself, verifies TLS and leaves out what
+# only works on the local stack. No target builds or starts the site.
+DEPLOYED_URL                = $(SITE_URL:%/=%)
+DEPLOYED_CHECK              = case "$(DEPLOYED_URL)" in https://?*) ;; *) echo "❌ set SITE_URL to the https address of the site" >&2; exit 2 ;; esac; \
+                              . ./scripts/ci/site-probe.sh;
+# Memlab scenarios that only click; fillForm needs the sign-up form, swaggerInteractions calls the API.
+DEPLOYED_MEMLAB_SCENARIOS   = horizontalSlider,logoNavigation,navbarNavigation,servicesTooltip,toggleMobileMenu,tryItNowButton
+
+test-deployed-e2e: create-network $(ECR_MIRROR_PREREQ) ## Run the @deployed Playwright specs and accessibility scans against SITE_URL (S19.10)
+	node scripts/generateLocalization.mjs
+	@$(DEPLOYED_CHECK) $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) run --rm --no-deps -T \
+		-e NEXT_PUBLIC_API_BASE_URL="$(DEPLOYED_URL)" -e SITE_SERVER=image -e SITE_CHECK_NAME="$$SITE_PROBE_USER_AGENT" \
+		playwright $(PLAYWRIGHT_BIN) test $(TEST_DIR_E2E) $(TEST_DIR_A11Y) --grep @deployed --project=chromium --project=mobile-chrome
+
+test-deployed-lighthouse-desktop: ## Run the Lighthouse desktop audit against SITE_URL (S19.10)
+	@$(DEPLOYED_CHECK) env NEXT_PUBLIC_PROD_HOST_API_URL="$(DEPLOYED_URL)" SITE_CHECK_NAME="$$SITE_PROBE_USER_AGENT" $(LHCI) $(LHCI_CONFIG_DESKTOP)
+
+test-deployed-lighthouse-mobile: ## Run the Lighthouse mobile audit against SITE_URL (S19.10)
+	@$(DEPLOYED_CHECK) env NEXT_PUBLIC_PROD_HOST_API_URL="$(DEPLOYED_URL)" SITE_CHECK_NAME="$$SITE_PROBE_USER_AGENT" $(LHCI) $(LHCI_CONFIG_MOBILE)
+
+test-deployed-memory-leak: create-network ## Run the read-only Memlab scenarios against SITE_URL (S19.10)
+	@$(DEPLOYED_CHECK) $(MAKE) ci-test-memory-leak \
+		MEMLEAK_EXEC_ENV="-e NEXT_PUBLIC_API_BASE_URL=$(DEPLOYED_URL) -e SITE_CHECK_NAME=$$SITE_PROBE_USER_AGENT -e MEMLAB_SCENARIOS=$(DEPLOYED_MEMLAB_SCENARIOS)"
+
+# A K6 variable run_<scenario> with a value leaves that scenario out, so only the smoke runs.
+test-deployed-load: create-network $(ECR_MIRROR_PREREQ) ## Run the K6 homepage smoke against SITE_URL (S19.10)
+	@mkdir -p src/test/load/results
+	@$(DEPLOYED_CHECK) $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) --profile load run --rm --no-deps -T k6 run \
+		--user-agent "$$SITE_PROBE_USER_AGENT" -e SITE_URL="$(DEPLOYED_URL)" -e run_average=true -e run_stress=true -e run_spike=true \
+		--summary-trend-stats="avg,min,med,max,p(95),p(99)" --out "web-dashboard=period=1s&export=$(K6_RESULTS_FILE)" $(K6_TEST_SCRIPT)
 
 # DELIBERATE DIVERGENCE FROM THE npm-tool LINT GATES (lint-next/tsc/md/deps),
 # for the same reasons as lint-contracts and lint-metrics above:
@@ -1554,7 +1605,7 @@ ci-test-contract: ## Run contract parity tests directly assuming deps are instal
 # lint-metrics WAS ported (issue #224) but adapted host-only — see that target.
 
 .PHONY: ci ci-setup ci-lint ci-test ci-test-unit-client ci-test-unit-server \
-	ci-test-mutation ci-mutation ci-prod-setup ci-test-e2e ci-test-visual \
+	ci-test-mutation ci-mutation ci-quality ci-prod-setup ci-test-e2e ci-test-visual \
 	ci-test-a11y ci-test-memory-leak ci-test-load ci-test-lighthouse-desktop \
 	ci-test-lighthouse-mobile ci-test-prod ensure-dev start-prod-clean \
 	test-a11y test-a11y-components test-a11y-routes \
@@ -1562,7 +1613,9 @@ ci-test-contract: ## Run contract parity tests directly assuming deps are instal
 	mutation-file-list test-mutation-changed \
 	test-e2e-burnin check-e2e-flakes pr-comments lint lint-api-versions \
 	lint-security-txt lint-prod-guardrails release-audit-dry-run rollback-info \
-	smoke-prod check-served-assets \
+	smoke-prod check-served-assets check-deployed-content test-deployed-e2e \
+	test-deployed-lighthouse-desktop test-deployed-lighthouse-mobile \
+	test-deployed-memory-leak test-deployed-load \
 	lint-vulns scan-vulns-census lint-actionlint generate-localization generate-routes \
 	generate-sitemap
 
@@ -1600,6 +1653,17 @@ ci-test-mutation: generate-localization ## Run mutation tests assuming ci-setup 
 
 ci-mutation: $(DEV_PREREQ) ## Run mutation testing in isolation after the parallel dev-side tests (heavy; not parallelized)
 	$(MAKE) ci-test-mutation
+
+# The website quality target (S19.11, issue #546): lint, tests and mutation,
+# one after the other, and the first failure stops it. The
+# contract leg of ci-test runs on the host, so the host needs a `bun install`. The localization
+# bundle is generated first, because tsc and ESLint fail without it on a clean checkout.
+# publish.yml runs lint, unit and integration as jobs of its own and not this target: mutation takes
+# about half an hour of tests (docs/serving.md, "The quality gate of a publish").
+ci-quality: generate-localization ## Run the website quality checks: ci-lint (all linters of the CI phase), ci-test (unit client and server, integration, contract), ci-mutation (Stryker)
+	$(MAKE) ci-lint
+	$(MAKE) ci-test
+	$(MAKE) ci-mutation
 
 ci-prod-setup: ## Prepare the prod + Chromium environment for prod-side CI tests
 	$(MAKE) start-suite-image
@@ -1639,7 +1703,7 @@ ci-test-memory-leak: $(ECR_MIRROR_PREREQ) ## Run Memlab memory leak tests agains
 	echo "🧹 Cleaning up previous memory leak results..."; \
 	$(DOCKER_COMPOSE) -p memleak $(DOCKER_COMPOSE_MEMLEAK_FILE) exec -T $(MEMLEAK_SERVICE) rm -rf $(MEMLEAK_RESULTS_DIR); \
 	echo "🚀 Running memory leak tests..."; \
-	$(DOCKER_COMPOSE) -p memleak $(DOCKER_COMPOSE_MEMLEAK_FILE) exec -T $(MEMLEAK_SERVICE) node $(MEMLEAK_TEST_SCRIPT)
+	$(DOCKER_COMPOSE) -p memleak $(DOCKER_COMPOSE_MEMLEAK_FILE) exec -T $(if $(MEMLEAK_EXEC_ENV),$(MEMLEAK_EXEC_ENV) )$(MEMLEAK_SERVICE) node $(MEMLEAK_TEST_SCRIPT)
 
 ci-test-load: ## Run K6 load tests assuming ci-prod-setup already started the prod environment
 	$(LOAD_TESTS_RUN)

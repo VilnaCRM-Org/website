@@ -32,7 +32,7 @@ async function handleTooltip(
 }
 
 test.describe('Checking if the tooltips are working', () => {
-  test('Tooltip services test', async ({ page }) => {
+  test('Tooltip services test', { tag: '@deployed' }, async ({ page }) => {
     await handleTooltip(page, {
       name: possibilitiesPluginsCard,
       element: page.locator('span', { hasText: servicesOpenButtonSelector }).nth(0),

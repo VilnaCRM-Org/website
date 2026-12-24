@@ -10,7 +10,7 @@
  *
  * WHAT IT DERIVES FROM. `config/routes.json` — the manifest generated from `pages/` by
  * `generate-route-manifest.mjs` — is the route set, so a new page reaches the sitemap the
- * same way it reaches the edge's ROUTE_MAP parity check: automatically, or a gate reds. The
+ * same way it reaches the parity check of the server rewrites: automatically, or a gate reds. The
  * origin is read back out of the `Sitemap:` directive in `public/robots.txt`, which already
  * had to name it; that keeps the two artifacts consistent by construction instead of adding
  * a third place to edit.

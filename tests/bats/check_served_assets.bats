@@ -124,6 +124,20 @@ check_site() {
   assert_output_contains 'page /: expected 200, got 000'
 }
 
+@test "asks under our own name, and says who refused a page" {
+  check_site '.["/"] = {status: 403, headers: {"cf-mitigated": "challenge", server: "cloudflare", "cf-ray": "9b2f-IAD"}}'
+  [ "$status" -eq 1 ]
+  assert_output_contains 'page /: expected 200, got 403 (cf-mitigated: challenge, server: cloudflare, cf-ray: 9b2f-IAD)'
+  grep -q '^UA=vilna-website-check GET /$' "$BATS_TEST_TMPDIR/origin.log"
+  run grep -c '^UA=[^v]' "$BATS_TEST_TMPDIR/origin.log"
+  [ "$output" -eq 0 ]
+}
+
+@test "a missing page whose answer has none of the three headers reads as <none>" {
+  check_site '.["/offline.html"] = {status: 404}'
+  assert_output_contains 'page /offline.html: expected 200, got 404 (cf-mitigated: <none>, server: <none>, cf-ray: <none>)'
+}
+
 @test "refuses missing, malformed and extra arguments" {
   run bash "$SCRIPT"
   [ "$status" -eq 2 ]

@@ -24,7 +24,7 @@ async function tapBurger(page: Page): Promise<void> {
   await expect(drawerPanel(page)).toBeVisible();
 }
 
-test.describe('Drawer on a touch device', () => {
+test.describe('Drawer on a touch device', { tag: '@deployed' }, () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
     // The header is a `ssr: false` dynamic import, so wait for the burger rather

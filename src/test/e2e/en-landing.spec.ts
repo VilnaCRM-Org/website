@@ -87,7 +87,7 @@ async function measureLabelInset(link: Locator): Promise<LabelInset> {
   });
 }
 
-test.describe('English landing at /en', () => {
+test.describe('English landing at /en', { tag: '@deployed' }, () => {
   test('renders the whole page in English, with an English document language', async ({ page }) => {
     await page.goto(EN_LANDING);
 

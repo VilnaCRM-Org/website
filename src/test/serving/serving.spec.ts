@@ -185,6 +185,25 @@ test.describe('serving stack', () => {
     });
   }
 
+  // S19.2: a browser opens the stack as http://website.localhost:<port>. Neither layer routes by
+  // host, so the name must give the same documents as 127.0.0.1.
+  for (const layer of LAYERS) {
+    for (const path of ['/', '/en']) {
+      test(`${layer.name}: Host website.localhost renders ${path}`, async () => {
+        const host: string = `website.localhost:${new URL(layer.url).port}`;
+        const named: RawResponse = await rawRequest(layer.url, path, { headers: { host } });
+        const plain: RawResponse = await rawRequest(layer.url, path);
+
+        recorder.record(`${layer.name}.host`, path, summary(named));
+
+        expect(named.status).toBe(200);
+        expect(headerValue(named.headers, 'content-type')).toContain('text/html');
+        expect(named.body.toString('utf8')).toContain(path === '/en' ? 'lang="en"' : '__next');
+        expect(named.body.equals(plain.body)).toBe(true);
+      });
+    }
+  }
+
   test.describe('hostile paths: direct server (recorded, never 5xx)', () => {
     for (const row of HOSTILE_ROWS) {
       for (const method of ['GET', 'HEAD']) {

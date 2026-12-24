@@ -141,7 +141,9 @@ Copy this list into the first-serve record, and let the owner accept each line.
 - **Canary and hashed files (platform):** the gateway splits by request, not by visitor. During a
   canary a new page can ask an old pod for a script and get a 404. The Cloudflare rule only keeps
   that 404 from being stored.
-- **S19.4 and S19.10 to S19.13 (website):** they follow the first serve and do not block it.
+- **S19.10, S19.12 and S19.13 (website):** the parts that this repository can do are done. Open:
+  automatic suites on the deployed site ([what is missing](../serving.md#the-suites-on-a-deployed-site))
+  and the drills ([release runbook](release.md#drills)). They do not block the first serve.
 - **Platform stories that follow the first serve and do not block it** (bootstrap-infrastructure).
   Write the owner of each into the record:
   - S36.7: edge WAF with Coraza and the OWASP rules.

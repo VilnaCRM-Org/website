@@ -41,7 +41,7 @@ async function expectNoGrowth(page: Page, cycle: () => Promise<void>): Promise<v
   expect(verdict.reasons, describeReport(report)).toEqual([]);
 }
 
-test.describe('Short leak check (Chromium, CDP)', () => {
+test.describe('Short leak check (Chromium, CDP)', { tag: '@deployed' }, () => {
   test.describe.configure({ timeout: LEAK_TEST_TIMEOUT });
 
   test('mobile drawer does not grow DOM or listeners per open/close', async ({ page }) => {

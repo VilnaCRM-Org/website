@@ -1,216 +1,112 @@
 # Deployment and rollback runbook
 
-How to smoke-test the VilnaCRM website in production and how to roll back a
-bad deploy. This repository's CI no longer triggers a production deploy or a
-per-PR sandbox — see the retirement note below.
+How a change reaches `https://vilnacrm.com`, how to check the site, and how to go back.
 
 ## How a production deploy works
 
-The AWS accounts this site deployed through were emptied on 2026-12-11, and
-with them `.github/workflows/deploy.yml` — the `deploy` job that assumed an
-AWS role through OIDC and called `aws codepipeline start-pipeline-execution`
-on `ci-cd-website-prod-pipeline` — was retired along with the sandbox-creation
-and sandbox-deletion workflows. This repository's CI no longer triggers a
-production deploy or provisions a per-PR sandbox; the sections below that
-describe environment protection for those roles and the AWS-credential
-troubleshooting are gone with the workflows they covered. The smoke-test
-tooling in the next section is kept for manual, out-of-band verification of
-whatever is currently serving production.
+1. **Publish.** A push to `main` starts `publish.yml`. It runs the quality gate, builds the image,
+   signs it and tests the published image ([`serving.md`](serving.md#publish-and-promote)).
+2. **Release.** The org App opens a pull request that changes only `deploy/chart/release.yaml`. When
+   it is merged, test (`https://vilnacrmtest.com`) gets the release.
+3. **Promotion.** `promote.yml` in `bootstrap-infrastructure` takes the release to prod, after it
+   was healthy in test. Prod starts with a small share of the requests and stops a bad release by
+   its metrics ([`helm-chart.md`](helm-chart.md#rollout)).
+
+Steps 2 and 3 belong to `bootstrap-infrastructure`. This repository has no credentials for the
+clusters. The very first serve has its own page, [First serve](runbooks/first-serve.md).
+
+To see which commit the site runs, read `https://vilnacrm.com/version.json`.
 
 ## Smoke test
 
-`make smoke-prod SITE_URL=…` probes the live site by hand (issues #329 and #331)
-and fails if it does not serve valid content. It grades three documents
-and always reports all three, so one red verdict never hides another:
+`make smoke-prod SITE_URL=https://vilnacrm.com` checks the public site by hand (issues #329, #331).
+It always reports all its parts, so one red line never hides another. Nothing in it changes the
+site.
 
-- `HEAD /` and `HEAD /favicon.svg` against every header in
-  `config/security-headers.json` — the check that can catch the
-  response-headers policy, or the viewer-response function, being
-  unassociated from the distribution, since the in-repo `make lint-headers`
-  gate only proves the committed CloudFront functions themselves are
-  correct. **This is a separate manual step, not part of `make smoke-prod`.**
-  `make smoke-prod`'s own header read (`scripts/ci/smoke-response-shape.sh`)
-  only probes the synthetic 404, whose response can carry headers from either
-  the inline table in `scripts/cloudfront_routing.js` or, if one is
-  attached, the response-headers policy — the check cannot tell which layer
-  supplied a given header — and even there it only checks that each policy
-  header's NAME is present, as an advisory `::warning::`, never its value;
-  `scripts/ci/uptime-check.sh` (the `/` and `/swagger` leg) reads response
-  headers only for its `content-type` assertion, never for any
-  security-policy header. Run the per-header, per-value check in
-  [the security-headers guide](security-headers.md#verifying-by-hand)
-  yourself after every deploy and whenever the policy changes — passing
-  `make smoke-prod`, or reviewing its advisory warnings, is not a substitute.
-- `GET /smoke-nonexistent-…`, the **negative** path, through
-  `scripts/ci/smoke-response-shape.sh --require-branded` (issue #363). Blocks on
-  four assertions. Three are production incidents this site has already had: the
-  status is exactly `404` and not `500` (#226, and again #229), the body is
-  non-empty (#249), and `content-type` is `text/html` (#235 — without it Safari
-  _downloads_ the 404). The fourth is the branded body (#329): the response must
-  contain `Page not found - VilnaCRM`, the `<title>` of the edge document in
-  `scripts/cloudfront_routing.js`, matched as a case-insensitive fixed string.
-  `SMOKE_404_MARKER` overrides it. The security-header check on that same
-  response emits `::warning::` rather than failing; the script states the
-  condition for promoting it to blocking.
-- `GET /` and `GET /swagger`, through `scripts/ci/uptime-check.sh`, the same
-  script the scheduled uptime check runs. Each must answer `200`, as
-  `text/html`, with a non-empty body carrying the page's marker: `__next` or
-  `<title` for the homepage, `swagger` for `/swagger` (both case-insensitive).
+- **An unknown path**, through
+  `scripts/ci/smoke-response-shape.sh --require-branded --strict --expect-indexable` (issue #363).
+  It fails unless:
+  - the status is `404`, not `500` (#226, #229), the body is not empty (#249) and `content-type` is
+    `text/html` (without it Safari _downloads_ the page, #235);
+  - the page is ours: it contains `Page not found - VilnaCRM`, part of the title of
+    `config/serving/404.html` (`SMOKE_404_MARKER` overrides the text);
+  - all six security headers are there, by name;
+  - `/` and one hashed asset that it names have the `cache-control` of their
+    [class](cdn-cache-strategy.md);
+  - `/` does not ask the search engines to leave it out (`noindex` or `none`).
+- **`/` and `/swagger`**, through `scripts/ci/uptime-check.sh`. Each must answer `200` with
+  `text/html` and a body that has the marker of the page: `__next` or `<title` for the home page,
+  `swagger` for `/swagger`.
 
-Each probe retries to ride out a slow or still-propagating edit: the homepage
-and `/swagger` get 24 attempts each, fifteen seconds apart, and each attempt
-may wait up to fifteen seconds for an answer. Override it with
-`SMOKE_PROD_ATTEMPTS` and `SMOKE_PROD_DELAY`. The negative path gets twelve,
-overridable with `SMOKE_ATTEMPTS` and `SMOKE_DELAY`. The header check retries
-on its own twelve-attempt budget.
+A part that could not be checked counts as failed under `--strict`. The **values** of the headers
+are not compared here: `make lint-headers-live` does that before a release, and the commands in [the
+security-headers guide](security-headers.md#verifying-by-hand) do it on the public site.
 
-The brand assertion blocks only in `make smoke-prod`. The scheduled uptime check — now
-the only other caller of the script — leaves out `--require-branded` and gets a warning
-instead. (A second caller once existed: the per-PR sandbox smoke test, retired on
-2026-12-11 along with the sandbox-creation/sandbox-deletion workflows and `deploy.yml`.
-While it ran, that sandbox was a bare S3 website bucket with no CloudFront function in
-front of it, so it could never serve the edge document — which is why it never carried
-`--require-branded` either.) The scheduled uptime check files an incident issue when it
-fails, and a routing function still waiting for the infrastructure apply (see below) is
-not an outage.
+Each check repeats, because a rollout may still be running: 24 times for `/` and `/swagger`
+(`SMOKE_PROD_ATTEMPTS`, `SMOKE_PROD_DELAY`) and 12 times for the rest (`SMOKE_ATTEMPTS`,
+`SMOKE_DELAY`), 15 seconds apart.
 
-That ten-minute window is also the bound the cache policy has to meet: every
-un-hashed object (the route documents, `sw.js`, `swagger-schema.json`) must reflect
-the new build inside it, while everything under `/_next/static/` is
-content-addressed and cached for a year. The classes, the `cache-control` each one
-needs, and which of them the pipeline is and is not yet observed to honour are in
-[`cdn-cache-strategy.md`](cdn-cache-strategy.md).
+The scheduled uptime check runs the same two scripts with the same flags every 30 minutes, and files
+an incident issue when one fails. `make check-served-assets` is the wider check: every page and
+every file that the pages name ([First serve](runbooks/first-serve.md#check-the-pages-and-files)).
 
 ### Diagnosing a red negative-path probe
 
-The failure line names every gap in one response, so read all of it:
+One line names every gap of one answer, so read all of it. When the status is wrong, the line
+`answered by:` below it tells whether Cloudflare or the server answered
+([monitoring](runbooks/monitoring.md#how-our-checks-name-themselves)).
 
-- `expected 404, got 500` — the CloudFront viewer-request function is not
-  associated with the distribution, or it threw. Check the function association
-  before suspecting the code; `make lint-headers` and the `edge` Jest layer already
-  prove the checked-in handler.
-- `expected 404, got 200` — worse: the allow-list in `scripts/cloudfront_routing.js`
-  has stopped fail-closing and the S3 origin is answering for unknown paths.
-- `expected a non-empty 404 page` / `content-type: expected text/html` — the
-  synthetic response lost its `body` or its header. Both are covered at PR time by
-  the `edge` Jest layer, so a failure here means the deployed function is not the
-  committed one.
-- `expected the branded 404` — the response is a well-formed 404 but not the edge
-  document. Either the routing function CloudFront runs predates #339, which
-  branded it (publish the current one; see the next section), or something other
-  than the function answered, such as an S3 error document. The bats suite checks
-  at PR time that the handler's own 404 carries the default marker, so a reworded
-  document cannot drift away from the probe.
-- `::warning::… is not the branded 404` — the same condition, reported by the
-  scheduled uptime check, which does not pass `--require-branded`: it files no
-  incident but has the same two causes as the blocking line above.
+- `expected 404, got 200`: something answers unknown paths. Look for a changed route at the gateway
+  or in Cloudflare. The server itself cannot do this, because the file is not in its image.
+- `expected 404, got 403` with `cf-mitigated: challenge`: the bot protection of Cloudflare stopped
+  the check. The site may be well.
+- `expected 404, got 5xx`: the gateway or Cloudflare reached no healthy pod.
+- `expected a non-empty 404 page` or `content-type: expected text/html`: the answer is not the one
+  of our server. `make lint-headers-live` proves both on every pull request.
+- `expected the branded 404`: a correct 404, but not our page. The gateway answers in place of the
+  website, for example because the route is gone, or the holding page is back.
+- A missing security header: compare `deploy/chart/values.yaml` with `config/security-headers.json`,
+  and look for a Cloudflare rule that removes it.
+- A missing `cache-control` directive: a Cloudflare rule or setting changed it, or the image has
+  another configuration. Compare with a request to test.
 
-A red `homepage` or `swagger page` line is the positive half, graded exactly as the
-scheduled uptime check grades it; `expected a match for` there means the path
-answered `200` HTML that is not its own page, such as a rewrite that points
-`/swagger` at the homepage document. The homepage marker (`__next` or `<title`) is
-loose, so a parked or placeholder page with a `<title>` passes it. The same line on an
-`uptime-alert` incident means the same thing.
-Reproduce any of these locally with the same target:
+A red line for `/` or `/swagger` means the same as in the uptime check. `expected a match for` means
+that the path answered with a page that is not its own. The marker of the home page is loose, so a
+parked page with a `<title>` passes it.
+
+Repeat a failure once, without the waiting:
 `SMOKE_PROD_ATTEMPTS=1 SMOKE_ATTEMPTS=1 make smoke-prod SITE_URL=https://vilnacrm.com`.
-
-### How the edge functions reach CloudFront
-
-The website pipeline deploys the **export**, not the edge functions.
-`scripts/cloudfront_routing.js` is published by Terraform in the
-`website-infrastructure` repository (`terraform/app/modules/aws/cloudfront/function.tf`),
-which fetches it from this repository's `main` branch when the website stack is applied
-against the production account. So a merged `ROUTE_MAP` change is live on the CDN only
-after that apply — until then the distribution runs the previously applied function, the
-new `.html` object is in the bucket, and the extensionless URL 404s. That is the exact
-shape `/en` had after #470 merged: `/en.html` served, `/en` did not.
-
-As of September 2026 that module declares **no** resource for
-`scripts/cloudfront_security_headers.js`, so whether the viewer-response function is
-associated at all is something only the post-deploy header probe can answer once
-`PRODUCTION_SITE_URL` is set. Treat the guide's "associate both functions" as the
-target state, not the observed one, until that probe is green.
-
-To roll a routing change out:
-
-1. Merge it to `main`; Terraform reads `main`, not a branch or tag.
-2. In `website-infrastructure`, plan the website stack against production (test
-   first, per that repository's README). The plan must show exactly one change —
-   the `code` of `aws_cloudfront_function.routing_function`. Anything else is
-   unrelated drift to understand before applying.
-3. Apply. `publish = true` makes the new version live on the existing association;
-   no distribution update or invalidation is required. The synthetic 404 is
-   generated by the viewer-request function, before the cache, so CloudFront never
-   stored it and there is nothing to invalidate — a browser may hold it for the
-   sixty seconds its `cache-control` allows, no longer.
-4. Fetch each changed route and expect `200`.
-
-CloudFront rejects a function larger than 10 KB, so `make lint-prod-guardrails` holds
-both files under that quota on every PR; an oversized file would fail step 3 and
-leave production on the old version. The design notes for the routing function are in
-[`edge-routing.md`](edge-routing.md).
-
-### One-time setup
-
-The smoke test needs to know the public site URL. Set a repository **variable**
-named `PRODUCTION_SITE_URL` to the site origin (for example
-`https://vilnacrm.com`) under _Settings → Secrets and variables → Actions →
-Variables_ — the scheduled uptime check (`uptime-check.yml`) reads the same
-variable, falling back to the committed canonical origin when it is unset — and
-then confirm `make smoke-prod SITE_URL=…` passes every probe above.
-
-#### Troubleshooting a red negative-path probe after a manual AWS credential change
-
-Nothing in this repository's CI assumes an AWS role any more: `deploy.yml` and
-the sandbox-creation/sandbox-deletion workflows were retired on 2026-12-11 when
-the AWS accounts they deployed through were emptied. If production is later
-redeployed through some other mechanism and the negative-path probe above turns
-red with a CloudFront/OIDC-shaped error, that is a fact about whatever system
-now owns the deploy, not about anything this repository's CI can diagnose —
-start with that system's own logs.
 
 ## Rollback procedure
 
-Production serves whatever was last published to it, so rolling back means
-publishing a known-good revision again through whatever mechanism currently
-owns that publish — this repository's CI no longer triggers one.
+**During its canary** a bad release is stopped by the cluster, and the old one serves again. Nobody
+has to act.
 
-**Find the last commit that was deployed.** `make rollback-info` (host-only;
-needs an authenticated `gh` and `jq`) reads the GitHub Deployments API and
-prints the newest deployment whose job succeeded — commit, ref, timestamp and
-the run that performed it — skipping any newer deployment whose job failed. It
-is read-only by construction; its exit codes tell the cases apart (`2` no `gh`,
-`3` not authenticated, `4` no successful deployment in the window, `5` API
-error). Because the `deploy.yml` job that used to populate that API was
-retired on 2026-12-11, it reports only deployments recorded before that date
-until a replacement mechanism records new ones.
+**After its canary**, use the rollback of the platform. It is the quick way, and it needs no build:
 
-Read the output honestly: "success" historically meant the deploy **job**
-succeeded, that is, the CodePipeline execution was _triggered_ (issue #329,
-ADR 0001), not that the pipeline had finished or that the build was live.
-Confirm what is actually serving with the
-[manual verification](#manual-verification) commands before treating that commit
-as the good one.
+1. Start the workflow **Service rollback** in `bootstrap-infrastructure`, on `main`. Without a tag
+   it takes the release before the current one. Only the people on its list may start it.
+2. A newer release is still promoted afterwards. If it must not be, open an issue with the label
+   `hold-prod` in this repository first.
+3. Run `make smoke-prod` and `make check-served-assets`, and compare `/version.json`.
 
-**Preferred — revert on `main`.** Identify the last known-good commit, revert
-the offending commit(s), and push:
+[Releases and rollbacks](runbooks/release.md#roll-back) has all steps and the expected time.
+
+**Then repair `main`.** Revert the bad commit in a pull request, so that the next release does not
+bring it back. Never edit `deploy/chart/release.yaml` by hand; a check refuses it.
+
+To find the last good release, list the releases of this repository, newest first:
 
 ```bash
-make rollback-info
-git revert --no-edit <bad-commit-sha>
-git push origin main
+git log --format='%h %cs %s' -- deploy/chart/release.yaml
 ```
 
-**Alternative — republish without a code change.** If the fix is not a code
-change (for example a bad environment variable), re-run whatever mechanism
-currently publishes the site against the last successful source revision —
-this repository's CI retired its own publish trigger on 2026-12-11.
+`make rollback-info` does not help here. It reads the deployments that GitHub recorded for the old
+delivery path, which ended on 2026-12-11.
 
-A rollback has not yet been exercised end to end on production; the first one
-should be recorded here — date, trigger, commits, time to recovery — so the
-procedure is evidence rather than intent (#329). The availability posture,
-including the recovery targets a rollback has to meet, is in
-[`docs/availability.md`](availability.md).
+Test has no rollback: revert on `main` and release again. A rollback of prod has not been exercised
+yet. Record the first one here with date, trigger, commits and time to recovery (#329). The recovery
+targets are in [`availability.md`](availability.md).
 
 ## Alerting and release audit
 
@@ -232,38 +128,36 @@ and the [incident response runbook](runbooks/incident-response.md).
 
 `make build-out` writes `out/version.json` — `{"version", "commit", "builtAt"}` — so a
 deployed bundle can be tied back to the commit and package version that produced it; it
-is servable at `/version.json` (added to `scripts/cloudfront_routing.js`'s
-`ALLOWED_FILES` for that reason). `builtAt` is read from the wall clock at build time —
-deliberately, since this site has a live incident class where production keeps serving a
-months-old build, and knowing when a bundle was built is diagnostic information the commit
-alone does not give. That also makes two builds of the same commit produce different
-`version.json` bytes, so the build is provenance-tracked, not byte-reproducible. Separately,
-[`.github/workflows/release-provenance.yml`](../.github/workflows/release-provenance.yml)
-rebuilds `out/` on every push to `main` and attests it with
-`actions/attest-build-provenance`:
+is served at `/version.json` (`config/serving-policy.json` lists it for that reason).
+`builtAt` is read from the wall clock at build time — deliberately, since this site has a live
+incident class where production keeps serving a months-old build, and knowing when a bundle was
+built is diagnostic information the commit alone does not give. That also makes two builds of the
+same commit produce different `version.json` bytes, so the build is provenance-tracked, not
+byte-reproducible. Separately,
+[`.github/workflows/release-provenance.yml`](../.github/workflows/release-provenance.yml) rebuilds
+`out/` on every push to `main` and attests it with `actions/attest-build-provenance`:
 
 ```bash
 gh attestation verify website-out-<sha>.tar.gz --owner VilnaCRM-Org --repo website
 ```
 
-This proves GitHub Actions built that specific archive from that commit — **not**
-that the build is byte-reproducible, and **not** that it matches whatever bytes
-are actually serving `vilnacrm.com`, since this repository's CI does not publish
-the production artifact (see [ADR 0010](adr/0010-build-and-release-provenance.md)
-for the full scope and what remains open, and why).
+This proves GitHub Actions built that specific archive from that commit — **not** that the build is
+byte-reproducible, and **not** that it is what `vilnacrm.com` serves. Production runs the image of
+`publish.yml`, which has its own signature and provenance
+([`serving.md`](serving.md#publish-and-promote)).
+[ADR 0010](adr/0010-build-and-release-provenance.md) has the scope of the archive.
 
 ## Manual verification
 
-To check production by hand at any time (replace the host with the value of
-`PRODUCTION_SITE_URL`):
+To check production by hand at any time:
 
 ```bash
 curl -fsSI https://vilnacrm.com/ | head -n 1
 curl -fsS https://vilnacrm.com/swagger | grep -i swagger
 curl -fsSI https://vilnacrm.com/ | grep -Ei 'frame-options|frame-ancestors'
 
-# The RFC 9116 policy must be published, and a path outside the edge
-# allow-list must return the site 404 rather than an S3 error document.
+# The RFC 9116 policy must be published, and a path outside the allow-list
+# must give the 404 of the site.
 curl -fsS https://vilnacrm.com/.well-known/security.txt | head -n 3
 curl -s -o /dev/null -w '%{http_code}\n' https://vilnacrm.com/secret.json
 
