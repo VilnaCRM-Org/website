@@ -1,0 +1,201 @@
+name: deployed site suites
+
+# The read-only suites against the deployed test site (S19.10; docs/serving.md, "The suites on a
+# deployed site"). They send only GET and HEAD, and the sign-up form is never submitted.
+#
+# Started by hand only. A schedule would be red for a reason that is not the site: on 2026-12-23
+# Cloudflare answered GitHub's runners with 403 (issue #549). The content check runs first, so in that
+# case the run ends after one short job.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'The deployed site'
+        type: choice
+        required: true
+        default: https://vilnacrmtest.com
+        options:
+          - https://vilnacrmtest.com
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  SITE_URL: ${{ inputs.target }}
+
+jobs:
+  guard:
+    permissions: {}
+    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/dispatch-guard.yml@39155cc08fe2907624a978597ceff3ed65ebf4a8 # v0.53.0
+    with:
+      allowlist: Kravalg,dmytrocraft
+
+  content:
+    needs: guard
+    # The guard reads who started this attempt; a re-run by another person is refused here.
+    if: github.triggering_actor == github.actor
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Check the language, the route and the settings of every page
+        run: make check-deployed-content
+
+  browser:
+    needs: content
+    if: github.triggering_actor == github.actor
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      ECR_MIRROR: probe
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Build or restore the Playwright image
+        uses: ./.github/actions/playwright-image
+
+      - name: Run the tagged specs and the accessibility scans
+        run: make test-deployed-e2e
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: playwright-report-deployed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: playwright-report/
+          retention-days: 14
+
+  lighthouse:
+    name: lighthouse ${{ matrix.formFactor }}
+    needs: content
+    if: github.triggering_actor == github.actor
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        formFactor: [desktop, mobile]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Setup Bun and install dependencies
+        run: |
+          npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
+          bun install --frozen-lockfile
+
+      - name: Run the audit
+        env:
+          FORM_FACTOR: ${{ matrix.formFactor }}
+        run: make "test-deployed-lighthouse-$FORM_FACTOR"
+
+      - name: Upload Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: lighthouse-reports-deployed-${{ matrix.formFactor }}-${{ github.run_attempt }}
+          path: |
+            lhci-reports-${{ matrix.formFactor }}
+            .lighthouseci
+          retention-days: 14
+          if-no-files-found: ignore
+          include-hidden-files: true
+
+  memory-leak:
+    needs: content
+    if: github.triggering_actor == github.actor
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      ECR_MIRROR: probe
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Run the read-only Memlab scenarios
+        # `shell: bash` sets pipefail, so a red run stays red behind tee.
+        shell: bash
+        run: make test-deployed-memory-leak 2>&1 | tee memlab.log
+
+      - name: Upload the Memlab log
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: memlab-deployed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: memlab.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+  load:
+    needs: content
+    if: github.triggering_actor == github.actor
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      ECR_MIRROR: probe
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Run the K6 smoke
+        run: make test-deployed-load
+
+      - name: Upload the K6 report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: k6-deployed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: src/test/load/results/
+          retention-days: 14
+          if-no-files-found: ignore

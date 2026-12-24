@@ -23,6 +23,9 @@ on:
       # CI-health tracking issue and the next green one closes it.
       - load testing
       - memory leak testing
+      # The suites against the deployed test site (S19.10). Started by hand, and
+      # listed because they use the local playwright-image composite.
+      - deployed site suites
       # The nightly e2e flake census brings the same Docker stack up through the
       # local playwright-image composite, so it is alert-listed like the others.
       - e2e flake census

@@ -49,6 +49,12 @@ export declare const TRACE_COUNT_LIMIT: number;
 
 export declare function summarizeTrace(trace: unknown, limit: number): string;
 
+export declare function selectScenarios(
+  available: string[],
+  baseline: LeakBaseline,
+  requested: string | undefined
+): { names: string[]; baseline: LeakBaseline };
+
 export declare function describeAllowanceProblem(allowance: unknown): string | null;
 
 export declare function isExpired(validUntil: string, today: string): boolean;

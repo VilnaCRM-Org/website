@@ -18,7 +18,7 @@ import {
 import { UI_INTERACTION_DELAY } from './utils/constants';
 import { collapseEndpoint } from './utils/helpers';
 
-test.describe('Swagger Section', () => {
+test.describe('Swagger Section', { tag: '@deployed' }, () => {
   let elements: SwaggerLocators;
 
   test.beforeEach(async ({ page }) => {
@@ -88,7 +88,7 @@ async function expectEndpointsExpandAndCollapse(endpoints: Locator[]): Promise<v
   }
 }
 
-test.describe('User Section', () => {
+test.describe('User Section', { tag: '@deployed' }, () => {
   let userEndpoints: GetUserEndpoints;
   let elements: SwaggerLocators;
 

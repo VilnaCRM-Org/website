@@ -1,6 +1,6 @@
 require('dotenv').config();
 
-const { assertMatrix } = require('./lighthouserc.shared');
+const { assertMatrix, deployedSettings } = require('./lighthouserc.shared');
 
 // Desktop CI baseline (3-run median): homepage perf 0.94 — LCP 1.5s, TBT 2ms,
 // script 634KB, total 1.35MB; swagger perf 0.89 — LCP 2.1s, TBT 117ms,
@@ -36,6 +36,7 @@ module.exports = {
       settings: {
         preset: 'desktop',
         chromeFlags: '--no-sandbox',
+        ...deployedSettings(),
       },
     },
     upload: {

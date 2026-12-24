@@ -38,7 +38,7 @@ async function performSliderTest(
   await expect(secondSlideLocator).toBeVisible();
 }
 
-test.describe('Slider tests', () => {
+test.describe('Slider tests', { tag: '@deployed' }, () => {
   test('Slider test in the whyus section', async ({ page }) => {
     const firstSlideWhyUs: Locator = page.getByRole('heading', {
       name: firstSlideTitleWhyUs,

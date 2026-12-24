@@ -35,8 +35,12 @@ const offlineHeading: string = t('offline.heading');
 const { protocol, hostname, port } = new URL(
   process.env.NEXT_PUBLIC_API_BASE_URL || 'http://prod:3001'
 );
-const isAlreadyTrustworthy: boolean = hostname === 'localhost' || hostname === '127.0.0.1';
-const trustworthyBaseUrl: string = `${protocol}//localhost:${port}`;
+const isDeployed: boolean = protocol === 'https:';
+const isAlreadyTrustworthy: boolean =
+  isDeployed || hostname === 'localhost' || hostname === '127.0.0.1';
+const trustworthyBaseUrl: string = isDeployed
+  ? `https://${hostname}`
+  : `${protocol}//localhost:${port}`;
 
 const OFFLINE_URL: string = '/offline.html';
 const MOCKED_PROBE: string = '/service-worker-probe.json';
@@ -44,13 +48,15 @@ const MOCKED_PROBE: string = '/service-worker-probe.json';
 test.use({
   baseURL: trustworthyBaseUrl,
   launchOptions: {
-    args: [
-      // Same cross-container CORS flags the chromium project carries.
-      '--disable-web-security',
-      '--disable-features=IsolateOrigins',
-      '--disable-site-isolation-trials',
-      ...(isAlreadyTrustworthy ? [] : [`--host-resolver-rules=MAP localhost ${hostname}`]),
-    ],
+    args: isDeployed
+      ? []
+      : [
+          // Same cross-container CORS flags the chromium project carries.
+          '--disable-web-security',
+          '--disable-features=IsolateOrigins',
+          '--disable-site-isolation-trials',
+          ...(isAlreadyTrustworthy ? [] : [`--host-resolver-rules=MAP localhost ${hostname}`]),
+        ],
   },
 });
 
@@ -73,7 +79,7 @@ async function activateServiceWorker(page: Page): Promise<void> {
 }
 
 test.describe('Offline shell service worker', () => {
-  test('takes control of the page after a reload', async ({ page }) => {
+  test('takes control of the page after a reload', { tag: '@deployed' }, async ({ page }) => {
     await activateServiceWorker(page);
 
     const controllerScript: string | null = await page.evaluate(
@@ -103,33 +109,37 @@ test.describe('Offline shell service worker', () => {
     expect(payload).toEqual({ servedBy: 'page.route' });
   });
 
-  test('precaches the offline fallback document and nothing else', async ({ page }) => {
-    await activateServiceWorker(page);
+  test(
+    'precaches the offline fallback document and nothing else',
+    { tag: '@deployed' },
+    async ({ page }) => {
+      await activateServiceWorker(page);
 
-    const precache: { keys: string[]; urls: string[]; status: number | null; body: string } =
-      await page.evaluate(async (offlineUrl: string) => {
-        const keys: string[] = await caches.keys();
-        const cache: Cache = await caches.open(keys[0] as string);
-        const requests: readonly Request[] = await cache.keys();
-        // Read through the worker's own cache rather than the origin-wide
-        // `caches.match`, which resolves with the first hit across every cache in the
-        // origin: the probe must not depend on there being exactly one.
-        const hit: Response | undefined = await cache.match(offlineUrl);
+      const precache: { keys: string[]; urls: string[]; status: number | null; body: string } =
+        await page.evaluate(async (offlineUrl: string) => {
+          const keys: string[] = await caches.keys();
+          const cache: Cache = await caches.open(keys[0] as string);
+          const requests: readonly Request[] = await cache.keys();
+          // Read through the worker's own cache rather than the origin-wide
+          // `caches.match`, which resolves with the first hit across every cache in the
+          // origin: the probe must not depend on there being exactly one.
+          const hit: Response | undefined = await cache.match(offlineUrl);
 
-        return {
-          keys,
-          urls: requests.map(request => new URL(request.url).pathname),
-          status: hit?.status ?? null,
-          body: hit ? await hit.text() : '',
-        };
-      }, OFFLINE_URL);
+          return {
+            keys,
+            urls: requests.map(request => new URL(request.url).pathname),
+            status: hit?.status ?? null,
+            body: hit ? await hit.text() : '',
+          };
+        }, OFFLINE_URL);
 
-    // Exactly one entry: precaching a hashed `_next/static` chunk would pin a build that the
-    // next deploy replaces, and it would then be served forever.
-    expect(precache.keys).toHaveLength(1);
-    expect(precache.urls).toEqual([OFFLINE_URL]);
-    expect(precache.status).toBe(200);
-    // The cached bytes are the real translated document, not an empty or error response.
-    expect(precache.body).toContain(offlineHeading);
-  });
+      // Exactly one entry: precaching a hashed `_next/static` chunk would pin a build that the
+      // next deploy replaces, and it would then be served forever.
+      expect(precache.keys).toHaveLength(1);
+      expect(precache.urls).toEqual([OFFLINE_URL]);
+      expect(precache.status).toBe(200);
+      // The cached bytes are the real translated document, not an empty or error response.
+      expect(precache.body).toContain(offlineHeading);
+    }
+  );
 });

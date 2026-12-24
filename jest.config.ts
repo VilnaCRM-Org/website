@@ -125,6 +125,13 @@ const CLIENT_COVERAGE_THRESHOLD = {
   './scripts/ci/serving-config.mjs': { branches: 100, functions: 100, lines: 100, statements: 100 },
   './scripts/ci/served-root.mjs': { branches: 100, functions: 100, lines: 100, statements: 100 },
   './scripts/ci/serving-toml.mjs': { branches: 100, functions: 100, lines: 100, statements: 100 },
+  // The rules of the content check of a deployed site (S19.10).
+  './scripts/ci/deployed-content.mjs': {
+    branches: 100,
+    functions: 100,
+    lines: 100,
+    statements: 100,
+  },
 };
 
 const SERVER_COVERAGE_THRESHOLD = {

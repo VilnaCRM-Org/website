@@ -25,7 +25,7 @@ async function expectLogoNavigatesHome(page: Page, logoLink: Locator): Promise<v
   ]);
 }
 
-test.describe('Logo navigation', () => {
+test.describe('Logo navigation', { tag: '@deployed' }, () => {
   test('logo navigates home from a deep link', async ({ page }) => {
     await page.goto('/swagger', { waitUntil: 'domcontentloaded' });
 

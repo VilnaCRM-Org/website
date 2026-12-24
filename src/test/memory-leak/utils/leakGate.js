@@ -57,6 +57,34 @@ export function summarizeTrace(trace, limit) {
 }
 
 /**
+ * The part of the suite that `requested` names, a comma-separated list (`MEMLAB_SCENARIOS`), or
+ * all of it without a list. The baseline shrinks with it, because an allowance for a scenario that
+ * did not run is a `stale-entry`. An unknown name throws: it would leave a scenario out unnoticed.
+ *
+ * @param {string[]} available
+ * @param {{ scenarios?: Record<string, unknown> }} baseline
+ * @param {string | undefined} requested
+ */
+export function selectScenarios(available, baseline, requested) {
+  if (!requested) {
+    return { names: available, baseline };
+  }
+  const names = requested.split(',');
+  const unknown = names.filter(name => !available.includes(name));
+  if (unknown.length > 0) {
+    throw new Error(`MEMLAB_SCENARIOS names no scenario of the suite: ${unknown.join(', ')}`);
+  }
+  const allowances = Object.entries(baseline.scenarios ?? {});
+  return {
+    names,
+    baseline: {
+      ...baseline,
+      scenarios: Object.fromEntries(allowances.filter(([scenario]) => names.includes(scenario))),
+    },
+  };
+}
+
+/**
  * Build one finding record.
  *
  * @param {{ kind: string, scenario: string, observed?: number, allowed?: number,

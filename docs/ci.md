@@ -15,6 +15,8 @@ jobs and fewer runner minutes first, a shorter longest job second.
   `make test-load-swagger`.
 - **Memlab leak suite.** Not on pull requests, see below. Nightly (03:45 UTC) and
   `workflow_dispatch` through `memory-leak-testing.yml`. Locally: `make test-memory-leak`.
+- **Suites on the deployed test site.** Started by hand only, through `deployed-site-suites.yml`
+  ([serving.md](serving.md#the-suites-on-a-deployed-site)).
 - **e2e and visual (Playwright).** On pull requests through `browser-suites.yml`. Locally:
   `make test-e2e`, `make test-visual`.
 

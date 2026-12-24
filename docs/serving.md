@@ -447,6 +447,67 @@ so a redirect would only add a second address. `src/test/e2e/not-found.spec.ts` 
 and learns the server from `SITE_SERVER`. Under `HOST_STACK=1` the suites
 stay on the host-served export, because the image needs Docker.
 
+### The suites on a deployed site
+
+The suites above can also open a site that is already deployed (S19.10). They read its address from
+`SITE_URL`, build and start no site, and send only GET and HEAD. The defaults of the local stack
+do not change.
+
+```bash
+make check-deployed-content SITE_URL=https://vilnacrmtest.com
+make test-deployed-e2e SITE_URL=https://vilnacrmtest.com
+make test-deployed-lighthouse-desktop SITE_URL=https://vilnacrmtest.com
+make test-deployed-lighthouse-mobile SITE_URL=https://vilnacrmtest.com
+make test-deployed-memory-leak SITE_URL=https://vilnacrmtest.com
+make test-deployed-load SITE_URL=https://vilnacrmtest.com
+```
+
+The workflow **deployed site suites** runs all of them against test and keeps the reports for 14
+days. It holds no secret, and only the two people on its list can start it. The specs come from the
+branch that is started, so run it when test serves that code: compare `/version.json`.
+
+**It has no schedule.** On 2026-12-23 Cloudflare answered GitHub's runners with 403 (issue #549),
+so a nightly run could be red although the site is well. The content check runs first and prints
+who answered; when it fails, no other suite starts. **No run has happened yet**, so it is not known
+which suites pass on the deployed site.
+
+- **Playwright and the accessibility scans** run the specs with the tag `@deployed`, in Chromium and
+  the mobile project. Such a spec uses no mock, submits nothing and calls no API; a unit test reads
+  the tagged code for that. TLS is verified, and the browser security that the local stack switches
+  off stays on.
+- **Lighthouse** has the same budgets. It leaves out the audit `is-crawlable`, because test sends
+  `x-robots-tag: noindex` on purpose.
+- **Memlab** leaves out `fillForm`, which needs the sign-up form, and `swaggerInteractions`, which
+  calls the API. The other allowances of the leak baseline apply.
+- **K6** runs the smoke of the home page: 5 requests a second for 10 seconds. The heavier scenarios
+  are not for a public site.
+- **All of them** send `vilna-website-check` in their user agent
+  ([why](runbooks/monitoring.md#how-our-checks-name-themselves)).
+
+These stay on the local image: the visual suite, whose baselines show the open sign-up form and a
+schema with the address of the mock, and every spec that uses the form, a mock or the API.
+
+#### The content check
+
+`make check-deployed-content` asks for every page of `config/routes.json` and fails unless it answers
+200 and is the right page. It takes the place of `route_healthcheck.py` of the old AWS pipeline:
+
+| Check                | `route_healthcheck.py` | `check-deployed-content.mjs`             |
+| -------------------- | ---------------------- | ---------------------------------------- |
+| Pages                | `/`, `/en`, `/en/`     | Every page of the manifest               |
+| Status               | 200                    | 200, and a redirect is a failure         |
+| `<html lang>`        | `uk`, `en`, `en`       | `uk`, and `en` for `/en…` and `/swagger` |
+| `__NEXT_DATA__.page` | `/`, `/en`, `/en`      | The route itself                         |
+| Settings             | Not checked            | Not the neutral defaults                 |
+
+- `/offline` is not asked for, because it answers 404 on purpose. `/offline.html` stands for it.
+- `/en/` is not in the manifest. The server answers it with the page of `/en`.
+- The [settings](runtime-config.md) are those that the browser gets: the mounted
+  `/layout/runtime-config.js` when it sets any, otherwise the block in the page.
+
+What is missing until the platform has its part (S37.2 to S37.4): the start by the Rollout analysis,
+a red result that stops a release, the nightly run with its issue, and the Jobs inside the cluster.
+
 ### Registry policy
 
 `make lint-docker-policy` fails a `FROM` on Docker Hub or Amazon ECR (public or private)

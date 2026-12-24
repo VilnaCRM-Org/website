@@ -82,11 +82,14 @@ Two scripts run, and both always report:
 
 All our own requests to the public site send `User-Agent: vilna-website-check`. The name has one
 home, [`scripts/ci/site-probe.sh`](../../scripts/ci/site-probe.sh), and these scripts use it:
-`uptime-check.sh`, `smoke-response-shape.sh`, `check-served-assets.sh` and `serving-release.sh`,
-with which `publish.yml` asks prod for its release. The name lets a reader of the access log, or a
-rule of the bot protection, tell our check from a stranger. Anyone can send the same name, so it
-proves nothing and must never open anything that is closed to the public. Never let a check imitate
-a browser, and never switch the bot protection off to make a check green.
+`uptime-check.sh`, `smoke-response-shape.sh`, `check-served-assets.sh`, `check-deployed-content.mjs`
+and `serving-release.sh`, with which `publish.yml` asks prod for its release. The
+[suites on a deployed site](../serving.md#the-suites-on-a-deployed-site) use it too.
+
+The name lets a reader of the access log, or a rule of the bot protection, tell our check from a
+stranger. Anyone can send the same name, so it proves nothing and must never open anything that is
+closed to the public. Never let a check imitate a browser, and never switch the bot protection off to
+make a check green.
 
 When a probe gets an unexpected status, the log also says who answered:
 

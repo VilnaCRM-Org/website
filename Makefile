@@ -1266,6 +1266,42 @@ smoke-prod: ## Probe SITE_URL's branded 404 with its headers and cache classes, 
 check-served-assets: ## Check that every page and hashed asset of SITE_URL answers, optionally of COMMIT (host-only; S19.6)
 	./scripts/ci/check-served-assets.sh "$(SITE_URL)" $(COMMIT)
 
+check-deployed-content: ## Check that every page of SITE_URL has its language, its route and the settings of an environment (host-only; S19.10)
+	node scripts/ci/check-deployed-content.mjs "$(SITE_URL)"
+
+# ===== The suites on a deployed site (S19.10; docs/serving.md, "The suites on a deployed site") =====
+# They read SITE_URL and send only GET and HEAD. SITE_CHECK_NAME, the name of our checks, tells a
+# suite that the site is a deployed one: it then names itself, verifies TLS and leaves out what
+# only works on the local stack. No target builds or starts the site.
+DEPLOYED_URL                = $(SITE_URL:%/=%)
+DEPLOYED_CHECK              = case "$(DEPLOYED_URL)" in https://?*) ;; *) echo "❌ set SITE_URL to the https address of the site" >&2; exit 2 ;; esac; \
+                              . ./scripts/ci/site-probe.sh;
+# Memlab scenarios that only click; fillForm needs the sign-up form, swaggerInteractions calls the API.
+DEPLOYED_MEMLAB_SCENARIOS   = horizontalSlider,logoNavigation,navbarNavigation,servicesTooltip,toggleMobileMenu,tryItNowButton
+
+test-deployed-e2e: create-network $(ECR_MIRROR_PREREQ) ## Run the @deployed Playwright specs and accessibility scans against SITE_URL (S19.10)
+	node scripts/generateLocalization.mjs
+	@$(DEPLOYED_CHECK) $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) run --rm --no-deps -T \
+		-e NEXT_PUBLIC_API_BASE_URL="$(DEPLOYED_URL)" -e SITE_SERVER=image -e SITE_CHECK_NAME="$$SITE_PROBE_USER_AGENT" \
+		playwright $(PLAYWRIGHT_BIN) test $(TEST_DIR_E2E) $(TEST_DIR_A11Y) --grep @deployed --project=chromium --project=mobile-chrome
+
+test-deployed-lighthouse-desktop: ## Run the Lighthouse desktop audit against SITE_URL (S19.10)
+	@$(DEPLOYED_CHECK) env NEXT_PUBLIC_PROD_HOST_API_URL="$(DEPLOYED_URL)" SITE_CHECK_NAME="$$SITE_PROBE_USER_AGENT" $(LHCI) $(LHCI_CONFIG_DESKTOP)
+
+test-deployed-lighthouse-mobile: ## Run the Lighthouse mobile audit against SITE_URL (S19.10)
+	@$(DEPLOYED_CHECK) env NEXT_PUBLIC_PROD_HOST_API_URL="$(DEPLOYED_URL)" SITE_CHECK_NAME="$$SITE_PROBE_USER_AGENT" $(LHCI) $(LHCI_CONFIG_MOBILE)
+
+test-deployed-memory-leak: create-network ## Run the read-only Memlab scenarios against SITE_URL (S19.10)
+	@$(DEPLOYED_CHECK) $(MAKE) ci-test-memory-leak \
+		MEMLEAK_EXEC_ENV="-e NEXT_PUBLIC_API_BASE_URL=$(DEPLOYED_URL) -e SITE_CHECK_NAME=$$SITE_PROBE_USER_AGENT -e MEMLAB_SCENARIOS=$(DEPLOYED_MEMLAB_SCENARIOS)"
+
+# A K6 variable run_<scenario> with a value leaves that scenario out, so only the smoke runs.
+test-deployed-load: create-network $(ECR_MIRROR_PREREQ) ## Run the K6 homepage smoke against SITE_URL (S19.10)
+	@mkdir -p src/test/load/results
+	@$(DEPLOYED_CHECK) $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) --profile load run --rm --no-deps -T k6 run \
+		--user-agent "$$SITE_PROBE_USER_AGENT" -e SITE_URL="$(DEPLOYED_URL)" -e run_average=true -e run_stress=true -e run_spike=true \
+		--summary-trend-stats="avg,min,med,max,p(95),p(99)" --out "web-dashboard=period=1s&export=$(K6_RESULTS_FILE)" $(K6_TEST_SCRIPT)
+
 # DELIBERATE DIVERGENCE FROM THE npm-tool LINT GATES (lint-next/tsc/md/deps),
 # for the same reasons as lint-contracts and lint-metrics above:
 #   * Host-only: zizmor is a Rust CLI shipped as a container image, absent from
@@ -1577,7 +1613,9 @@ ci-test-contract: ## Run contract parity tests directly assuming deps are instal
 	mutation-file-list test-mutation-changed \
 	test-e2e-burnin check-e2e-flakes pr-comments lint lint-api-versions \
 	lint-security-txt lint-prod-guardrails release-audit-dry-run rollback-info \
-	smoke-prod check-served-assets \
+	smoke-prod check-served-assets check-deployed-content test-deployed-e2e \
+	test-deployed-lighthouse-desktop test-deployed-lighthouse-mobile \
+	test-deployed-memory-leak test-deployed-load \
 	lint-vulns scan-vulns-census lint-actionlint generate-localization generate-routes \
 	generate-sitemap
 
@@ -1665,7 +1703,7 @@ ci-test-memory-leak: $(ECR_MIRROR_PREREQ) ## Run Memlab memory leak tests agains
 	echo "🧹 Cleaning up previous memory leak results..."; \
 	$(DOCKER_COMPOSE) -p memleak $(DOCKER_COMPOSE_MEMLEAK_FILE) exec -T $(MEMLEAK_SERVICE) rm -rf $(MEMLEAK_RESULTS_DIR); \
 	echo "🚀 Running memory leak tests..."; \
-	$(DOCKER_COMPOSE) -p memleak $(DOCKER_COMPOSE_MEMLEAK_FILE) exec -T $(MEMLEAK_SERVICE) node $(MEMLEAK_TEST_SCRIPT)
+	$(DOCKER_COMPOSE) -p memleak $(DOCKER_COMPOSE_MEMLEAK_FILE) exec -T $(if $(MEMLEAK_EXEC_ENV),$(MEMLEAK_EXEC_ENV) )$(MEMLEAK_SERVICE) node $(MEMLEAK_TEST_SCRIPT)
 
 ci-test-load: ## Run K6 load tests assuming ci-prod-setup already started the prod environment
 	$(LOAD_TESTS_RUN)

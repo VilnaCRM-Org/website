@@ -4,7 +4,8 @@ export default class Utils {
   constructor() {
     const { protocol, host, port, params } = this.getConfig();
 
-    this.baseUrl = `${protocol}://${host}:${port}`;
+    // SITE_URL names a deployed site (make test-deployed-load).
+    this.baseUrl = __ENV.SITE_URL || `${protocol}://${host}:${port}`;
     this.params = params;
   }
 
