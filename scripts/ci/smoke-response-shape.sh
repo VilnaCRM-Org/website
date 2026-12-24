@@ -9,19 +9,25 @@
 # together with every reason for which one of them could not be judged. The header VALUES are
 # the subject of `make lint-headers-live`.
 #
+# `--expect-indexable` is for the public site: it always blocks when `/` tells the search engines to
+# leave the site out, in a header or in the page. It excludes `--expect-noindex`.
+#
 # The BRANDED body (issue #329) blocks only under --require-branded: a well-formed 404 can still
 # be the wrong document, and only the generated one (config/serving/404.html) carries
-# SMOKE_404_MARKER. `make smoke-prod` and the scheduled uptime check pass both flags.
+# SMOKE_404_MARKER. `make smoke-prod` and the scheduled uptime check pass --require-branded,
+# --strict and --expect-indexable.
 #
-# Usage: smoke-response-shape.sh <base-url> [--expect-noindex] [--require-branded] [--strict]
+# Usage: smoke-response-shape.sh <base-url> [--expect-noindex | --expect-indexable]
+#   [--require-branded] [--strict]
 set -euo pipefail
-# shellcheck source=scripts/ci/site-probe.sh
+# shellcheck source-path=SCRIPTDIR source=site-probe.sh
 source "$(dirname "${BASH_SOURCE[0]}")/site-probe.sh"
 
-USAGE='usage: smoke-response-shape.sh <base-url> [--expect-noindex] [--require-branded] [--strict]'
+USAGE='usage: smoke-response-shape.sh <base-url> [--expect-noindex | --expect-indexable] [--require-branded] [--strict]'
 
 BASE_URL="${1:-}"
 EXPECT_NOINDEX=0
+EXPECT_INDEXABLE=0
 REQUIRE_BRANDED=0
 STRICT=0
 # Unknown flags are refused, not ignored: a mistyped --require-branded would
@@ -29,6 +35,7 @@ STRICT=0
 for flag in "${@:2}"; do
   case "$flag" in
     --expect-noindex) EXPECT_NOINDEX=1 ;;
+    --expect-indexable) EXPECT_INDEXABLE=1 ;;
     --require-branded) REQUIRE_BRANDED=1 ;;
     --strict) STRICT=1 ;;
     *)
@@ -37,6 +44,11 @@ for flag in "${@:2}"; do
       ;;
   esac
 done
+
+if [ "$EXPECT_NOINDEX" -eq 1 ] && [ "$EXPECT_INDEXABLE" -eq 1 ]; then
+  echo "::error::--expect-noindex and --expect-indexable exclude each other; ${USAGE}"
+  exit 2
+fi
 
 if [ -z "$BASE_URL" ]; then
   echo "::error::${USAGE}"
@@ -118,16 +130,26 @@ has_marker() {
   grep -qiF -e "$SMOKE_404_MARKER" "$body"
 }
 
-# A gap of a check that blocks only under --strict. Never the last word: every
-# check still runs, so one run reports everything.
-strict_failed=0
+# Never the last word: every check still runs, so one run reports everything.
+failed=0
+report_failure() {
+  echo "::error::$1"
+  failed=1
+}
+
+# A gap of a check that blocks only under --strict.
 report_gap() {
   if [ "$STRICT" -eq 1 ]; then
-    echo "::error::$1"
-    strict_failed=1
+    report_failure "$1"
   else
     echo "::warning::$1"
   fi
+}
+
+# Directives of X-Robots-Tag or of a robots meta tag, one per line on stdin and out: comma-split,
+# lower case, without the name of a crawler in front (`googlebot: noindex`).
+robots_directives() {
+  tr '[:upper:]' '[:lower:]' | tr ',' '\n' | sed 's/^[^:]*://; s/^[[:space:]]*//; s/[[:space:]]*$//'
 }
 
 echo "Probing the negative path: ${url}"
@@ -147,11 +169,10 @@ for attempt in $(seq 1 "$SMOKE_ATTEMPTS"); do
   # (`text/htmlish` must not pass). Every value must match, not just one: a
   # response carrying `text/html` alongside `application/octet-stream` is the
   # exact ambiguity that made Safari download the 404 (#235).
-  content_type="$(header_value 'content-type')"
   content_types="$(header_values 'content-type' | tr '[:upper:]' '[:lower:]')"
   if [ -z "$content_types" ] ||
     printf '%s\n' "$content_types" | grep -qvE '^text/html[[:space:]]*(;.*)?$'; then
-    gaps="${gaps}content-type: expected text/html, got '${content_type:-<missing>}'; "
+    gaps="${gaps}content-type: expected text/html, got '$(site_header "$head" content-type)'; "
   fi
   # Inside the retry loop, so a rollout in progress gets the same budget as the
   # shape. An empty body is already a gap above.
@@ -205,9 +226,9 @@ fi
 # --- The probed origin must not be indexable, when asked ----------------------
 
 if [ "$EXPECT_NOINDEX" -eq 1 ]; then
-  robots="$(header_value 'x-robots-tag')"
-  # Comma-split, case-insensitive, whole-token match across every occurrence: the
-  # header is a directive LIST, and a substring test would accept `noindexing`.
+  robots="$(site_header "$head" x-robots-tag)"
+  # Whole-token match across every occurrence: the header is a directive LIST, and a
+  # substring test would accept `noindexing`. A rule for one crawler does not protect the origin.
   if header_values 'x-robots-tag' |
     tr '[:upper:]' '[:lower:]' |
     tr ',' '\n' |
@@ -215,7 +236,7 @@ if [ "$EXPECT_NOINDEX" -eq 1 ]; then
     grep -qx 'noindex'; then
     echo "✓ ${url} carries X-Robots-Tag: ${robots}"
   else
-    report_gap "${url} is not noindexed (X-Robots-Tag: ${robots:-<missing>}); this origin must not be indexable"
+    report_gap "${url} is not noindexed (X-Robots-Tag: ${robots}); this origin must not be indexable"
   fi
 fi
 
@@ -256,22 +277,39 @@ missing_cache_control_directives() {
 
 root_head="$work/root-headers.out"
 root_body="$work/root-body.out"
+asset_head="$work/asset-headers.out"
 # Prints the status code. `$1` is the path, `$2` the header file, the rest are curl
-# arguments. Retried like the 404, because one dropped connection is not a gap.
+# arguments.
 fetch_page() {
-  local path="$1" headers="$2" code attempt
+  local path="$1" headers="$2" code
   shift 2
-  for attempt in $(seq 1 "$SMOKE_ATTEMPTS"); do
-    : > "$headers"
-    code="$(site_curl -s -D "$headers" -w '%{http_code}' --max-time 15 "$@" "${base}${path}" 2>/dev/null || true)"
-    tr -d '\r' < "$headers" > "$headers.clean" && mv "$headers.clean" "$headers"
-    [ "$code" != '200' ] && [ "$attempt" -lt "$SMOKE_ATTEMPTS" ] || break
-    sleep "$SMOKE_DELAY"
-  done
+  : > "$headers"
+  code="$(site_curl -s -D "$headers" -w '%{http_code}' --max-time 15 "$@" "${base}${path}" 2>/dev/null || true)"
+  tr -d '\r' < "$headers" > "$headers.clean" && mv "$headers.clean" "$headers"
   printf '%s' "${code:-000}"
 }
 
-root_status="$(fetch_page / "$root_head" -o "$root_body")"
+# The page and the asset are asked again as a pair, not one by one: during a canary `/` can come from
+# the new release and the asset request can reach the old one, which does not have that file.
+for attempt in $(seq 1 "$SMOKE_ATTEMPTS"); do
+  asset_path=''
+  asset_status=''
+  : > "$root_body"
+  root_status="$(fetch_page / "$root_head" -o "$root_body")"
+  if [ "$root_status" = '200' ]; then
+    # Bounded character class, not a hardcoded filename: the asset is content-hashed
+    # per build. One live sample is enough.
+    asset_path="$(grep -oE '/_next/static/[A-Za-z0-9_./-]+\.(js|css)' "$root_body" | sort -u | head -n 1 || true)"
+    [ -n "$asset_path" ] || break
+    # `-I`: only the headers are graded here.
+    asset_status="$(fetch_page "$asset_path" "$asset_head" -o /dev/null -I)"
+    [ "$asset_status" != '200' ] || break
+  fi
+  echo "… / answered ${root_status} and its asset ${asset_status:-was not asked for} (attempt ${attempt}/${SMOKE_ATTEMPTS})"
+  if [ "$attempt" -lt "$SMOKE_ATTEMPTS" ]; then
+    sleep "$SMOKE_DELAY"
+  fi
+done
 
 if [ "$root_status" != '200' ]; then
   report_gap "${base}/ returned ${root_status} instead of 200 ($(site_answered_by "$root_head")); skipped the cache-control check"
@@ -283,15 +321,9 @@ else
     echo "✓ ${base}/ carries the class-2 cache-control (public, max-age=0, must-revalidate)"
   fi
 
-  # Bounded character class, not a hardcoded filename: the asset is content-hashed
-  # per build. One live sample is enough.
-  asset_path="$(grep -oE '/_next/static/[A-Za-z0-9_./-]+\.(js|css)' "$root_body" | sort -u | head -n 1 || true)"
   if [ -z "$asset_path" ]; then
     report_gap "found no /_next/static/**.(js|css) reference in ${base}/'s HTML; skipped the class-1 cache-control check"
   else
-    asset_head="$work/asset-headers.out"
-    # `-I`: only the headers are graded here.
-    asset_status="$(fetch_page "$asset_path" "$asset_head" -o /dev/null -I)"
     if [ "$asset_status" != '200' ]; then
       report_gap "${base}${asset_path} returned ${asset_status} instead of 200 ($(site_answered_by "$asset_head")); skipped the class-1 cache-control check"
     else
@@ -305,7 +337,34 @@ else
   fi
 fi
 
-if [ "$strict_failed" -eq 1 ]; then
-  echo "::error::${base} does not send what the serving configuration declares (see the errors above)"
+# --- The public site must be indexable, when asked ------------------------------
+
+if [ "$EXPECT_INDEXABLE" -eq 1 ]; then
+  if [ "$root_status" != '200' ]; then
+    report_failure "${base}/ returned ${root_status} instead of 200; cannot tell whether it may be indexed"
+  else
+    # Any attribute order, quoting and letter case, and a tag may span lines.
+    meta_directives="$(tr '\n' ' ' < "$root_body" |
+      grep -oiE '<meta[[:space:]][^>]*>' |
+      grep -iE "[[:space:]]name[[:space:]]*=[[:space:]]*[\"']?(robots|googlebot|bingbot)([\"'[:space:]/>])" |
+      sed -nE "s/.*[[:space:]]content[[:space:]]*=[[:space:]]*(\"([^\"]*)\"|'([^']*)'|([^[:space:]\"'>\/]+)).*/\2\3\4/Ip" |
+      robots_directives || true)"
+    header_directives="$(header_values 'x-robots-tag' "$root_head" | robots_directives)"
+    blocked_by=''
+    if grep -qxE 'noindex|none' <<< "$header_directives"; then
+      blocked_by="X-Robots-Tag: $(site_header "$root_head" x-robots-tag)"
+    elif grep -qxE 'noindex|none' <<< "$meta_directives"; then
+      blocked_by='the robots meta tag of the page'
+    fi
+    if [ -n "$blocked_by" ]; then
+      report_failure "${base}/ tells the search engines not to index it (${blocked_by})"
+    else
+      echo "✓ ${base}/ may be indexed"
+    fi
+  fi
+fi
+
+if [ "$failed" -eq 1 ]; then
+  echo "::error::${base} does not send what it must (see the errors above)"
   exit 1
 fi

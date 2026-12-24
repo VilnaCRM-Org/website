@@ -489,6 +489,10 @@ So mutation runs only on a developer's machine, as before. `make ci-quality` run
 there: `ci-lint`, `ci-test` and `ci-mutation`. **No job on GitHub checks the mutation score**, on
 pull requests or on a publish.
 
+A check that hangs is stopped by the limit of its step, 6 minutes for the dev container and 12 for the
+check. The job may take 20, but a job that reaches its own limit ends as `cancelled`, and
+`ci-health-alerts.yml` does not report that for `publish`.
+
 Publishes of `main` run one at a time. When several commits wait, GitHub keeps only the newest one,
 and with the gate a publish takes longer, so this happens more often. The newest image holds the
 skipped commits too.

@@ -12,7 +12,7 @@ site_curl() {
 
 # The value of one header (lower case) in the last answer of a `curl -D` file, or `<none>`. The value
 # comes from outside and goes to a job log, where `::` and `##[` start a command of the runner. So
-# only harmless characters stay, and at most 80 of them.
+# only harmless characters stay, never `:` or `#`, and at most 80 of them.
 site_header() { # site_header <headers file> <name>
   local value
   value="$(awk -v name="$2" '
@@ -20,7 +20,7 @@ site_header() { # site_header <headers file> <name>
     { colon = index($0, ":") }
     colon && tolower(substr($0, 1, colon - 1)) == name { value = substr($0, colon + 1) }
     END { print value }
-  ' "$1" 2> /dev/null | LC_ALL=C tr -cd 'A-Za-z0-9 ._/()-' | sed 's/^ *//; s/ *$//' | cut -c1-80)" || true
+  ' "$1" 2> /dev/null | LC_ALL=C tr -cd 'A-Za-z0-9 ._/(),;=-' | sed 's/^ *//; s/ *$//' | cut -c1-80)" || true
   printf '%s' "${value:-<none>}"
 }
 

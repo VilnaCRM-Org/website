@@ -27,7 +27,8 @@ you read is the one the issue was filed on:
 
 ```bash
 UPTIME_ATTEMPTS=1 ./scripts/ci/uptime-check.sh https://vilnacrm.com
-SMOKE_ATTEMPTS=1 ./scripts/ci/smoke-response-shape.sh https://vilnacrm.com --require-branded --strict
+SMOKE_ATTEMPTS=1 ./scripts/ci/smoke-response-shape.sh https://vilnacrm.com \
+  --require-branded --strict --expect-indexable
 ```
 
 If both pass from the second network and the workflow is still red, suspect the runner's

@@ -136,7 +136,7 @@ HEALTHY="{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
   start_origin <<< "{\"/\":{\"status\":200,\"headers\":{\"content-type\":null},\"body\":\"<div id=__next></div>\"},\"/swagger\":${SWAGGER_OK}}"
   run_uptime
   [ "$status" -eq 1 ]
-  assert_output_contains "content-type: expected text/html, got '<missing>'"
+  assert_output_contains "content-type: expected text/html, got '<none>'"
 }
 
 @test "fails when the page body is empty" {

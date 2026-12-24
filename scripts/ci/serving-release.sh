@@ -8,7 +8,7 @@
 #
 # Usage: serving-release.sh [<url>]
 set -euo pipefail
-# shellcheck source=scripts/ci/site-probe.sh
+# shellcheck source-path=SCRIPTDIR source=site-probe.sh
 source "$(dirname "${BASH_SOURCE[0]}")/site-probe.sh"
 
 url="${1:-https://vilnacrm.com/version.json}"

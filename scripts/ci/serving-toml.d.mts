@@ -6,21 +6,26 @@ export interface TomlHeaderRule {
   readonly headers: Readonly<Record<string, string>>;
 }
 
-export class HeaderRules {
-  constructor(rules: readonly TomlHeaderRule[]);
+export interface HeaderRulesInstance {
   readonly rules: readonly TomlHeaderRule[];
   /** The configured response headers of a path, by lower-case name. */
   of(requestPath: string): Record<string, string>;
 }
 
+export declare const HeaderRules: {
+  new (rules: readonly TomlHeaderRule[]): HeaderRulesInstance;
+  readonly prototype: HeaderRulesInstance;
+};
+export type HeaderRules = HeaderRulesInstance;
+
 export interface ParsedServingToml {
   readonly general: Readonly<Record<string, string | number | boolean>>;
   readonly rewrites: ReadonlyArray<{ readonly source: string; readonly destination: string }>;
-  readonly headers: HeaderRules;
+  readonly headers: HeaderRulesInstance;
 }
 
-export class ServingToml {
-  static parse(text: string): ParsedServingToml;
+export declare const ServingToml: {
+  parse(text: string): ParsedServingToml;
   /** Request path to served document, without the rewrites that only deny a path. */
-  static routeMap(text: string): Record<string, string>;
-}
+  routeMap(text: string): Record<string, string>;
+};

@@ -62,10 +62,15 @@ jobs:
         with:
           node-version-file: '.nvmrc'
 
+      # A job that reaches its own limit ends as `cancelled`, which ci-health-alerts.yml does not
+      # report for this workflow. A step that reaches its limit should fail the job instead, so
+      # these two stop before the job does.
       - name: Start the dev container
+        timeout-minutes: 6
         uses: ./.github/actions/dev-container
 
       - name: Run the check
+        timeout-minutes: 12
         env:
           CHECK: ${{ matrix.check }}
         run: make "$CHECK"

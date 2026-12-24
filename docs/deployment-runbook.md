@@ -23,15 +23,17 @@ To see which commit the site runs, read `https://vilnacrm.com/version.json`.
 It always reports all its parts, so one red line never hides another. Nothing in it changes the
 site.
 
-- **An unknown path**, through `scripts/ci/smoke-response-shape.sh --require-branded --strict`
-  (issue #363). It fails unless:
+- **An unknown path**, through
+  `scripts/ci/smoke-response-shape.sh --require-branded --strict --expect-indexable` (issue #363).
+  It fails unless:
   - the status is `404`, not `500` (#226, #229), the body is not empty (#249) and `content-type` is
     `text/html` (without it Safari _downloads_ the page, #235);
   - the page is ours: it contains `Page not found - VilnaCRM`, part of the title of
     `config/serving/404.html` (`SMOKE_404_MARKER` overrides the text);
   - all six security headers are there, by name;
   - `/` and one hashed asset that it names have the `cache-control` of their
-    [class](cdn-cache-strategy.md).
+    [class](cdn-cache-strategy.md);
+  - `/` does not ask the search engines to leave it out (`noindex` or `none`).
 - **`/` and `/swagger`**, through `scripts/ci/uptime-check.sh`. Each must answer `200` with
   `text/html` and a body that has the marker of the page: `__next` or `<title` for the home page,
   `swagger` for `/swagger`.

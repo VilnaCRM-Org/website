@@ -1248,7 +1248,8 @@ rollback-info: ## Print the last successful production deployment (commit, ref, 
 # The positive half reuses the scheduled uptime check's script with a
 # deploy-sized retry budget (24 x 15s, overridable as SMOKE_PROD_ATTEMPTS and
 # SMOKE_PROD_DELAY); the negative half blocks on the generated branded 404 as
-# well as its shape, and on the security headers and the cache classes (S19.9).
+# well as its shape, on the security headers and the cache classes (S19.9), and on
+# a `noindex` of the homepage, which the public site must never send.
 # Both always run and either one failing fails the target, so a down homepage
 # still reports the 404 verdict beside it. The 404 runs FIRST: its budget is the
 # shorter one (12 attempts) and it is where every production incident has been,
@@ -1257,7 +1258,7 @@ rollback-info: ## Print the last successful production deployment (commit, ref, 
 # check is what fails a missing one (exit 2).
 smoke-prod: ## Probe SITE_URL's branded 404 with its headers and cache classes, homepage and /swagger by hand (host-only; issues #329, #331)
 	rc=0; \
-	./scripts/ci/smoke-response-shape.sh "$(SITE_URL)" --require-branded --strict || rc=$$?; \
+	./scripts/ci/smoke-response-shape.sh "$(SITE_URL)" --require-branded --strict --expect-indexable || rc=$$?; \
 	UPTIME_ATTEMPTS="$${SMOKE_PROD_ATTEMPTS:-24}" UPTIME_DELAY="$${SMOKE_PROD_DELAY:-15}" \
 		./scripts/ci/uptime-check.sh "$(SITE_URL)" || rc=$$?; \
 	exit $$rc

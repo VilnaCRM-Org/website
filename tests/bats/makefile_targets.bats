@@ -1852,7 +1852,7 @@ JSON
   [ "$status" -eq 0 ]
   assert_output_contains './scripts/ci/uptime-check.sh "https://example.test"'
   assert_output_contains 'UPTIME_ATTEMPTS="${SMOKE_PROD_ATTEMPTS:-24}" UPTIME_DELAY="${SMOKE_PROD_DELAY:-15}"'
-  assert_output_contains './scripts/ci/smoke-response-shape.sh "https://example.test" --require-branded --strict'
+  assert_output_contains './scripts/ci/smoke-response-shape.sh "https://example.test" --require-branded --strict --expect-indexable'
   # The 404 probe runs first so a hanging homepage cannot time the job out before it.
   local shape_line uptime_line
   shape_line="$(printf '%s\n' "$output" | grep -n 'smoke-response-shape.sh' | head -n 1 | cut -d: -f1)"

@@ -27,7 +27,7 @@
 #
 # Usage: uptime-check.sh <base-url>
 set -euo pipefail
-# shellcheck source=scripts/ci/site-probe.sh
+# shellcheck source-path=SCRIPTDIR source=site-probe.sh
 source "$(dirname "${BASH_SOURCE[0]}")/site-probe.sh"
 
 BASE_URL="${1:-}"
@@ -73,10 +73,6 @@ header_values() {
   grep -i "^${name}:" "$head" | cut -d: -f2- | sed 's/^ *//' || true
 }
 
-header_value() {
-  header_values "$1" | head -n 1
-}
-
 fetch() {
   local url="$1" code
   # `-s` not `-f`: `--fail` discards the body of a non-2xx answer before it is
@@ -104,12 +100,11 @@ grade() {
   # Case-INSENSITIVE, because RFC 9110 media types and subtypes are; whole-value,
   # because `text/htmlish` is a different media type; and EVERY value, because
   # one correct copy must not excuse a wrong one beside it.
-  local content_type content_types
-  content_type="$(header_value 'content-type')"
+  local content_types
   content_types="$(header_values 'content-type' | tr '[:upper:]' '[:lower:]')"
   if [ -z "$content_types" ] ||
     printf '%s\n' "$content_types" | grep -qvE '^text/html[[:space:]]*(;.*)?$'; then
-    gaps="${gaps}content-type: expected text/html, got '${content_type:-<missing>}'; "
+    gaps="${gaps}content-type: expected text/html, got '$(site_header "$head" content-type)'; "
   fi
 }
 

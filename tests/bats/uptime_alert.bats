@@ -101,7 +101,9 @@ run_workflow() {
 }
 
 PAGE='"headers":{"content-type":"text/html; charset=utf-8"}'
-HOME_OK="{\"status\":200,${PAGE},\"body\":\"<html><body>__next</body></html>\"}"
+# A page and an asset that satisfy the strict check too; the 404 of the fixture does so by itself.
+HOME_OK='{"status":200,"headers":{"content-type":"text/html; charset=utf-8","cache-control":"public, max-age=0, must-revalidate"},"body":"<html><head><script src=\"/_next/static/chunks/app.abc123.js\"></script></head><body>__next</body></html>"}'
+ASSET_OK='"/_next/static/chunks/app.abc123.js":{"status":200,"headers":{"content-type":"application/javascript","cache-control":"public, max-age=31536000, immutable"},"body":"x"}'
 SWAGGER_OK="{\"status\":200,${PAGE},\"body\":\"<html><body>swagger</body></html>\"}"
 TITLE='Uptime: the production site is failing its synthetic check'
 
@@ -111,7 +113,8 @@ TITLE='Uptime: the production site is failing its synthetic check'
   run_workflow
 
   [ "$POSITIVE_OUTCOME" = failure ]
-  [ "$NEGATIVE_OUTCOME" = success ]
+  # The strict half reads the headers of `/`, so it cannot pass without that page.
+  [ "$NEGATIVE_OUTCOME" = failure ]
   [ "$RUN_RESULT" = 'failed at: Fail the run' ]
   [ "$(grep -cx 'create' "$COMMAND_LOG")" -eq 2 ] # the label, then the issue
   grep -qx 'uptime-alert' "$COMMAND_LOG"
@@ -132,11 +135,11 @@ TITLE='Uptime: the production site is failing its synthetic check'
   [ "$NEGATIVE_OUTCOME" = failure ]
   [ "$RUN_RESULT" = 'failed at: Fail the run' ]
   grep -qxF "$TITLE" "$COMMAND_LOG"
-  grep -qF 'positive path (/ and /swagger): failure; negative path (404 shape): failure' "$COMMAND_LOG"
+  grep -qF 'positive path (/ and /swagger): failure; negative path (404 page, security headers, cache classes, indexing): failure' "$COMMAND_LOG"
 }
 
 @test "a www host that is down alone files the alert" {
-  start_origin <<< "{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK},\"www\":{}}"
+  start_origin <<< "{\"/\":${HOME_OK},${ASSET_OK},\"/swagger\":${SWAGGER_OK},\"www\":{}}"
 
   run_workflow
 
@@ -148,7 +151,7 @@ TITLE='Uptime: the production site is failing its synthetic check'
 
 @test "an origin configured with www probes the same pair" {
   # The fixture answers any `www.` host, so the addresses are compared, not only the outcome.
-  start_origin <<< "{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
+  start_origin <<< "{\"/\":${HOME_OK},${ASSET_OK},\"/swagger\":${SWAGGER_OK}}"
   local body apex="$SITE_URL"
   body="$(jq -er '.jobs.probe.steps[] | select(.id == "positive") | .run' "$DOC")"
   mkdir -p "$BATS_TEST_TMPDIR/checkout/scripts/ci"
@@ -166,7 +169,7 @@ TITLE='Uptime: the production site is failing its synthetic check'
 }
 
 @test "an origin without https is refused before anything is asked" {
-  start_origin <<< "{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
+  start_origin <<< "{\"/\":${HOME_OK},${ASSET_OK},\"/swagger\":${SWAGGER_OK}}"
   local body origin
   body="$(jq -er '.jobs.probe.steps[] | select(.id == "positive") | .run' "$DOC")"
   for origin in "${SITE_URL/https:/http:}" "${SITE_URL#https://}" https:// ''; do
@@ -176,9 +179,21 @@ TITLE='Uptime: the production site is failing its synthetic check'
   done
 }
 
+@test "a site that asks not to be indexed files the alert although every page answers" {
+  start_origin <<< "$(jq -c '.["/"].headers["x-robots-tag"] = "noindex"' \
+    <<< "{\"/\":${HOME_OK},${ASSET_OK},\"/swagger\":${SWAGGER_OK}}")"
+
+  run_workflow
+
+  [ "$POSITIVE_OUTCOME" = success ]
+  [ "$NEGATIVE_OUTCOME" = failure ]
+  [ "$RUN_RESULT" = 'failed at: Fail the run' ]
+  grep -qxF "$TITLE" "$COMMAND_LOG"
+}
+
 @test "a second failing run comments on the open alert instead of filing another" {
   jq -n --arg title "$TITLE" '[{number: 7, title: $title}]' > "$OPEN_ISSUES"
-  start_origin <<< "{\"/\":${HOME_OK}}"
+  start_origin <<< "{\"/\":${HOME_OK},${ASSET_OK}}"
 
   run_workflow
 
@@ -189,7 +204,7 @@ TITLE='Uptime: the production site is failing its synthetic check'
 }
 
 @test "a healthy site files nothing, and closes the alert that is open" {
-  start_origin <<< "{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
+  start_origin <<< "{\"/\":${HOME_OK},${ASSET_OK},\"/swagger\":${SWAGGER_OK}}"
 
   run_workflow
   [ "$RUN_RESULT" = success ]
@@ -206,14 +221,14 @@ TITLE='Uptime: the production site is failing its synthetic check'
 REFUSED='{"status":403,"headers":{"content-type":"text/html; charset=UTF-8","cf-mitigated":"challenge","server":"cloudflare","cf-ray":"9b2f00c1d2e3f4a5-IAD"},"body":"<title>Just a moment...</title>"}'
 
 @test "every request of the scheduled check carries our own name" {
-  start_origin <<< "{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
+  start_origin <<< "{\"/\":${HOME_OK},${ASSET_OK},\"/swagger\":${SWAGGER_OK}}"
 
   run_workflow
 
   [ "$RUN_RESULT" = success ]
-  # Two pages on two hosts, the missing path, and the page of the cache advisory.
-  [ "$(grep -c '^UA=vilna-website-check ' "$BATS_TEST_TMPDIR/origin.log")" -eq 6 ]
-  [ "$(grep -c '^UA=' "$BATS_TEST_TMPDIR/origin.log")" -eq 6 ]
+  # Two pages on two hosts, the missing path, and the page and the asset of the cache classes.
+  [ "$(grep -c '^UA=vilna-website-check ' "$BATS_TEST_TMPDIR/origin.log")" -eq 7 ]
+  [ "$(grep -c '^UA=' "$BATS_TEST_TMPDIR/origin.log")" -eq 7 ]
 }
 
 @test "a refused check files the alert, and its log says who refused" {
@@ -243,7 +258,7 @@ REFUSED='{"status":403,"headers":{"content-type":"text/html; charset=UTF-8","cf-
 }
 
 @test "a healthy answer prints no diagnostics" {
-  start_origin <<< "{\"/\":${HOME_OK},\"/swagger\":${SWAGGER_OK}}"
+  start_origin <<< "{\"/\":${HOME_OK},${ASSET_OK},\"/swagger\":${SWAGGER_OK}}"
   run_workflow
   [ "$RUN_RESULT" = success ]
   run grep -c 'answered by' "$BATS_TEST_TMPDIR/steps.log"

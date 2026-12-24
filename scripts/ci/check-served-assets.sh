@@ -12,7 +12,7 @@
 #
 # Usage: check-served-assets.sh <base-url> [<commit>]
 set -euo pipefail
-# shellcheck source=scripts/ci/site-probe.sh
+# shellcheck source-path=SCRIPTDIR source=site-probe.sh
 source "$(dirname "${BASH_SOURCE[0]}")/site-probe.sh"
 
 if [ $# -lt 1 ] || [ $# -gt 2 ] || [ -z "$1" ]; then

@@ -69,6 +69,15 @@ $(sed -nE 's/^[ -]*uses: *([^ ]+).*/\1/p' "$PROJECT_ROOT/$ref/action.yml")"
   [ "$(jq -cS '.jobs.quality.permissions' "$PUBLISH_DOC")" = '{"contents":"read"}' ]
 }
 
+@test "a quality check that hangs is stopped by its step, before the limit of the job" {
+  # Two minutes stay for the checkout and Node.
+  run jq -e '.jobs.quality | ["Start the dev container", "Run the check"] as $names |
+    [.steps[] | select(.name | IN($names[])) | .["timeout-minutes"]] as $limits |
+    ($limits | length == 2 and all(type == "number" and . > 0)) and
+    ($limits | add) + 2 <= .["timeout-minutes"]' "$PUBLISH_DOC"
+  [ "$status" -eq 0 ]
+}
+
 @test "publish.yml uses no static or AWS credential" {
   run grep -Ei 'aws[-_]?access[-_]?key|aws[-_]?secret|aws[-_]?session[-_]?token|role-to-assume|configure-aws-credentials' "$PUBLISH"
   [ "$status" -eq 1 ]

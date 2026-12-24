@@ -471,6 +471,61 @@ start_healthy_origin() {
   refute_output_contains 'noindex'
 }
 
+# --- --expect-indexable: the public site must not keep search engines out ------------
+
+@test "--expect-indexable passes on a healthy site, and on robots rules that allow indexing" {
+  start_healthy_origin
+  run_smoke --expect-indexable
+  [ "$status" -eq 0 ]
+  assert_output_contains 'may be indexed'
+  teardown
+
+  # Neither a word that contains `noindex` nor a tag of another name is a rule against indexing.
+  start_healthy_origin '.paths["/"].headers["x-robots-tag"] = "max-image-preview:large, noindexing" |
+    .paths["/"].body += "<meta name=\"robots\" content=\"index, follow\"><meta name=\"note\" content=\"noindex\">"'
+  run_smoke --expect-indexable
+  [ "$status" -eq 0 ]
+  assert_output_contains 'may be indexed'
+}
+
+@test "--expect-indexable fails on X-Robots-Tag of the homepage, also without --strict" {
+  local value
+  for value in '"noindex"' '"NoFollow, NOINDEX"' '"none"' '"googlebot: noindex"' '["all","noindex"]'; do
+    start_healthy_origin ".paths[\"/\"].headers[\"x-robots-tag\"] = ${value}"
+    run_smoke --expect-indexable
+    [ "$status" -eq 1 ]
+    printf '%s\n' "$output" | grep -q '^::error::.*tells the search engines not to index it (X-Robots-Tag: '
+    teardown
+  done
+}
+
+@test "--expect-indexable fails on the robots meta tag of the homepage" {
+  local tag
+  for tag in '<meta name="robots" content="noindex"/>' "<META CONTENT='follow, None' NAME='Robots'>" \
+    '<meta name=robots content=noindex>' $'<meta\n  name="googlebot"\n  content="noindex">'; do
+    start_healthy_origin ".paths[\"/\"].body += $(jq -Rs . <<< "$tag")"
+    run_smoke --expect-indexable
+    [ "$status" -eq 1 ]
+    assert_output_contains 'tells the search engines not to index it (the robots meta tag of the page)'
+    teardown
+  done
+}
+
+@test "--expect-indexable does not pass a homepage that it could not read" {
+  start_healthy_origin '.paths["/"].status = 503'
+  run_smoke --expect-indexable
+  [ "$status" -eq 1 ]
+  assert_output_contains 'cannot tell whether it may be indexed'
+}
+
+@test "--expect-indexable and --expect-noindex exclude each other" {
+  BASE_URL='http://127.0.0.1:1'
+  run_smoke --expect-indexable --expect-noindex
+  [ "$status" -eq 2 ]
+  assert_output_contains 'exclude each other'
+  refute_output_contains 'Probing'
+}
+
 # --- The cache-control contract in docs/cdn-cache-strategy.md -----------
 
 @test "stays quiet when both live cache classes match the documented contract" {
@@ -572,6 +627,24 @@ assert_strict_error() {
   assert_output_contains 'carries the class-2 cache-control'
 }
 
+@test "--strict asks for the page and its asset again as a pair during a canary" {
+  # The first page names a file of a release that the next request does not reach.
+  start_healthy_origin '.paths["/"] as $home |
+    .paths["/"] = [($home | .body = "<script src=\"/_next/static/chunks/new.js\"></script>"), $home]'
+  SMOKE_ATTEMPTS=2 run_smoke --strict
+  [ "$status" -eq 0 ]
+  assert_output_contains 'chunks/app.abc123.js carries the class-1 cache-control'
+  [ "$(grep -cE ' (GET /|HEAD /_next/static/chunks/(new|app\.abc123)\.js)$' "$ORIGIN_LOG")" -eq 4 ]
+}
+
+@test "--strict stays red when the asset of every answer is missing" {
+  start_healthy_origin 'del(.paths["/_next/static/chunks/app.abc123.js"])'
+  SMOKE_ATTEMPTS=3 run_smoke --strict
+  [ "$status" -eq 1 ]
+  assert_output_contains 'chunks/app.abc123.js returned 404 instead of 200'
+  [ "$(grep -c ' HEAD /_next/static/chunks/app.abc123.js$' "$ORIGIN_LOG")" -eq 3 ]
+}
+
 @test "--strict alone does not require the brand" {
   start_healthy_origin '.default.body = "<p>404</p>"'
   run_smoke --strict
@@ -641,6 +714,13 @@ run_smoke_prod() {
   assert_output_contains 'class 2 (un-hashed documents)'
 }
 
+@test "make smoke-prod fails on a public site that asks not to be indexed" {
+  start_healthy_origin '.paths["/"].headers["x-robots-tag"] = "noindex"'
+  run_smoke_prod
+  [ "$status" -ne 0 ]
+  assert_output_contains 'tells the search engines not to index it'
+}
+
 @test "make smoke-prod prints the 404 verdict before it probes the homepage" {
   start_healthy_origin
   run_smoke_prod
@@ -695,6 +775,8 @@ UA=vilna-website-check HEAD /_next/static/a.js' ]
   printf 'HTTP/1.1 403 Forbidden\r\nserver: a\r::error::b ##[add-mask]c\033[31m%%0A\tz\r\ncf-ray: %s\r\ncf-mitigated:   \r\n' \
     "$(printf 'a%.0s' $(seq 200))" > "$file"
   [ "$(site_header "$file" server)" = 'aerrorb add-maskc31m0Az' ]
+  printf 'HTTP/1.1 200 OK\r\nserver: text/html; charset=utf-8\r\n' > "$file.type"
+  [ "$(site_header "$file.type" server)" = 'text/html; charset=utf-8' ]
   [ "$(site_header "$file" cf-ray)" = "$(printf 'a%.0s' $(seq 80))" ]
   [ "$(site_header "$file" cf-mitigated)" = '<none>' ]
   [ "$(site_header "$BATS_TEST_TMPDIR/absent" server)" = '<none>' ]

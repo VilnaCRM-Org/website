@@ -72,8 +72,11 @@ Two scripts run, and both always report:
   same script `make smoke-prod` runs. An unknown URI must produce the site's own `404`
   with a body and `text/html` — four production incidents were on that path (#226, #229, #235,
   #249). It must be our branded page, carry the six security headers by name, and `/` and one
-  hashed asset must have the `cache-control` of their class. Each of these fails the run and files
-  the incident (`--require-branded --strict`), and so does a part that could not be checked.
+  hashed asset must have the `cache-control` of their class. `/` must not say `noindex` or `none`,
+  neither in `X-Robots-Tag` nor in its robots meta tag. Each of these fails the run and files the
+  incident (`--require-branded --strict --expect-indexable`), and so does a part that could not be
+  checked. The page and the asset are asked again as a pair, because during a canary they can come
+  from two releases.
 
 #### How our checks name themselves
 
@@ -123,7 +126,8 @@ locally:
 
 ```bash
 UPTIME_ATTEMPTS=1 ./scripts/ci/uptime-check.sh https://vilnacrm.com
-SMOKE_ATTEMPTS=1 ./scripts/ci/smoke-response-shape.sh https://vilnacrm.com --require-branded --strict
+SMOKE_ATTEMPTS=1 ./scripts/ci/smoke-response-shape.sh https://vilnacrm.com \
+  --require-branded --strict --expect-indexable
 ```
 
 ### After a release
