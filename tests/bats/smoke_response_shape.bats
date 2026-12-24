@@ -511,6 +511,52 @@ start_healthy_origin() {
   done
 }
 
+@test "--expect-indexable reads the none of a directive with a value as that value" {
+  local rules
+  for rules in 'max-image-preview:none' 'googlebot: Max-Image-Preview: None, max-snippet:none' \
+    'max-video-preview : none, unavailable_after: none'; do
+    start_healthy_origin ".paths[\"/\"].headers[\"x-robots-tag\"] = \"${rules}\" |
+      .paths[\"/\"].body += \"<meta name='robots' content='${rules}'>\""
+    run_smoke --expect-indexable
+    [ "$status" -eq 0 ]
+    assert_output_contains 'may be indexed'
+    teardown
+  done
+}
+
+@test "--expect-indexable still finds a rule beside a directive with a value" {
+  local rules
+  for rules in 'max-image-preview:none, noindex' 'googlebot: max-snippet:0, none' \
+    'unavailable_after: 25 Jun 2030 15:00:00 PST, googlebot: noindex'; do
+    start_healthy_origin ".paths[\"/\"].headers[\"x-robots-tag\"] = \"${rules}\""
+    run_smoke --expect-indexable
+    [ "$status" -eq 1 ]
+    assert_output_contains 'tells the search engines not to index it (X-Robots-Tag: '
+    teardown
+    start_healthy_origin ".paths[\"/\"].body += \"<meta name='robots' content='${rules}'>\""
+    run_smoke --expect-indexable
+    [ "$status" -eq 1 ]
+    assert_output_contains 'tells the search engines not to index it (the robots meta tag of the page)'
+    teardown
+  done
+}
+
+@test "--expect-indexable reads a homepage with a NUL byte" {
+  start_healthy_origin '.paths["/"].body |= "\u0000" + . + "<meta name=\"robots\"\u0000content=\"noindex\">"'
+  run_smoke --expect-indexable
+  [ "$status" -eq 1 ]
+  assert_output_contains 'tells the search engines not to index it (the robots meta tag of the page)'
+  assert_output_contains 'carries the class-1 cache-control'
+}
+
+@test "--expect-indexable fails on an empty homepage, also without --strict" {
+  start_healthy_origin '.paths["/"].body = ""'
+  run_smoke --expect-indexable
+  [ "$status" -eq 1 ]
+  assert_output_contains '::error::'
+  assert_output_contains 'returned 200 with an empty body; cannot tell whether it may be indexed'
+}
+
 @test "--expect-indexable does not pass a homepage that it could not read" {
   start_healthy_origin '.paths["/"].status = 503'
   run_smoke --expect-indexable

@@ -14,10 +14,13 @@ two disagree.
    image.
 2. **Merge the release pull request.** The App `vilna-release` opens it. It changes only
    `deploy/chart/release.yaml`, and merging it deploys to `https://vilnacrmtest.com`. A person merges
-   it today; the [automatic merge][automatic] is not switched on yet.
+   it today; the [automatic merge][automatic] is not switched on yet. The pull request can come
+   hours late; a maintainer can start **Release PR** by hand in `bootstrap-infrastructure`, with
+   `gh workflow run release-pr.yml -R VilnaCRM-Org/bootstrap-infrastructure -f service=website`.
 3. **Wait.** `promote.yml` takes the release to prod when test has served it alone and healthy for
    two hours. Only the release that `main` names now can go, so a new release in that time starts
-   the two hours again.
+   the two hours again. After a merge by a person, start **Promote** by hand in
+   `bootstrap-infrastructure` to save time.
 4. **Watch prod.** The canary gets 25 % and then 50 % of the requests, about 20 to 25 minutes in
    all. The platform then checks from outside which commit prod serves.
 5. **Check.** `make smoke-prod SITE_URL=https://vilnacrm.com`, and `/version.json` names the commit.

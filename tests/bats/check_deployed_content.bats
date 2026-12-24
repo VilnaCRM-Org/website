@@ -109,6 +109,30 @@ check_site() {
   assert_output_contains '1 problem(s) at'
 }
 
+@test "refuses a page and a settings file above 2 MB" {
+  check_site '.["/en"].body += ("x" * 2000000)'
+  [ "$status" -eq 1 ]
+  assert_output_contains '::error::page /en: the answer is larger than 2 MB'
+  assert_output_contains '1 problem(s) at'
+  teardown
+  check_site '.["/layout/runtime-config.js"].body += ("x" * 2000000)'
+  [ "$status" -eq 1 ]
+  assert_output_contains '::error::/layout/runtime-config.js: the answer is larger than 2 MB'
+  assert_output_contains '1 problem(s) at'
+}
+
+@test "names a route that is no text, and does not hang on a page of unclosed tags" {
+  check_site '.["/en"].body |= sub("\"page\":\"/en\""; "\"page\":{\"toString\":1}")'
+  [ "$status" -eq 1 ]
+  assert_output_contains 'page /en: expected __NEXT_DATA__.page /en, got a value that is not text'
+  teardown
+  SECONDS=0
+  check_site '.["/en"].body = ("<script" * 250000)'
+  [ "$status" -eq 1 ]
+  [ "$SECONDS" -lt 15 ]
+  assert_output_contains 'page /en: expected __NEXT_DATA__.page /en, got <none>'
+}
+
 @test "a redirect is not the page" {
   check_site '.["/en"] = {status: 301, headers: {location: "/"}}'
   [ "$status" -eq 1 ]

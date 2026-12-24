@@ -139,7 +139,7 @@ verify_security_headers
 
 ## The live site against the policy
 
-Compared on 2026-12-23 ([snapshot](header-snapshot-2026-12.md)) with `config/security-headers.json`
+Compared on 2026-12-23 and 2026-12-24 ([snapshot](header-snapshot-2026-12.md)) with `config/security-headers.json`
 and `config/serving-policy.json`. The six security headers have no difference, on any path or host.
 All others, with the decision:
 
@@ -156,6 +156,12 @@ All others, with the decision:
 - **No `last-modified` on the pages.** Wanted: the gateway removes it
   ([who sets what](cdn-cache-strategy.md#who-sets-what)).
 - **`accept-ranges: bytes` on the 404s.** Accepted: the server adds it, and it has no effect here.
+- **`alt-svc: h3=":443"`.** Accepted. Cloudflare adds it: it offers HTTP/3 on the same host.
+- **`nel` and `report-to`.** _A decision for the owner; nothing is changed._ Cloudflare adds both. They
+  let a browser that supports them report a failed request to our site to `a.nel.cloudflare.com`, for
+  7 days after a visit. `success_fraction` is 0, so successful requests are not reported. Such a
+  report goes from the visitor to Cloudflare, not to us. To stop it, switch off Network Error Logging
+  in the Cloudflare zone, which belongs to the platform.
 - **`server`, `cf-cache-status`, `cf-ray`, `age` and `vary`.** Accepted: they come from Cloudflare or
   from the compression, and name no version of our server.
 

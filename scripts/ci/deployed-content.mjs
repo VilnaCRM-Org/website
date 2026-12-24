@@ -6,6 +6,9 @@ export const NEUTRAL_API_URL = 'http://runtime-config-not-rendered.invalid/graph
 /** The file that the chart mounts; its script fills the `runtime-config` block (ADR 0018). */
 export const SETTINGS_PATH = '/layout/runtime-config.js';
 
+/** A page or settings file above this size is refused before anything reads it. */
+export const MAX_BODY_BYTES = 2_000_000;
+
 const MAIN_LANGUAGE = 'uk';
 const OFFLINE = '/offline';
 
@@ -36,8 +39,45 @@ export function printable(text) {
   );
 }
 
+/** The body of an answer as text, or nothing when it is larger than `limit`; then reading stops. */
+export async function readBody(stream, limit = MAX_BODY_BYTES) {
+  const parts = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    size += chunk.length;
+    if (size > limit) {
+      return undefined;
+    }
+    parts.push(chunk);
+  }
+  return Buffer.concat(parts).toString('utf8');
+}
+
+/** Every opening tag `name` of `html`, in one pass, so that a broken page costs no more time. */
+function* openingTags(html, name) {
+  let start = html.indexOf(`<${name}`);
+  while (start !== -1) {
+    const end = html.indexOf('>', start);
+    if (end === -1) {
+      return;
+    }
+    yield { tag: html.slice(start, end), end: end + 1 };
+    start = html.indexOf(`<${name}`, end);
+  }
+}
+
+function attributeOf(tag, name) {
+  return new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
+}
+
 function blockOf(html, id) {
-  return new RegExp(`<script\\b[^>]*\\bid="${id}"[^>]*>([\\s\\S]*?)</script>`).exec(html)?.[1];
+  for (const { tag, end } of openingTags(html, 'script')) {
+    if (attributeOf(tag, 'id') === id) {
+      const close = html.indexOf('</script>', end);
+      return close === -1 ? undefined : html.slice(end, close);
+    }
+  }
+  return undefined;
 }
 
 function parseJson(text) {
@@ -50,13 +90,16 @@ function parseJson(text) {
 
 /** What is wrong with the language and the route that `html` names; empty when both are right. */
 export function markerProblems({ lang, page }, html) {
-  const servedLang = /<html\b[^>]*\blang="([^"]*)"/.exec(html)?.[1];
+  const [root] = openingTags(html, 'html');
+  const servedLang = root && attributeOf(root.tag, 'lang');
   const servedPage = parseJson(blockOf(html, '__NEXT_DATA__'))?.page;
+  const served =
+    servedPage === undefined || typeof servedPage === 'string'
+      ? printable(servedPage)
+      : 'a value that is not text';
   return [
     ...(servedLang === lang ? [] : [`expected <html lang> ${lang}, got ${printable(servedLang)}`]),
-    ...(servedPage === page
-      ? []
-      : [`expected __NEXT_DATA__.page ${page}, got ${printable(servedPage)}`]),
+    ...(servedPage === page ? [] : [`expected __NEXT_DATA__.page ${page}, got ${served}`]),
   ];
 }
 

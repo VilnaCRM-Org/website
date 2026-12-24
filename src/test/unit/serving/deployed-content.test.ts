@@ -8,8 +8,10 @@ import {
   expectedPages,
   languageOf,
   markerProblems,
+  MAX_BODY_BYTES,
   NEUTRAL_API_URL,
   printable,
+  readBody,
   SETTINGS_PATH,
   settingsProblems,
 } from '../../../../scripts/ci/deployed-content.mjs';
@@ -61,11 +63,63 @@ describe('markerProblems', () => {
     ['no document', ''],
     ['data that is not JSON', '<html><script id="__NEXT_DATA__">{</script></html>'],
     ['data that is null', '<html><script id="__NEXT_DATA__">null</script></html>'],
+    ['a block that is never closed', '<html><script id="__NEXT_DATA__">{"page":"/"}'],
+    ['a tag that is never closed', '<html><script id="__NEXT_DATA__"'],
   ])('reports missing markers: %s', (_, html) => {
     expect(markerProblems({ lang: 'uk', page: '/' }, html)).toEqual([
       'expected <html lang> uk, got <none>',
       'expected __NEXT_DATA__.page /, got <none>',
     ]);
+  });
+});
+
+describe('a page that is made to break the check', () => {
+  test.each(['{"toString":1}', '["/"]', '7', 'null'])('a route that is no text: %s', value => {
+    const html: string = page('uk', '/').replace('{"page":"/"}', `{"page":${value}}`);
+
+    expect(markerProblems({ lang: 'uk', page: '/' }, html)).toEqual([
+      'expected __NEXT_DATA__.page /, got a value that is not text',
+    ]);
+  });
+
+  test.each(['<script', '<html', '<script id="', '<script id="x">', '<html lang="'])(
+    'the largest page full of %s is read in linear time',
+    part => {
+      const html: string = part.repeat(MAX_BODY_BYTES / part.length);
+      const start: number = performance.now();
+
+      expect(markerProblems({ lang: 'uk', page: '/' }, html)).toHaveLength(2);
+      expect(settingsProblems(html, html)).toEqual(['no runtime-config block']);
+      expect(performance.now() - start).toBeLessThan(2000);
+    }
+  );
+});
+
+describe('readBody', () => {
+  const bytes = (text: string): Uint8Array => Buffer.from(text);
+
+  test('joins the parts, also in the middle of a letter', async () => {
+    const [first, ...rest] = bytes('їжак');
+
+    await expect(readBody([Uint8Array.of(first as number), Uint8Array.from(rest)])).resolves.toBe(
+      'їжак'
+    );
+    await expect(readBody([])).resolves.toBe('');
+  });
+
+  test('refuses an answer above the limit and reads no further', async () => {
+    const read: string[] = [];
+    const parts = function* partsOf(): Generator<Uint8Array> {
+      for (const text of ['ab', 'cd', 'ef']) {
+        read.push(text);
+        yield bytes(text);
+      }
+    };
+
+    await expect(readBody(parts(), 6)).resolves.toBe('abcdef');
+    read.length = 0;
+    await expect(readBody(parts(), 3)).resolves.toBeUndefined();
+    expect(read).toEqual(['ab', 'cd']);
   });
 });
 

@@ -485,7 +485,9 @@ which suites pass on the deployed site.
   ([why](runbooks/monitoring.md#how-our-checks-name-themselves)).
 
 These stay on the local image: the visual suite, whose baselines show the open sign-up form and a
-schema with the address of the mock, and every spec that uses the form, a mock or the API.
+schema with the address of the mock, and every spec that uses the form, a mock or the API. So do two
+Swagger tests, `should display main Swagger UI components` and `should handle authorization modal`:
+they need the authorize button, and the page hides it while sign-up is closed, as it is on test.
 
 #### The content check
 
@@ -666,6 +668,19 @@ or dependency that blocks it.
 - **T19.7.11.** Void in the greenfield build; not planned. _Owner or dependency:_ None.
 
 Also open: the gaps against the org workflows (above).
+
+Left out of the other stories of epic E19:
+
+- **S19.2.** The platform defaults of the local host name `website.localhost` and the Tilt wiring.
+  _Owner or dependency:_ The local platform (org S10.1 and S10.3).
+- **S19.8a and S19.8b.** The flag client and the move of the flags to the runtime settings.
+  _Owner or dependency:_ There is no flags service. The sign-up switch is a runtime setting instead.
+- **S19.12.** The browser test for a CSP that blocks the sign-up or the analytics script. _Owner or
+  dependency:_ The first `script-src` or `connect-src` ([open](security-headers.md#open)).
+- **S19.13, T19.13.4.** The parity trace, row by row, against the old AWS site. _Owner or
+  dependency:_ This repository; not written yet.
+- **S19.14, S19.15 and S19.16.** Shadow canary, experiments, and speed. _Owner or dependency:_ Later
+  phases; they are proposals to the org plan.
 
 ## Running it locally
 

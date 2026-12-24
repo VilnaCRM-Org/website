@@ -12,12 +12,15 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   expectedPages,
   markerProblems,
+  MAX_BODY_BYTES,
   printable,
+  readBody,
   SETTINGS_PATH,
   settingsProblems,
 } from './deployed-content.mjs';
 
 const REQUEST_TIMEOUT_MS = 20_000;
+const TOO_LARGE = `the answer is larger than ${MAX_BODY_BYTES / 1_000_000} MB`;
 
 const base = (process.argv[2] ?? '').replace(/\/$/, '');
 if (process.argv.length !== 3 || !/^https?:\/\/[^/]/.test(base)) {
@@ -39,7 +42,10 @@ if (name === undefined) {
   throw new Error('site-probe.sh does not name our checks');
 }
 
-/** One GET. A redirect is not followed: a page must answer at its own address. */
+/**
+ * One GET; `body` is undefined when the answer is too large. A redirect is not followed: a page must
+ * answer at its own address.
+ */
 async function get(path) {
   try {
     const response = await fetch(base + path, {
@@ -50,7 +56,7 @@ async function get(path) {
     const answeredBy = ['cf-mitigated', 'server', 'cf-ray']
       .map(header => `${header}: ${printable(response.headers.get(header))}`)
       .join(', ');
-    return { status: response.status, body: await response.text(), answeredBy };
+    return { status: response.status, body: await readBody(response.body ?? []), answeredBy };
   } catch (error) {
     return { status: 0, body: '', answeredBy: printable(error.cause?.code ?? error.name) };
   }
@@ -81,16 +87,22 @@ if (pages.length === 0) {
 
 // 404: nothing is mounted, and the block of the page itself must hold the settings.
 const settings = await getAccepted(SETTINGS_PATH, [200, 404]);
-const settingsKnown = settings.status === 200 || settings.status === 404;
-if (!settingsKnown) {
+const script = settings.status === 404 ? '' : settings.body;
+const settingsKnown = [200, 404].includes(settings.status) && script !== undefined;
+if (settings.status !== 200 && settings.status !== 404) {
   fail(`${SETTINGS_PATH}: expected 200 or 404, got ${settings.status} (${settings.answeredBy})`);
+} else if (!settingsKnown) {
+  fail(`${SETTINGS_PATH}: ${TOO_LARGE}`);
 }
-const script = settings.status === 200 ? settings.body : '';
 
 for (const expected of pages) {
   const { status, body, answeredBy } = await getAccepted(expected.path, [200]);
   if (status !== 200) {
     fail(`page ${expected.path}: expected 200, got ${status} (${answeredBy})`);
+    continue;
+  }
+  if (body === undefined) {
+    fail(`page ${expected.path}: ${TOO_LARGE}`);
     continue;
   }
   const problems = [

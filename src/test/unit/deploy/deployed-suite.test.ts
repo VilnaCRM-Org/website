@@ -11,8 +11,11 @@ const ROOT: string = path.resolve(__dirname, '../../../..');
 const TAG: string = '@deployed';
 
 /** Mocks, requests of the spec itself, and everything that submits a form or calls the API. */
-const FORBIDDEN: RegExp =
+const SENDS: RegExp =
   /\.(route|routeFromHAR|fulfill|post|put|patch|delete|fetch)\(|\bfetch\(|execute|fillForm|try it out|submit|sign_up\.form\.button/i;
+/** The authorize button of Swagger, which a site with sign-up closed does not have. */
+const AUTHORIZES: RegExp = /authorize_?button|button\.authorize|swaggerAuthorizeDialog/i;
+const FORBIDDEN: RegExp = new RegExp(`${SENDS.source}|${AUTHORIZES.source}`, 'i');
 
 type TaggedBlock = { name: string; text: string };
 
@@ -29,7 +32,29 @@ function read(file: string): string {
   return fs.readFileSync(path.join(ROOT, file), 'utf8');
 }
 
-/** The calls `test(…)` and `test.describe(…)` of a spec whose options carry the tag. */
+/** The text of a call without the comments inside it; `getText` starts after those in front. */
+function codeOf(node: ts.Node): string {
+  return node.getText().replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+}
+
+/** The hooks of the blocks around a test: they run with it, although the tag is on the test. */
+function hooksAround(node: ts.Node): string {
+  const hooks: string[] = [];
+  ts.findAncestor(node.parent, parent => {
+    if (ts.isBlock(parent) || ts.isSourceFile(parent)) {
+      hooks.push(
+        ...parent.statements.map(codeOf).filter(code => /^test\.(before|after)/.test(code))
+      );
+    }
+    return false;
+  });
+  return hooks.join('\n');
+}
+
+/**
+ * The calls `test(…)` and `test.describe(…)` of a spec whose options carry the tag, with the hooks
+ * that run for them.
+ */
 function taggedBlocks(file: string, text: string): TaggedBlock[] {
   const source: ts.SourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const blocks: TaggedBlock[] = [];
@@ -38,8 +63,7 @@ function taggedBlocks(file: string, text: string): TaggedBlock[] {
       ? node.arguments[1]
       : undefined;
     if (options && ts.isObjectLiteralExpression(options) && options.getText().includes(TAG)) {
-      // `getText` starts after the comments in front of the call; those inside it are removed.
-      const code: string = node.getText().replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      const code: string = `${codeOf(node)}\n${hooksAround(node)}`;
       blocks.push({ name: `${file}: ${node.getText().split('\n')[0]}`, text: code });
     }
     ts.forEachChild(node, visit);
@@ -59,9 +83,12 @@ describe('specs for a deployed site', () => {
     expect(TAGGED).toHaveLength(written);
   });
 
-  test.each(TAGGED.map(({ name, text }) => [name, text]))('%s sends nothing', (_, text) => {
-    expect(text).not.toMatch(FORBIDDEN);
-  });
+  test.each(TAGGED.map(({ name, text }) => [name, text]))(
+    '%s sends nothing and needs no open sign-up',
+    (_, text) => {
+      expect(text).not.toMatch(FORBIDDEN);
+    }
+  );
 
   test('the sign-up form, the API calls and the mocked specs carry no tag', () => {
     const closed: string[] = [
@@ -76,9 +103,24 @@ describe('specs for a deployed site', () => {
     ['a mock', "await page.route('**', route => route.abort());"],
     ['an executed operation', 'await page.locator(\'button:has-text("Execute")\').click();'],
     ['a request of the spec', "await request.post('/graphql');"],
+    ['the authorize button of the page', 'await elements.authorizeButton.first().click();'],
+    ['the authorize button by its class', "await page.locator('button.authorize').click();"],
   ])('finds %s in a tagged spec', (_, statement) => {
     const spec: string = `test('x', { tag: '${TAG}' }, async ({ page }) => { ${statement} });`;
 
     expect(taggedBlocks('x.spec.ts', spec)[0]?.text).toMatch(FORBIDDEN);
+  });
+
+  test('finds a mock in a hook around a tagged test', () => {
+    const spec: string = `test.describe('d', () => {
+      test.beforeEach(async ({ page }) => { await page.route('**', route => route.abort()); });
+      test('x', { tag: '${TAG}' }, async ({ page }) => { await page.goto('/'); });
+    });`;
+
+    expect(taggedBlocks('x.spec.ts', spec)[0]?.text).toMatch(FORBIDDEN);
+  });
+
+  test('the authorize operation of the schema is no authorize button', () => {
+    expect("['healthCheck', 'authorize', 'token']").not.toMatch(FORBIDDEN);
   });
 });

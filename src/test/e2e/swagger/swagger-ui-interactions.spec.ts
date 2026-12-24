@@ -42,7 +42,8 @@ test.describe('Swagger UI Enhanced Interactions', () => {
       .waitFor({ state: 'visible', timeout: SWAGGER_READY_TIMEOUT });
   });
 
-  test('should handle authorization modal', { tag: '@deployed' }, async ({ page }) => {
+  // No tag: a site with sign-up closed, as the deployed ones, has no authorize button.
+  test('should handle authorization modal', async ({ page }) => {
     // Swagger is the heaviest page in the suite and this test also runs an axe
     // scan over it, so give it the slow-test budget rather than risk a timeout
     // flake on a loaded CI runner.

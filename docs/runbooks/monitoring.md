@@ -50,8 +50,8 @@ every thirty minutes and on `workflow_dispatch`. It probes the origin named by t
 `PRODUCTION_SITE_URL` repository variable when one is set, and otherwise the committed
 canonical origin `https://vilnacrm.com` — the one
 [`public/.well-known/security.txt`](../../public/.well-known/security.txt) publishes as
-`Canonical`. The uptime check is live without any repository configuration. It is the only
-scheduled probe of production in this repository.
+`Canonical`. The uptime check is live without any repository configuration; the variable is kept on
+purpose, as an override. It is the only scheduled probe of production in this repository.
 
 It is the external check that the platform plan asks for (FR-54), so it stays on GitHub and never
 moves into the cluster it watches. `tests/bats/uptime_alert.bats` runs the workflow's own steps
@@ -84,7 +84,9 @@ All our own requests to the public site send `User-Agent: vilna-website-check`. 
 home, [`scripts/ci/site-probe.sh`](../../scripts/ci/site-probe.sh), and these scripts use it:
 `uptime-check.sh`, `smoke-response-shape.sh`, `check-served-assets.sh`, `check-deployed-content.mjs`
 and `serving-release.sh`, with which `publish.yml` asks prod for its release. The
-[suites on a deployed site](../serving.md#the-suites-on-a-deployed-site) use it too.
+[suites on a deployed site](../serving.md#the-suites-on-a-deployed-site) use it too. Playwright and
+Memlab run a real Chrome and add the name at the end of its own user agent, so a rule must look for
+the name as a part of the value, not for the whole value.
 
 The name lets a reader of the access log, or a rule of the bot protection, tell our check from a
 stranger. Anyone can send the same name, so it proves nothing and must never open anything that is

@@ -43,6 +43,16 @@ The first six are exactly the ones of
 - `speculation-rules: "/cdn-cgi/speculation"` only on `vilnacrm.com` and `www`.
 - `http://vilnacrm.com/` answers 301 to `https`. The other two hosts were not asked over http.
 
+## Seen a day later
+
+The record of the first snapshot has no line for the next three headers, so nobody can say whether
+they were sent then. They were seen on 2026-12-24, on all three hosts, on `/` and on a missing page:
+
+- `alt-svc: h3=":443"; ma=86400`
+- `nel: {"report_to":"cf-nel","success_fraction":0.0,"max_age":604800}`
+- `report-to`, with the group `cf-nel`, `max_age` 604800 and one address at `a.nel.cloudflare.com`.
+  The token in that address is left out.
+
 ## Not sent
 
 `cross-origin-opener-policy`, `cross-origin-embedder-policy`, `cross-origin-resource-policy` and

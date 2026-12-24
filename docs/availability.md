@@ -114,6 +114,16 @@ platform (S36.6).
 - **RPO — zero.** The only state is the image, and it comes from `main`. Nothing is written at
   request time.
 
+Two values of the old AWS site have changed as well. The old ones come from its Terraform files:
+
+- **Answers while the origin is down (`stale-if-error`) — no window.** The old files set none either;
+  the old site had a second bucket in `eu-west-1`, which answered on a 500 or 502. Now Cloudflare
+  stores no page, so there is nothing to answer with. The window was planned for a CloudFront
+  distribution, which was never built.
+- **Old versions — no time limit set.** The old production bucket kept a replaced file for 365 days,
+  the test bucket for 1 day. Now every release is an image in GHCR, and neither this repository nor
+  `bootstrap-infrastructure` has a rule that deletes one.
+
 The recovery targets are commitments about the procedure, not measured service levels. No target for
 the response time is defined here, and the uptime check is the only signal that this repository
 has. The gaps — no production error telemetry until a Sentry DSN is set, one place from

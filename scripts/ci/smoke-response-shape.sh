@@ -147,9 +147,12 @@ report_gap() {
 }
 
 # Directives of X-Robots-Tag or of a robots meta tag, one per line on stdin and out: comma-split,
-# lower case, without the name of a crawler in front (`googlebot: noindex`).
+# lower case, without the name of a crawler in front (`googlebot: noindex`). The directives that
+# carry a value go first: the `none` of `max-image-preview:none` does not keep the page out.
 robots_directives() {
-  tr '[:upper:]' '[:lower:]' | tr ',' '\n' | sed 's/^[^:]*://; s/^[[:space:]]*//; s/[[:space:]]*$//'
+  tr '[:upper:]' '[:lower:]' | tr ',' '\n' |
+    sed -E '/^([^:]*:)?[[:space:]]*(max-image-preview|max-snippet|max-video-preview|unavailable_after)[[:space:]]*:/d' |
+    sed 's/^[^:]*://; s/^[[:space:]]*//; s/[[:space:]]*$//'
 }
 
 echo "Probing the negative path: ${url}"
@@ -299,7 +302,7 @@ for attempt in $(seq 1 "$SMOKE_ATTEMPTS"); do
   if [ "$root_status" = '200' ]; then
     # Bounded character class, not a hardcoded filename: the asset is content-hashed
     # per build. One live sample is enough.
-    asset_path="$(grep -oE '/_next/static/[A-Za-z0-9_./-]+\.(js|css)' "$root_body" | sort -u | head -n 1 || true)"
+    asset_path="$(grep -aoE '/_next/static/[A-Za-z0-9_./-]+\.(js|css)' "$root_body" | sort -u | head -n 1 || true)"
     [ -n "$asset_path" ] || break
     # `-I`: only the headers are graded here.
     asset_status="$(fetch_page "$asset_path" "$asset_head" -o /dev/null -I)"
@@ -342,12 +345,15 @@ fi
 if [ "$EXPECT_INDEXABLE" -eq 1 ]; then
   if [ "$root_status" != '200' ]; then
     report_failure "${base}/ returned ${root_status} instead of 200; cannot tell whether it may be indexed"
+  elif [ ! -s "$root_body" ]; then
+    report_failure "${base}/ returned 200 with an empty body; cannot tell whether it may be indexed"
   else
-    # Any attribute order, quoting and letter case, and a tag may span lines.
-    meta_directives="$(tr '\n' ' ' < "$root_body" |
-      grep -oiE '<meta[[:space:]][^>]*>' |
-      grep -iE "[[:space:]]name[[:space:]]*=[[:space:]]*[\"']?(robots|googlebot|bingbot)([\"'[:space:]/>])" |
-      sed -nE "s/.*[[:space:]]content[[:space:]]*=[[:space:]]*(\"([^\"]*)\"|'([^']*)'|([^[:space:]\"'>\/]+)).*/\2\3\4/Ip" |
+    # Any attribute order, quoting and letter case, and a tag may span lines. `-a`, the C locale and
+    # the NUL in `tr`: one byte that is no text must not hide the tag.
+    meta_directives="$(tr '\n\0' '  ' < "$root_body" |
+      LC_ALL=C grep -aoiE '<meta[[:space:]][^>]*>' |
+      LC_ALL=C grep -aiE "[[:space:]]name[[:space:]]*=[[:space:]]*[\"']?(robots|googlebot|bingbot)([\"'[:space:]/>])" |
+      LC_ALL=C sed -nE "s/.*[[:space:]]content[[:space:]]*=[[:space:]]*(\"([^\"]*)\"|'([^']*)'|([^[:space:]\"'>\/]+)).*/\2\3\4/Ip" |
       robots_directives || true)"
     header_directives="$(header_values 'x-robots-tag' "$root_head" | robots_directives)"
     blocked_by=''
