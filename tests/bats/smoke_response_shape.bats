@@ -34,6 +34,8 @@ teardown() {
 start_origin() {
   cat > "$ORIGIN_CONFIG"
 
+  # Emptied here: the background job can be too late, and an old PORT= line would be read below.
+  : > "$ORIGIN_LOG"
   node "$PROJECT_ROOT/tests/bats/fixtures/smoke-origin.mjs" "$ORIGIN_CONFIG" \
     > "$ORIGIN_LOG" 2>&1 &
   ORIGIN_PID=$!
