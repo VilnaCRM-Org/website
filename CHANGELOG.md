@@ -1,3 +1,12 @@
+# [1.11.0](https://github.com/VilnaCRM-Org/website/compare/v1.10.0...v1.11.0) (2026-12-24)
+
+
+### Features
+
+* **#546:** name our site checks and retire the AWS path ([#606](https://github.com/VilnaCRM-Org/website/issues/606)) ([89bf749](https://github.com/VilnaCRM-Org/website/commit/89bf74956a7945b86b9dd5d1ad72cdda4920cecd)), closes [#546](https://github.com/VilnaCRM-Org/website/issues/546)
+
+
+
 # [1.10.0](https://github.com/VilnaCRM-Org/website/compare/v1.9.0...v1.10.0) (2026-12-23)
 
 
@@ -79,15 +88,6 @@
 ### Features
 
 * **deps:** bump the all-deps group across 1 directory with 70 updates ([#269](https://github.com/VilnaCRM-Org/website/issues/269)) ([895dd26](https://github.com/VilnaCRM-Org/website/commit/895dd26aef1ce1a00364334b8121294dea1dec9d))
-
-
-
-## [0.2.13](https://github.com/VilnaCRM-Org/website/compare/v0.2.12...v0.2.13) (2025-12-17)
-
-
-### Bug Fixes
-
-* add home navigation via navbar logo ([#265](https://github.com/VilnaCRM-Org/website/issues/265)) ([40dd08a](https://github.com/VilnaCRM-Org/website/commit/40dd08a01d41b678b20f42b5e8854710f5dac145))
 
 
 
