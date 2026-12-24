@@ -2,8 +2,8 @@
 
 What keeps the public website up, what can take it down, how long each failure is
 allowed to last, and who owns each piece (issue #329). This is the posture the runbooks
-act on; it records targets, not measurements — the site has no traffic-derived SLO yet,
-and the detection window below is the honest ceiling on every recovery time.
+act on; it records targets, not measurements. The one availability target is
+[99.5 % a month](#availability-target), and today it cannot be measured well.
 
 ## Topology
 
@@ -46,7 +46,8 @@ the runbook that handles it.
 healthy pod.
 
 - Detected by `uptime-check.yml` every 30 minutes (`/`, `/swagger`, the 404 with its headers, and
-  the cache classes), which files the `uptime-alert` issue.
+  the cache classes), which files the `uptime-alert` issue. GitHub starts it much more rarely
+  ([below](#availability-target)).
 - Recovered in `bootstrap-infrastructure`; nothing in this repository can restore it.
 
 **The release is wrong** — a page, a route or a header is broken.
@@ -72,10 +73,40 @@ healthy pod.
 A configuration that the server cannot read stops it at the start. The new pod then never becomes
 ready, and the old ones go on serving.
 
+## Availability target
+
+**`https://vilnacrm.com` is up 99.5 % of a calendar month** (S19.13; the owner may change it). That
+allows about 3 hours and 36 minutes of downtime in a month of 30 days. The figure is the share
+of green scheduled runs of `uptime-check.yml` in that month, in UTC:
+
+```bash
+month=2027-01
+gh run list -R VilnaCRM-Org/website --workflow uptime-check.yml --event schedule \
+  --limit 1000 --json conclusion,createdAt --jq "map(select(.createdAt | startswith(\"$month\")))
+    | {runs: length, green: (map(select(.conclusion == \"success\")) | length)}
+    | . + {percent: (if .runs > 0 then 100 * .green / .runs else null end)}"
+```
+
+**Read the number with care:**
+
+- **There are too few runs.** The schedule asks for 48 a day; from 1 to 23 December 2026 GitHub
+  started 62 in all, 1 to 6 a day. With 200 runs a month one red run is already 0.5 %. Below that,
+  write "not measurable" and list the outages of the `uptime-alert` issues instead.
+- **A red run is not always an outage.** Cloudflare can refuse GitHub's runners with 403 while
+  visitors get the site (issue #549). A run also fails for a wrong header. Read the log, and count
+  only the runs in which the site itself was wrong.
+- **A green run says nothing about the time between two runs.** An outage of some hours can stay
+  unseen.
+- **December 2026 does not count.** The public address showed a holding page until the first serve on
+  2026-12-23.
+
+A number that can be trusted needs a probe that runs often and is not refused. That is work of the
+platform (S36.6).
+
 ## Recovery targets
 
-- **Detection, any failure — at most 30 minutes** by the uptime check, sooner when the canary sees
-  it.
+- **Detection, any failure — 30 minutes by plan.** In December 2026 hours lay between two scheduled
+  runs, so do not rely on it. The canary sees a bad release sooner.
 - **RTO, bad release — the time of one Service rollback.** The platform estimates 11 to 22 minutes.
   Nobody has measured it on prod yet.
 - **RTO, outage of the platform — owned by `bootstrap-infrastructure`.** This repository can only
@@ -83,9 +114,9 @@ ready, and the old ones go on serving.
 - **RPO — zero.** The only state is the image, and it comes from `main`. Nothing is written at
   request time.
 
-The targets are commitments about the procedure, not measured service levels: no
-error-rate or latency SLO is defined here, and the uptime check is the only signal that this
-repository has. The gaps — no production error telemetry until a Sentry DSN is set, one place from
+The recovery targets are commitments about the procedure, not measured service levels. No target for
+the response time is defined here, and the uptime check is the only signal that this repository
+has. The gaps — no production error telemetry until a Sentry DSN is set, one place from
 which the check runs — are in the [monitoring runbook](runbooks/monitoring.md#known-gaps).
 
 ## Redundancy
@@ -100,7 +131,8 @@ which the check runs — are in the [monitoring runbook](runbooks/monitoring.md#
 
 ## Related
 
-- [Deployment and rollback runbook](deployment-runbook.md) — the procedures.
+- [Releases and rollbacks](runbooks/release.md) and the
+  [deployment runbook](deployment-runbook.md) — the procedures.
 - [Monitoring runbook](runbooks/monitoring.md) and
   [incident response runbook](runbooks/incident-response.md) — the alerts and the
   response.

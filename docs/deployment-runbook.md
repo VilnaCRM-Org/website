@@ -90,7 +90,7 @@ has to act.
    `hold-prod` in this repository first.
 3. Run `make smoke-prod` and `make check-served-assets`, and compare `/version.json`.
 
-[First serve](runbooks/first-serve.md#go-back) has the details and the estimated time.
+[Releases and rollbacks](runbooks/release.md#roll-back) has all steps and the expected time.
 
 **Then repair `main`.** Revert the bad commit in a pull request, so that the next release does not
 bring it back. Never edit `deploy/chart/release.yaml` by hand; a check refuses it.

@@ -140,6 +140,31 @@ minutes. During the canary the cluster compares the new release with the old one
 is worse ([Rollout](../helm-chart.md#rollout)). `make smoke-prod SITE_URL=…` is the check by hand
 ([deployment runbook](../deployment-runbook.md#smoke-test)).
 
+### The alarms of the old AWS site
+
+What each alarm of the old delivery path became. **"Platform"** is `bootstrap-infrastructure`. Its
+alert rules count in the cluster and are evaluated, but
+[nobody gets a message from them yet][who-sees]. "Open" is the story that would bring the alert back.
+
+- `cloudfront-5xx-errors-alarm`: platform, `ErrorBudgetBurnFast` and `ErrorBudgetBurnSlow`.
+- `cloudfront-origin-latency-alarm`: only the canary looks at the response time. Open: S36.11.
+- `cloudfront-requests-flood-alarm` and `cloudfront-requests-anomaly-detection`: none. Open: S36.11.
+- `wafv2-country-blocked-requests`: none, because no country is blocked. Open: S36.8, S36.11.
+- `wafv2-high-rate-blocked-requests`, `wafv2-scanning-alarm`, `wafv2-bots-alarm` and
+  `wafv2-blocked-requests-anomaly-detection`: none. Cloudflare blocks by its own rules, and nothing
+  tells us about it. Open: S36.7, S36.8, S36.11.
+- `heartbeat-canary-2xx`: `uptime-check.yml` with the issue `uptime-alert`.
+- The S3 notices of a deleted object or a changed access list, and `s3-objects-anomaly-detection`:
+  not needed. The files are inside a signed image, and nobody can change them in place.
+- `s3-requests-anomaly-detection` and `s3-4xx-errors-anomaly-detection`: none, because there is no
+  bucket. Open for the traffic of the site: S36.11.
+- `cloudfront-staging-5xx-errors-alarm` and `cloudfront-staging-origin-latency-alarm`: gone with the
+  staging site. The canary of each release checks both.
+- The `lambda-s3-*` and `lambda-reports-*` alarms: gone with the functions. A failed publish files a
+  `ci-alert` issue.
+
+[who-sees]: https://github.com/VilnaCRM-Org/bootstrap-infrastructure/blob/main/docs/observability.md#who-sees-an-alert
+
 ## CI health and the release ledger
 
 ### `ci-health-alerts.yml`
@@ -288,8 +313,9 @@ this gate (`docs/runtime-config.md`, T19.1.6).
 - **One vantage point.** The uptime check runs on a GitHub-hosted runner. A regional CDN
   fault it cannot see, a GitHub Actions outage, or a delayed schedule (GitHub does not
   guarantee cron timing under load) each read as silence rather than as an alert.
-- **Thirty-minute detection window** at best, and no check of prod from here right after a release —
-  `make smoke-prod` has to be run by hand.
+- **The schedule is not kept.** It asks for a run every 30 minutes; in December 2026 GitHub started
+  1 to 6 a day ([what that means for the target](../availability.md#availability-target)). And no
+  check of prod starts from here right after a release: run `make smoke-prod` by hand.
 - **The values of the security headers are not checked on the public site.** The uptime check reads
   their names on the 404. The values are compared on the built image before a release
   (`make lint-headers-live`), and by hand on the public site with

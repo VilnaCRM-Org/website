@@ -8,11 +8,12 @@ alert lands, and what to do when one does (issue #336).
   gaps that are not covered at all.
 - [Incident response](incident-response.md) — the procedure when the uptime incident issue
   opens, or a human reports the site down: confirm, classify, mitigate, verify, record.
+- [Releases and rollbacks](release.md) — how a commit reaches prod, how to stop it and how to go
+  back.
 - [First serve on the clusters](first-serve.md) — the checklist before `vilnacrm.com` leaves the
-  holding page, the check of pages and files, and the way back. It also covers a rollback on the
-  clusters.
-- [Deployment and rollback](../deployment-runbook.md) — the smoke test and the rollback
-  procedure. It predates this directory and stays where it is: the README already points
+  holding page, the check of pages and files, and the way back.
+- [Deployment and rollback](../deployment-runbook.md) — the smoke test and what its red lines
+  mean. It predates this directory and stays where it is: the README already points
   at it.
 - [Release and bot-push audit trail](../release-audit.md) — the ledger of every release
   and every automated push to `main`, and what it cannot prove.

@@ -614,10 +614,11 @@ with `Cache-Control: no-store`, because the promotion to prod reads the running 
   predecessor ([above](#the-predecessor-of-a-published-image)), and `release-pr.yml` compares it
   with the current release since bootstrap-infrastructure#884. Its input `allow-stale-predecessor`
   switches that off for an urgent fix. Retention also runs for local and manually staged builds.
-- **No promote yet.** `release-pr.yml` is on since 2026-12-23 and writes
-  `deploy/chart/release.yaml` through a pull request. It looks for published commits by
-  itself, so this repository has no release-trigger job (T19.7.10). `promote.yml` is on the org's
-  `main` too and has not promoted a release of the website yet.
+- **The release and the promotion live in the org.** `release-pr.yml` writes
+  `deploy/chart/release.yaml` through a pull request. It looks for published commits by itself, so
+  this repository has no release-trigger job (T19.7.10). `promote.yml` takes a release to prod since
+  2026-12-23; the first one has the tag `prod/20261223.1`
+  ([releases and rollbacks](runbooks/release.md)).
 - **Signing key.** The pinned workflow holds the public key and stops before it builds anything when
   the environment `publish` lacks the private key or its password. The first publish
   (2026-12-23) passed this check and failed later, in the build ([Platforms](#platforms)).
