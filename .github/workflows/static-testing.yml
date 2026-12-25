@@ -35,3 +35,4 @@ jobs:
 
       - name: Run all linters
         run: make lint
+
