@@ -32,11 +32,15 @@ is needed. ADR
 
 Every visitor's browser runs this script, so nobody writes it by hand:
 
-- The five settings are fixed and all required. The chart refuses any other key and a script in
-  `vilna-service.config`.
+- Five settings are required. One more, `flagsUrl`, is optional. The chart refuses any other key and
+  a script in `vilna-service.config`.
 - `graphqlApiUrl` and `tracePropagationTargets` must be `https` addresses in the zone of the
   environment, `sentryDsn` an address at `sentry.io`, and `analyticsId` a Google Analytics id.
 - The template encodes the values as JSON inside one JavaScript string.
+
+`flagsUrl` is the address of the feature-flag service ([`feature-flags.md`](feature-flags.md)). It
+must be empty or exactly `https://flags.vilnacrm.com` in prod and `https://flags.vilnacrmtest.com` in
+test. No environment sets it, so flags are off.
 
 `signUpEnabled` is left out on purpose. Without it the pages keep sign-up closed, and the chart
 refuses the key, so sign-up can open only through a reviewed change of the chart.
@@ -195,13 +199,17 @@ a failing uptime check files an alert.
 
 - **Values for a local cluster** (T19.5.1): with S19.2, because the site does not run on
   `*.localhost` yet and the local cluster (S10.1) does not exist.
-- **Preview values** (T19.5.7, T19.5.11): with S36.20, which builds the preview generator.
-- **`deploy/flags`** (T19.5.5): with S9.6, which writes `flags-lint`. The site reads no flag before
-  S19.8a.
+- **Preview values** (T19.5.7, T19.5.11): not planned. The [design of the previews](previews.md)
+  recommends a static host, which needs no chart.
+- **`deploy/flags`** (T19.5.5): done, as files that no service reads yet
+  ([feature flags](feature-flags.md)).
 - **Metrics** (T19.5.4): the server's own metrics would be public. The gateway series come with
   S36.6, the rules and templates with S7.4.
 - **Verify, shadow canary, Slack and dashboards** (T19.5.9): with S19.10, S36.17 and S36.19.
-- **Edge protection checks** (T19.5.10): with S36.7 and S36.8. Always Use HTTPS is S36.9.
+- **Edge protection checks** (T19.5.10): `make check-edge-protection EDGE_HOST=vilnacrm.com`
+  checks from outside the redirect to HTTPS, that the edge refuses TLS 1.1 and accepts TLS 1.2,
+  and HTTP/2. All passed on both hosts on 2026-12-26. The firewall and the limit of requests come
+  with S36.7 and S36.8.
 - **Raw-path refusal** (T19.5.12): a Cloudflare rule, together with S36.9.
 - **Rollout test and hostile requests through the gateway** (T19.5.2, T19.5.13): in S19.6 on the
   test cluster, before the first serve. They need the running edge.

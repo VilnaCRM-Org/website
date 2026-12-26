@@ -17,12 +17,16 @@ import { readRuntimeConfig } from '@/config/runtime/source';
 import type { RuntimeConfig } from '@/config/runtime/types';
 
 import launchConfig from '../../e2e/fixtures/launch-runtime-config.json';
+import { apiSource, cspCandidate } from '../../e2e/utils/csp';
 
 /**
  * The sign-up switch is no chart value: a page whose config has no such key keeps sign-up
  * closed (docs/runtime-config.md, "Sign-up switch").
  */
 const NOT_IN_CHART = { signUpEnabled: false };
+
+/** The chart offers the flags address, but no environment sets it, so flags are off. */
+const OPTIONAL_IN_CHART = { flagsUrl: '' };
 
 const REPO_ROOT: string = path.resolve(__dirname, '..', '..', '..', '..');
 
@@ -51,7 +55,7 @@ function readText(file: string): string {
 }
 
 interface ChartValues {
-  runtimeConfig: Omit<RuntimeConfig, 'signUpEnabled'>;
+  runtimeConfig: Omit<RuntimeConfig, 'signUpEnabled' | 'flagsUrl'>;
   'vilna-service': ServiceValues;
 }
 
@@ -113,14 +117,15 @@ describe('the runtime config of the chart', () => {
 
     runInPage(expectedScript(environment));
 
-    const settings: RuntimeConfig = { ...runtimeConfig, ...NOT_IN_CHART };
+    expect(runtimeConfig).not.toHaveProperty('flagsUrl');
+    const settings: RuntimeConfig = { ...runtimeConfig, ...NOT_IN_CHART, ...OPTIONAL_IN_CHART };
     expect(readRuntimeConfig()).toEqual(settings);
     expect(validateRuntimeConfig(settings)).toEqual(settings);
     expect(runtimeConfig.graphqlApiUrl).toBe(`https://api.${zone}/graphql`);
     expect(service.httpRoute.hostnames).toEqual([zone, `www.${zone}`]);
   });
 
-  it('offers exactly the settings that the site reads, without the sign-up switch', () => {
+  it('offers exactly the settings that the site reads, without the sign-up switch, and requires all but the flags address', () => {
     const schema = JSON.parse(readText('deploy/chart/values.schema.json')) as {
       properties: { runtimeConfig: { required: string[]; properties: Record<string, unknown> } };
     };
@@ -129,7 +134,9 @@ describe('the runtime config of the chart', () => {
       .sort();
 
     expect(Object.keys(schema.properties.runtimeConfig.properties).sort()).toEqual(fields);
-    expect([...schema.properties.runtimeConfig.required].sort()).toEqual(fields);
+    expect([...schema.properties.runtimeConfig.required].sort()).toEqual(
+      fields.filter(field => !(field in OPTIONAL_IN_CHART))
+    );
   });
 
   it('leaves the data block alone when the placeholder of the test stacks is served', () => {
@@ -253,10 +260,15 @@ describe('the route headers of the chart', () => {
     expect(headerSet(readValues('values.yaml'))).toEqual(securityHeaders);
   });
 
-  it('add only noindex in test', () => {
-    expect(headerSet(readValues('values-test.yaml'))).toEqual({
+  it('add only noindex and the policy that blocks nothing in test', () => {
+    const { runtimeConfig, 'vilna-service': service } = readChart('values-test.yaml');
+
+    // With an analytics id the policy would need more sources.
+    expect(runtimeConfig.analyticsId).toBe('');
+    expect(headerSet(service)).toEqual({
       ...securityHeaders,
       'x-robots-tag': 'noindex',
+      'content-security-policy-report-only': cspCandidate(apiSource(runtimeConfig.graphqlApiUrl)),
     });
   });
 

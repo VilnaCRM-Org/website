@@ -39,7 +39,7 @@ async function openDrawerAndNavigate(
   await expect(page).toHaveURL(expectedURL);
 }
 
-test.describe('Checking if the navigation links are working', { tag: '@deployed' }, () => {
+test.describe('Checking if the navigation links are working', { tag: ['@deployed', '@prod-safe'] }, () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
   });

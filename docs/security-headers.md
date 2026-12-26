@@ -54,10 +54,34 @@ of truth. Every other artifact is checked against it.
   be uninvited; `publickey-credentials-get` — no WebAuthn flow, and denying it stops a
   frame from silently invoking a credential ceremony.
 
-The `script-src` / `connect-src` half of the CSP (gtag, Sentry) is deliberately **not**
-in this policy — it is owned by the client-side hardening issue and needs its own
-rollout with report-only monitoring. Adding it here later is a value change in
-`config/security-headers.json`, in the baseline of the gate and in `deploy/chart/values.yaml`.
+The enforced CSP has no `script-src` and no `connect-src`. A policy with both exists, but it blocks
+nothing yet:
+
+### The stricter policy on test
+
+`vilnacrmtest.com` sends a second CSP as `Content-Security-Policy-Report-Only`. The browser blocks
+nothing; it writes to its console what the policy would block. Nothing collects these messages: there
+is no report address, so open the developer tools to read them.
+
+- [`config/csp-candidate.json`](../config/csp-candidate.json) holds the policy. The environment adds
+  the origin of its API to `connect-src`. A unit test compares the result with
+  `deploy/chart/values-test.yaml`.
+- `style-src` needs `'unsafe-inline'`: Emotion writes its styles into the page while it runs.
+- `script-src` needs no `'unsafe-eval'`: `src/config/env.ts` and `src/config/runtime/schema.ts`
+  stop zod from building code from strings.
+- With an analytics id the policy needs the sources under `analytics` and the hash of the inline
+  script of `@next/third-parties`, which changes with the id. With a Sentry address it needs that host
+  in `connect-src` and `blob:` in `worker-src`; with a flags address, that host in `connect-src`.
+  No environment has any of the three today.
+- `src/test/e2e/csp.spec.ts` **enforces** the policy in a real browser: every kind of page opens
+  and the sign-up works with nothing blocked. The same suite proves that a policy without the API
+  host or without the sources of analytics breaks them.
+
+**What stops us from enforcing it in prod.** Cloudflare adds an inline script to the HTML of prod, with
+a random id in each answer (seen on 2026-12-26; test has none). No hash can match it, so
+`script-src 'self'` would block it. First the owner decides in the Cloudflare zone whether that script
+goes away. Then the policy moves into `config/security-headers.json`, into the baseline of the gate
+and into `deploy/chart/values.yaml`.
 
 ## The gates
 
@@ -171,8 +195,8 @@ The old Terraform files had more headers. Nobody can check any more whether the 
 them, because the AWS accounts were emptied on 2026-12-11. Decisions:
 
 - **CSP with `default-src`, `img-src` and `connect-src`.** Not taken over: its `connect-src` did not
-  name the API host, so it would have blocked the sign-up. A full CSP is separate work
-  ([above](#the-policy)).
+  name the API host, so it would have blocked the sign-up. A new one is on test, as report only
+  ([above](#the-stricter-policy-on-test)).
 - **`Cross-Origin-Embedder-Policy: require-corp`.** Not sent. It would block every resource of
   another host that does not opt in, such as Google Analytics, and the site uses no feature that
   needs it.
@@ -185,12 +209,6 @@ them, because the AWS accounts were emptied on 2026-12-11. Decisions:
 - **HSTS of one year.** Replaced by two years.
 - **`Cache-Control: max-age=31536000` on every answer, pages too.** Replaced by the
   [cache classes](cdn-cache-strategy.md).
-
-### Open
-
-There is **no browser test for a CSP that blocks the sign-up or the analytics script**. Today the CSP
-has only `frame-ancestors`, which can block neither, and prod runs with the sign-up form closed. The
-test must come together with the first `script-src` or `connect-src`.
 
 ## Changing the policy
 

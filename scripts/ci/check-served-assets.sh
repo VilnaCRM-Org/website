@@ -10,6 +10,12 @@
 #
 # With a commit, /version.json must name it.
 #
+# With PAGES_URL, the pages and the build manifest come from that other site, and only the assets are
+# asked from <base-url>. So test can be asked for the files of the release that prod still serves:
+# an image must hold them, or an open page of that release breaks (S19.10).
+#
+# With ASSETS_OUT, the list of assets is written to that file, for `make drill-check-page` (S19.13).
+#
 # Usage: check-served-assets.sh <base-url> [<commit>]
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=site-probe.sh
@@ -26,6 +32,13 @@ if [ -n "$commit" ] && ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
   exit 2
 fi
 
+pages_base="${PAGES_URL:-$base}"
+pages_base="${pages_base%/}"
+if ! [[ "$pages_base" =~ ^https?://[^/]+$ ]]; then
+  echo "::error::PAGES_URL must be the address of a site, without a path"
+  exit 2
+fi
+
 routes_file="${ROUTES_FILE:-config/routes.json}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -36,14 +49,14 @@ fail() {
   failures=$((failures + 1))
 }
 
-# Saves the body and the headers of $1; prints the status, `000` when there is no answer. The exit
+# Saves the body and the headers of path $1 of site $2; prints the status, `000` when there is no answer. The exit
 # status of curl follows when the transfer failed, so a body that breaks off is never a plain `200`.
 # Who answered follows any other status.
 fetch() {
   local code rc=0
   : > "$work/headers"
   code="$(site_curl -s --max-time 20 --retry 2 --retry-connrefused -o "$work/body" -D "$work/headers" \
-    -w '%{http_code}' "$base$1" 2> /dev/null)" || rc=$?
+    -w '%{http_code}' "$2$1" 2> /dev/null)" || rc=$?
   code="${code:-000}"
   [ "$rc" -eq 0 ] || code="${code} (curl exit ${rc})"
   [ "${code%% *}" = 200 ] || code="${code} ($(site_answered_by "$work/headers"))"
@@ -57,7 +70,7 @@ routes="$(jq -r 'to_entries[] | if .key == "/offline" then .value else .key end'
 : > "$work/assets"
 while IFS= read -r route; do
   : > "$work/body"
-  status="$(fetch "$route")"
+  status="$(fetch "$route" "$pages_base")"
   if [ "$status" != 200 ]; then
     fail "page ${route}: expected 200, got ${status}"
     continue
@@ -75,7 +88,7 @@ while IFS= read -r manifest; do
   : > "$work/body"
   # A failure counts here too: the asset loop asks again and could get an answer, but it does not
   # collect the chunks that only the manifest names.
-  status="$(fetch "$manifest")"
+  status="$(fetch "$manifest" "$pages_base")"
   if [ "$status" != 200 ] || [ ! -s "$work/body" ]; then
     fail "build manifest ${manifest}: expected 200 and a body, got ${status}"
     continue
@@ -84,12 +97,13 @@ while IFS= read -r manifest; do
 done <<< "$manifests"
 
 assets="$(sort -u "$work/assets")"
+[ -z "${ASSETS_OUT:-}" ] || printf '%s\n' "$assets" > "$ASSETS_OUT"
 count=0
 while IFS= read -r asset; do
   [ -n "$asset" ] || continue
   count=$((count + 1))
   : > "$work/body"
-  status="$(fetch "$asset")"
+  status="$(fetch "$asset" "$base")"
   if [ "$status" != 200 ]; then
     fail "asset ${asset}: expected 200, got ${status}"
   elif [ ! -s "$work/body" ]; then
@@ -101,7 +115,7 @@ done <<< "$assets"
 
 if [ -n "$commit" ]; then
   : > "$work/body"
-  status="$(fetch /version.json)"
+  status="$(fetch /version.json "$base")"
   served="$(jq -r '.commit // empty' "$work/body" 2> /dev/null || true)"
   [ "$status" = 200 ] && [ "$served" = "$commit" ] ||
     fail "/version.json: expected commit ${commit}, got '${served:-<none>}' (status ${status})"
@@ -111,4 +125,4 @@ if [ "$failures" -gt 0 ]; then
   echo "${failures} problem(s) at ${base}: do not serve this release"
   exit 1
 fi
-echo "✓ ${base}: $(grep -c . <<< "$routes") pages and ${count} hashed assets answer"
+echo "✓ ${base}: $(grep -c . <<< "$routes") pages and ${count} hashed assets answer${PAGES_URL:+ (pages of ${pages_base})}"
