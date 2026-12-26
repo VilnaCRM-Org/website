@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 #
-# Contract coverage for .github/workflows/link-check.yml (issue #409).
+# Contract coverage for .github/workflows/link-check.yml (issue #409) and for the offline link
+# check, which is a step of static-testing.yml.
 #
 # The weekly `external` leg files a tracking issue with whatever lychee reports, so a
 # missing flag does not turn anything red -- it just buries the real findings. That is
@@ -12,8 +13,9 @@
 load './test_helper.bash'
 
 WORKFLOW_REL='.github/workflows/link-check.yml'
+STATIC_REL='.github/workflows/static-testing.yml'
 
-# Print the executable body of one top-level job. Job names sit at exactly two spaces of
+# Print the executable body of the top-level job $1 of the workflow $2. Job names sit at exactly two spaces of
 # indent, so the next such line ends the block; every key inside a job is indented further.
 #
 # Comment lines are stripped. The steps below assert on flags, and the `run:` blocks explain
@@ -21,22 +23,31 @@ WORKFLOW_REL='.github/workflows/link-check.yml'
 # passes even when the flag itself has been deleted. Dropping comments first is what keeps
 # these assertions non-vacuous.
 extract_job() {
-  local job="$1"
+  local job="$1" workflow="$2"
 
   awk -v header="  ${job}:" '
     $0 == header { inside = 1; next }
     inside && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { inside = 0 }
     inside && /^[[:space:]]*#/ { next }
     inside { print }
-  ' "$PROJECT_ROOT/$WORKFLOW_REL"
+  ' "$PROJECT_ROOT/$workflow"
+}
+
+# The offline check without the other steps of its job: from its name to the next step.
+extract_offline_step() {
+  extract_job static "$STATIC_REL" | awk '
+    /^      - / { inside = /- name: Check relative links and fragments \(offline\)$/ }
+    inside { print }
+  '
 }
 
 setup() {
   [ -f "$PROJECT_ROOT/$WORKFLOW_REL" ]
+  [ -f "$PROJECT_ROOT/$STATIC_REL" ]
   OFFLINE_JOB="$BATS_TEST_TMPDIR/offline.yml"
   EXTERNAL_JOB="$BATS_TEST_TMPDIR/external.yml"
-  extract_job offline >"$OFFLINE_JOB"
-  extract_job external >"$EXTERNAL_JOB"
+  extract_offline_step >"$OFFLINE_JOB"
+  extract_job external "$WORKFLOW_REL" >"$EXTERNAL_JOB"
 }
 
 @test "both link-check legs are extractable and non-empty" {
@@ -209,7 +220,7 @@ generate_with_routes() {
   [ "$status" -ne 0 ]
 }
 
-@test "a red weekly run reaches ci-health-alerts, whose filters drop the pull-request leg" {
+@test "a red weekly run reaches ci-health-alerts" {
   # The tracking step runs only when lychee itself fails, so a broken export build or remap
   # generator reddens the run without filing anything; the ci-alert issue is the only signal.
   run node -e '
@@ -227,5 +238,5 @@ generate_with_routes() {
     ].join("|"));
   ' "$PROJECT_ROOT"
   assert_success
-  [ "$output" = "true|main|pull_request,schedule|steps.lychee.outcome == 'failure'" ]
+  [ "$output" = "true|main|schedule|steps.lychee.outcome == 'failure'" ]
 }

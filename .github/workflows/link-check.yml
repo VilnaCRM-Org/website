@@ -1,13 +1,9 @@
 name: link check
 
+# The weekly check of external links. The relative links of a pull request are a step of
+# static-testing.yml.
+
 on:
-  pull_request:
-    # No paths filter: a PR that renames or deletes a link *target* (a doc,
-    # image, or asset referenced by Markdown) touches no .md file, yet can leave
-    # a dangling relative link. Run the offline check on every PR so those are
-    # caught too, not only PRs that edit Markdown.
-    branches:
-      - main
   schedule:
     - cron: '0 5 * * 1'
 
@@ -15,33 +11,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  offline:
-    # Blocking, deterministic PR leg: relative links + `#fragment` anchors only.
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Check relative links and fragments (offline)
-        run: |
-          # Scan only git-tracked Markdown so the cross-referencing docs
-          # (CLAUDE.md, AGENTS.md, .claude/skills/**) are covered while
-          # node_modules and build output are not. Offline mode skips external
-          # URLs, so a third party's outage can never flake this blocking leg.
-          # NUL-delimited read keeps paths containing spaces as single inputs.
-          mapfile -d '' markdown_files < <(git ls-files -z '*.md')
-          docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo \
-            lycheeverse/lychee@sha256:eaff3e0a13603c9a701accfcc84f44158bb77bf36ecfa4622b626056c3463892 \
-            --offline --include-fragments --no-progress -- "${markdown_files[@]}"
-
   external:
     # Advisory weekly leg: full external resolution over Markdown plus the built
     # HTML export; files/refreshes a tracking issue instead of blocking, because
@@ -107,7 +80,7 @@ jobs:
           # Deliberately NOT --fallback-extensions html: that also accepts `/offline`,
           # `/404` and `/index`, which the edge hard-404s.
           #
-          # The blocking `offline` leg above deliberately gets none of these flags: it has
+          # The offline check in static-testing.yml deliberately gets none of these flags: it has
           # no `out/` to resolve against, so it keeps rejecting root-relative Markdown links
           # outright and they never reach this leg in the first place.
           mapfile -t remap_rules <"$RUNNER_TEMP/lychee-remaps.txt"

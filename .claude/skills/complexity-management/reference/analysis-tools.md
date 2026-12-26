@@ -9,7 +9,7 @@ make lint-metrics
 Runs rust-code-analysis against `src/` using `config/metrics-policy.json`. It is
 host-only and deliberately kept out of `make lint` and the CI lint aggregate, so
 run it explicitly. CI runs the same policy through
-`.github/workflows/rust-code-analysis.yml`.
+`.github/workflows/static-testing.yml`.
 
 ## Full Quality Gate
 

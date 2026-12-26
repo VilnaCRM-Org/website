@@ -4,12 +4,10 @@ on:
   pull_request:
     branches:
       - main
+    # `ready_for_review` starts the audit that a draft does not get.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions: {}
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
 
 jobs:
   performance:
@@ -17,6 +15,12 @@ jobs:
     # booting and building the app; they are now independent matrix cells that
     # run in parallel, cutting the job's wall-clock roughly in half.
     name: lighthouse ${{ matrix.formFactor }}
+    # Per job, not per workflow: a rerun of an old draft run keeps its draft payload, so it must not
+    # cancel the audit of the ready pull request. The two matrix cells must not cancel each other.
+    # The price: a pull request that goes back to draft lets its last audit run to the end.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft && 'draft' || 'ready' }}-${{ matrix.formFactor }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -32,6 +36,16 @@ jobs:
         formFactor: [desktop, mobile]
 
     steps:
+      # config/main-ruleset.json lists both checks as required. Once an admin applies it, a skipped
+      # job would count as passed, and that result would still stand for some minutes after the pull
+      # request becomes ready. So a draft fails here at once, and `ready_for_review` starts the real
+      # audit.
+      - name: Refuse a draft
+        if: github.event.pull_request.draft
+        run: |
+          echo '::error::Lighthouse runs when the pull request is ready for review. This is expected on a draft.'
+          exit 1
+
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -9,7 +9,7 @@ policy files, and the guidance below apply once #224 lands.
 single source of truth — read it for the current numbers rather than memorizing them. It
 is validated against `config/metrics-policy.schema.json`, mirrors the CRM sister repo's
 strict budgets, and is applied identically by the local target `make lint-metrics` and the
-CI workflow `.github/workflows/rust-code-analysis.yml`. This gate is delivered by issue
+CI workflow `.github/workflows/static-testing.yml`. This gate is delivered by issue
 #224.
 
 Do not lower a threshold, exclude a file, or suppress a metric to pass a feature branch.

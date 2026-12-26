@@ -23,6 +23,9 @@ on:
       # CI-health tracking issue and the next green one closes it.
       - load testing
       - memory leak testing
+      # The Bats suite over the Makefile, the CI scripts and the workflows. Nightly and by hand
+      # since issue #949 of bootstrap-infrastructure, no longer on pull requests.
+      - bats testing
       # The suites against the deployed test site (S19.10). Started by hand, and
       # listed because they use the local playwright-image composite.
       - deployed site suites
@@ -44,8 +47,7 @@ on:
       # (the lychee step is continue-on-error and files its own tracking issue),
       # so red means the leg itself broke: the export did not build or the
       # route remaps could not be derived. Its tracking step never runs in
-      # that case, so without an entry here the break would reach nobody. The
-      # offline pull_request leg is excluded by the branches filter below.
+      # that case, so without an entry here the break would reach nobody.
       - link check
       # The image and chart publish (#586). It runs only on push to main, so a
       # failed build, signature, push or smoke test would leave main without a
@@ -145,7 +147,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       # The alert logic lives in a script rather than inline `run:` blocks so it
-      # can be driven at PR time against a stubbed gh. Sparse checkout keeps this
+      # can be driven by the Bats suite with a stubbed gh. Sparse checkout keeps this
       # to one file and persists no credentials. Unlike release-audit.yml there
       # is deliberately no `ref: main`: workflow_run and schedule already resolve
       # to the default branch, and a workflow_dispatch from a branch must run
@@ -162,8 +164,8 @@ jobs:
       # with ${{ }} inside a run: block -- a workflow name is repository data,
       # but the discipline is the same one every other alerting workflow keeps.
       # A job that reaches its timeout-minutes ends the run as `cancelled`, not
-      # `timed_out`, so a nightly load or leak run that hit its limit would
-      # otherwise alert nobody. A scheduled run of those two is only ever cancelled
+      # `timed_out`, so a nightly load, leak or Bats run that hit its limit would
+      # otherwise alert nobody. A scheduled run of those three is only ever cancelled
       # by its limit (their concurrency never cancels a run), so it counts as red. The same holds
       # for `dev image cache` on a push to main: it writes the layer cache, and a run cut
       # off by a slow mirror would leave every pull request building cold.
@@ -176,7 +178,7 @@ jobs:
           (github.event.workflow_run.conclusion == 'cancelled' &&
           (github.event.workflow_run.event == 'schedule' ||
           github.event.workflow_run.event == 'push') &&
-          contains(fromJSON('["load testing","memory leak testing","dev image cache"]'), github.event.workflow_run.name)))
+          contains(fromJSON('["load testing","memory leak testing","bats testing","dev image cache"]'), github.event.workflow_run.name)))
         env:
           ALERT_EVENT: failure
           WORKFLOW_NAME: ${{ github.event.workflow_run.name }}

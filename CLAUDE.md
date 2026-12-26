@@ -348,8 +348,8 @@ network to reach the upstream release), `make lint-vulns` (host-only Go binary, 
 network for the OSV database), `make lint-workflows` (host-only zizmor container; its
 online audits reach the GitHub API), `make lint-actionlint` (host-only pinned actionlint
 and shellcheck binaries, fetched over the network on first run), and `make lint-secrets`
-(host-only gitleaks container). Each has its own workflow — `rust-code-analysis.yml`,
-`contract-testing.yml`, `openapi-drift.yml` (which hosts both drift legs),
+(host-only gitleaks container). `make lint-metrics` is a step of its own in
+`static-testing.yml`. Each of the others has its own workflow — `contract-testing.yml`, `openapi-drift.yml` (which hosts both drift legs),
 `osv-scanner.yml`, `workflow-security.yml` (zizmor and actionlint), and
 `secrets-scanning.yml`. The two gates added
 by issue #383 are _inside_ `make lint` precisely because they are hermetic — they read only
@@ -538,8 +538,8 @@ holds the admin runbook.
 
 Issue #224 added a code-complexity gate built on Mozilla rust-code-analysis —
 `make lint-metrics`, the policy file `config/metrics-policy.json`, and the CI workflow
-`.github/workflows/rust-code-analysis.yml`. This gate is live on `main` (the `lint-metrics`
-Makefile target and the `rust-code-analysis.yml` workflow both ship there). The
+`.github/workflows/static-testing.yml`. This gate is live on `main` (the `lint-metrics`
+Makefile target and its step in `static-testing.yml` both ship there). The
 authoritative thresholds live in `config/metrics-policy.json` and mirror the CRM sister
 repo's strict budgets; the same policy file is applied by the local target and the CI
 workflow. Hard metrics (cyclomatic, cognitive, ABC, argument and exit counts, function and
@@ -642,7 +642,7 @@ Production-facing invariants that no other gate watches. Extend them; never rela
   headers policy lives in the infra repository; it promotes to blocking once it is
   confirmed to reach the synthetic 404. `tests/bats/smoke_response_shape.bats` replays
   each of those four incidents against a real HTTP origin, so the gate is proved red on
-  every one of them at PR time rather than on a deploy. Since issue #329 `make smoke-prod`
+  every one of them in the nightly Bats run rather than on a deploy. Since issue #329 `make smoke-prod`
   also **blocks** on the branded edge 404 (`--require-branded`, `SMOKE_404_MARKER`,
   default `Page not found - VilnaCRM`) and on `/` and `/swagger` through
   `scripts/ci/uptime-check.sh`; the scheduled uptime check only warns on the brand. The
@@ -917,10 +917,9 @@ Constraints to respect when touching it:
 
 ## Continuous Integration (parallel PR pipeline)
 
-Each PR check is its own workflow on its own runner, so they run in parallel and a PR is
-gated by the slowest single job, not their sum (issue #316). The layout is
-orchestration-only — every check still runs on every PR at the same thresholds; nothing is
-tiered off, weakened, or removed.
+The workflows of a PR run in parallel, so a PR is gated by the slowest single job, not their
+sum (issue #316). Short checks share a job. The Bats suite, the load tests and the memlab
+suite run at night, at the same thresholds; `docs/ci.md` says what runs where.
 
 - **Concurrency.** Every workflow sets a `concurrency` group keyed on the PR/ref. PR checks
   use `cancel-in-progress: true` (a new push cancels the superseded run); the release
@@ -930,9 +929,9 @@ tiered off, weakened, or removed.
   action — which builds or restores the `base` image through the BuildKit layer cache and
   brings the dev service up idle via `make ci-setup` — and then runs the identical
   `make <target>` a developer runs. No `~/.bun/install/cache` restore and no host
-  `bun install` remain in any of them. Three keep `actions/setup-node` — `static-testing`,
-  `dependency-cruiser` and `storybook-build` (the `mutation-testing` legs that used to be the
-  other three no longer run on GitHub) — because their target reaches the host-only `generate-localization`; that
+  `bun install` remain in any of them. Two keep `actions/setup-node` — `static-testing`
+  and `storybook-build` (the `mutation-testing` legs that used to keep it too no longer run
+  on GitHub) — because their target reaches the host-only `generate-localization`; that
   step pins a Node version and nothing else, which is not what the issue's acceptance
   criterion forbids.
   `contract-parity-testing` is the one test job still on the host toolchain: its layer
@@ -953,7 +952,7 @@ tiered off, weakened, or removed.
   Makefile — the docker/docker-compose command lines the other gates now exec through — so
   running it in the container would test the wrong machine; note the base stage does now
   install `bash`, so the bats runner itself is no longer the blocker), `commitlint`
-  (needs `git`, absent from the image), `rust-code-analysis` (a host-only Rust binary), and the
+  (needs `git`, absent from the image), the metrics step of `static-testing` (a host-only Rust binary), and the
   prod-stack suites the issue scopes out — `browser-suites` (e2e and visual),
   `memory-leak-testing`, `load-testing`, `a11y-testing` and `performance-testing`, which
   drive the prod/test compose stacks. Two of them additionally pass `EXEC_MODE=host`:

@@ -22,7 +22,7 @@ We enforce a complexity budget mechanically.
 
 - `config/metrics-policy.json` is the single source of thresholds, applied identically by
   the local `make lint-metrics` target and by
-  [`rust-code-analysis.yml`](../../.github/workflows/rust-code-analysis.yml).
+  [`static-testing.yml`](../../.github/workflows/static-testing.yml).
 - Thresholds are split in two. **Hard** metrics block CI: cyclomatic, cognitive, ABC
   magnitude, argument and exit counts, function and file size, Halstead volume and bugs,
   the Maintainability Index, and the class/interface member budgets. **Review** metrics —
