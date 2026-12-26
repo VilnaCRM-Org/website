@@ -108,11 +108,10 @@ When you add a new orchestration target, keep
 
 #### How the PR pipeline runs in parallel
 
-Every check on a pull request is its own workflow on its own runner, so GitHub
-runs them all in parallel — the PR is only as slow as the slowest single job,
-not the sum. This is an orchestration-only layout: the same checks run on every
-PR at the same thresholds; nothing is moved to a nightly tier, weakened, or
-removed.
+The workflows of a pull request run in parallel, so the PR is only as slow as the
+slowest single job, not the sum. Short checks share a job. The Bats suite, the load
+tests and the memlab suite run at night, at the same thresholds; see
+[docs/ci.md](docs/ci.md) for what runs where.
 
 - **Concurrency.** Every workflow declares a `concurrency` group keyed on the PR
   (or ref). PR checks set `cancel-in-progress: true`, so a new push cancels the

@@ -147,7 +147,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       # The alert logic lives in a script rather than inline `run:` blocks so it
-      # can be driven at PR time against a stubbed gh. Sparse checkout keeps this
+      # can be driven by the Bats suite with a stubbed gh. Sparse checkout keeps this
       # to one file and persists no credentials. Unlike release-audit.yml there
       # is deliberately no `ref: main`: workflow_run and schedule already resolve
       # to the default branch, and a workflow_dispatch from a branch must run

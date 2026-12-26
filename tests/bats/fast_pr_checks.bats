@@ -101,7 +101,8 @@ last_run_step() {
   [ "$status" -eq 0 ]
   local file
   for file in workflow_action_pins security_workflows osv_scanner_check_name apply_branch_ruleset \
-    secrets_scanning code_scanning_gate agent_docs_codeowners pr_comments_untrusted_input; do
+    secrets_scanning code_scanning_gate agent_docs_codeowners pr_comments_untrusted_input \
+    autorelease_workflow image_publish release_audit lint_workflows; do
     [ -f "$PROJECT_ROOT/tests/bats/$file.bats" ]
     [[ "$output" == *"tests/bats/$file.bats"* ]]
   done

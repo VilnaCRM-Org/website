@@ -356,7 +356,8 @@ BATS_FORMATTER              ?= pretty
 # the whole suite runs at night (docs/ci.md).
 SECURITY_BATS               = workflow_action_pins security_workflows osv_scanner_check_name \
                               apply_branch_ruleset secrets_scanning code_scanning_gate \
-                              agent_docs_codeowners pr_comments_untrusted_input fast_pr_checks
+                              agent_docs_codeowners pr_comments_untrusted_input fast_pr_checks \
+                              autorelease_workflow image_publish release_audit lint_workflows
 
 NETWORK_NAME                = website-network
 
@@ -1743,7 +1744,7 @@ test-bats: ## Run Bats coverage for Makefile shell flows and CI helper scripts
 	DOCKER_COMPOSE_MEMLEAK_FILE=docker-compose.memory-leak.yml \
 	$(BATS_BIN) --formatter $(BATS_FORMATTER) -r tests/bats
 
-test-security-contracts: ## Run the Bats files that guard action pins, required checks, scans and code owners
+test-security-contracts: ## Run the Bats files that guard action pins, required checks, scans, code owners and the release workflows
 	$(BATS_BIN) --formatter $(BATS_FORMATTER) $(SECURITY_BATS:%=tests/bats/%.bats)
 
 test-memory-leak: start-suite-image ## This command executes memory leaks tests using Memlab library.

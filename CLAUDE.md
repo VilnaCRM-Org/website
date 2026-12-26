@@ -642,7 +642,7 @@ Production-facing invariants that no other gate watches. Extend them; never rela
   headers policy lives in the infra repository; it promotes to blocking once it is
   confirmed to reach the synthetic 404. `tests/bats/smoke_response_shape.bats` replays
   each of those four incidents against a real HTTP origin, so the gate is proved red on
-  every one of them at PR time rather than on a deploy. Since issue #329 `make smoke-prod`
+  every one of them in the nightly Bats run rather than on a deploy. Since issue #329 `make smoke-prod`
   also **blocks** on the branded edge 404 (`--require-branded`, `SMOKE_404_MARKER`,
   default `Page not found - VilnaCRM`) and on `/` and `/swagger` through
   `scripts/ci/uptime-check.sh`; the scheduled uptime check only warns on the brand. The
@@ -917,10 +917,9 @@ Constraints to respect when touching it:
 
 ## Continuous Integration (parallel PR pipeline)
 
-Each PR check is its own workflow on its own runner, so they run in parallel and a PR is
-gated by the slowest single job, not their sum (issue #316). The layout is
-orchestration-only — every check still runs on every PR at the same thresholds; nothing is
-tiered off, weakened, or removed.
+The workflows of a PR run in parallel, so a PR is gated by the slowest single job, not their
+sum (issue #316). Short checks share a job. The Bats suite, the load tests and the memlab
+suite run at night, at the same thresholds; `docs/ci.md` says what runs where.
 
 - **Concurrency.** Every workflow sets a `concurrency` group keyed on the PR/ref. PR checks
   use `cancel-in-progress: true` (a new push cancels the superseded run); the release
