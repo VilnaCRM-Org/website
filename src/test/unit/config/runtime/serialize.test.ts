@@ -8,6 +8,7 @@ const BASE_CONFIG: RuntimeConfig = {
   analyticsId: '',
   tracePropagationTargets: [],
   signUpEnabled: false,
+  flagsUrl: '',
 };
 
 const LINE_SEPARATOR = String.fromCharCode(8232);

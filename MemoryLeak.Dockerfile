@@ -13,7 +13,7 @@ RUN apk add --no-cache \
     nss=3.123.1-r0 \
     ttf-freefont=20120503-r4 \
     xvfb=21.1.23-r0 \
-    && npm install -g bun@1.3.5
+    && npm install -g bun@1.4.4
 
 ENV DISPLAY=:99 \
     PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser \

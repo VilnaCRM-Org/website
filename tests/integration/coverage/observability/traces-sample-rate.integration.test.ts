@@ -21,6 +21,7 @@ const BASE_CONFIG: Omit<RuntimeConfig, 'sentryTracesSampleRate'> = {
   analyticsId: '',
   tracePropagationTargets: [],
   signUpEnabled: false,
+  flagsUrl: '',
 };
 
 function resolveFromRuntimeValue(sentryTracesSampleRate: number | '', environment: string): number {

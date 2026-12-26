@@ -124,6 +124,76 @@ tests:
     asserts:
       - failedTemplate: { errorPattern: signUpEnabled }
 
+  - it: accepts the flag service of prod
+    template: templates/all.yaml
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.flagsUrl: https://flags.vilnacrm.com
+    documentSelector: { path: '$[?(@.kind == "ConfigMap")].metadata.name', value: website }
+    asserts:
+      - matchRegex:
+          path: data.RUNTIME_CONFIG_JS
+          pattern: '\\"flagsUrl\\":\\"https://flags\.vilnacrm\.com\\"'
+
+  - it: accepts the flag service of test
+    template: templates/all.yaml
+    values:
+      - ../values-test.yaml
+    release: { name: website, namespace: website-test }
+    set:
+      runtimeConfig.flagsUrl: https://flags.vilnacrmtest.com
+    documentSelector: { path: '$[?(@.kind == "ConfigMap")].metadata.name', value: website }
+    asserts:
+      - matchRegex:
+          path: data.RUNTIME_CONFIG_JS
+          pattern: '\\"flagsUrl\\":\\"https://flags\.vilnacrmtest\.com\\"'
+
+  - it: accepts an empty flag address, which keeps flags off
+    template: templates/all.yaml
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.flagsUrl: ''
+    documentSelector: { path: '$[?(@.kind == "ConfigMap")].metadata.name', value: website }
+    asserts:
+      - matchRegex:
+          path: data.RUNTIME_CONFIG_JS
+          pattern: '\\"flagsUrl\\":\\"\\"'
+
+  - it: refuses the test flag service in prod
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.flagsUrl: https://flags.vilnacrmtest.com
+    asserts:
+      - failedTemplate: { errorPattern: flagsUrl }
+
+  - it: refuses the prod flag service in test
+    values:
+      - ../values-test.yaml
+    release: { name: website, namespace: website-test }
+    set:
+      runtimeConfig.flagsUrl: https://flags.vilnacrm.com
+    asserts:
+      - failedTemplate: { errorPattern: flagsUrl }
+
+  - it: refuses another host of the zone as the flag service
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.flagsUrl: https://api.vilnacrm.com
+    asserts:
+      - failedTemplate: { errorPattern: flagsUrl }
+
+  - it: refuses a clear-text flag address
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.flagsUrl: http://flags.vilnacrm.com
+    asserts:
+      - failedTemplate: { errorPattern: flagsUrl }
+
   - it: refuses an unknown setting
     values:
       - ../values-prod.yaml

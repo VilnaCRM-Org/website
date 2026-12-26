@@ -14,7 +14,7 @@ export function buildRuntimeConfigFromEnv(
   env: Readonly<Record<string, string | undefined>>
 ): RuntimeConfigCandidate;
 
-/** Throws, naming the offending key, if RUNTIME_ENVIRONMENT=production and `config.graphqlApiUrl` or any `config.tracePropagationTargets` entry resolves to a loopback host. */
+/** Throws, naming the offending key, if RUNTIME_ENVIRONMENT=production and `config.graphqlApiUrl`, `config.flagsUrl` or any `config.tracePropagationTargets` entry resolves to a loopback host. */
 export function assertNoProductionLoopback(
   config: RuntimeConfig,
   env: Readonly<Record<string, string | undefined>>

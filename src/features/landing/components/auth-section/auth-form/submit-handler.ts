@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 
 import { reportHandledError } from '@/lib/telemetry/report-error';
+import { CLIENT_ERROR_KEYS, getClientErrorMessages } from '@/shared/clientErrorMessages';
 
 import { SignUpInput } from '../../../api/service/types';
 import { handleApolloError } from '../../../helpers/handleApolloError';
@@ -31,11 +32,19 @@ function onSignupSuccess(notif: NotificationState): void {
   notif.setNotificationType(NotificationStatus.SUCCESS);
 }
 
-function onSignupError(notif: NotificationState, error: unknown): void {
-  reportHandledError(error, { feature: 'landing', action: 'signup' });
-  notif.setErrorText(handleApolloError({ error }));
+function showError(notif: NotificationState, text: string): void {
+  notif.setErrorText(text);
   notif.setNotificationType(NotificationStatus.ERROR);
   notif.setIsNotificationOpen(true);
+}
+
+function onSignupError(notif: NotificationState, error: unknown): void {
+  reportHandledError(error, { feature: 'landing', action: 'signup' });
+  showError(notif, handleApolloError({ error }));
+}
+
+function onSignupUnavailable(notif: NotificationState): void {
+  showError(notif, getClientErrorMessages()[CLIENT_ERROR_KEYS.WENT_WRONG]);
 }
 
 function isAutomatedSubmission(userData: RegisterItem): boolean {
@@ -63,15 +72,28 @@ async function submitSignup(
   }
 }
 
+async function submitWhenAllowed(
+  maySignUp: () => Promise<boolean>,
+  notif: NotificationState,
+  submit: () => Promise<void>
+): Promise<void> {
+  if (await maySignUp()) {
+    await submit();
+    return;
+  }
+  onSignupUnavailable(notif);
+}
+
 export function buildSubmitHandler(
   signupMutation: SignupMutate,
-  notif: NotificationState
+  notif: NotificationState,
+  maySignUp: () => Promise<boolean>
 ): (userData: RegisterItem) => Promise<void> {
   return async (userData: RegisterItem): Promise<void> => {
     if (isAutomatedSubmission(userData)) {
       onHoneypotTripped(notif);
       return;
     }
-    await submitSignup(signupMutation, notif, userData);
+    await submitWhenAllowed(maySignUp, notif, () => submitSignup(signupMutation, notif, userData));
   };
 }

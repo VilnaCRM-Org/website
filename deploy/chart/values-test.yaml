@@ -46,3 +46,7 @@ vilna-service:
               value: 'accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-get=(), screen-wake-lock=(), usb=(), xr-spatial-tracking=()'
             - name: X-Robots-Tag
               value: 'noindex'
+            # Blocks nothing: the browser only says what a stricter policy would block. From
+            # config/csp-candidate.json and graphqlApiUrl (docs/security-headers.md).
+            - name: content-security-policy-report-only
+              value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.vilnacrmtest.com; object-src 'none'; base-uri 'none'; form-action 'self'"

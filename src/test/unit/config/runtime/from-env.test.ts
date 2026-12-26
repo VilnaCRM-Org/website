@@ -9,6 +9,7 @@ describe('RUNTIME_ENV_VAR_NAMES', () => {
       analyticsId: 'RUNTIME_ANALYTICS_ID',
       tracePropagationTargets: 'RUNTIME_TRACE_PROPAGATION_TARGETS',
       signUpEnabled: 'RUNTIME_SIGN_UP_ENABLED',
+      flagsUrl: 'RUNTIME_FLAGS_URL',
     });
     expect(new Set(Object.values(RUNTIME_ENV_VAR_NAMES)).size).toBe(
       Object.values(RUNTIME_ENV_VAR_NAMES).length
@@ -35,6 +36,18 @@ describe('buildRuntimeConfigFromEnv sign-up switch', () => {
   });
 });
 
+describe('buildRuntimeConfigFromEnv flags address', () => {
+  it('trims the address (boundary)', () => {
+    expect(
+      buildRuntimeConfigFromEnv({ RUNTIME_FLAGS_URL: '  https://flags.example.com  ' }).flagsUrl
+    ).toBe('https://flags.example.com');
+  });
+
+  it.each([undefined, '', '   '])('keeps flags off for %p (fail safe)', value => {
+    expect(buildRuntimeConfigFromEnv({ RUNTIME_FLAGS_URL: value }).flagsUrl).toBe('');
+  });
+});
+
 describe('buildRuntimeConfigFromEnv', () => {
   it('reads every RUNTIME_* variable (positive)', () => {
     expect(
@@ -45,6 +58,7 @@ describe('buildRuntimeConfigFromEnv', () => {
         RUNTIME_ANALYTICS_ID: 'G-ABC123',
         RUNTIME_TRACE_PROPAGATION_TARGETS: 'https://a.example.com, https://b.example.com',
         RUNTIME_SIGN_UP_ENABLED: 'true',
+        RUNTIME_FLAGS_URL: 'https://flags.example.com',
       })
     ).toEqual({
       graphqlApiUrl: 'https://api.example.com/graphql',
@@ -53,6 +67,7 @@ describe('buildRuntimeConfigFromEnv', () => {
       analyticsId: 'G-ABC123',
       tracePropagationTargets: ['https://a.example.com', 'https://b.example.com'],
       signUpEnabled: true,
+      flagsUrl: 'https://flags.example.com',
     });
   });
 
@@ -64,6 +79,7 @@ describe('buildRuntimeConfigFromEnv', () => {
       analyticsId: '',
       tracePropagationTargets: [],
       signUpEnabled: false,
+      flagsUrl: '',
     });
   });
 

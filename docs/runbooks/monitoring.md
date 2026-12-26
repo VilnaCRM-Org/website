@@ -82,11 +82,12 @@ Two scripts run, and both always report:
 
 All our own requests to the public site send `User-Agent: vilna-website-check`. The name has one
 home, [`scripts/ci/site-probe.sh`](../../scripts/ci/site-probe.sh), and these scripts use it:
-`uptime-check.sh`, `smoke-response-shape.sh`, `check-served-assets.sh`, `check-deployed-content.mjs`
-and `serving-release.sh`, with which `publish.yml` asks prod for its release. The
-[suites on a deployed site](../serving.md#the-suites-on-a-deployed-site) use it too. Playwright and
-Memlab run a real Chrome and add the name at the end of its own user agent, so a rule must look for
-the name as a part of the value, not for the whole value.
+`uptime-check.sh`, `smoke-response-shape.sh`, `check-served-assets.sh`, `drill-check-page.sh`,
+`check-edge-protection.sh`, `check-deployed-content.mjs` and `serving-release.sh`, with which
+`publish.yml` asks prod for its release. The [suites on a deployed
+site](../serving.md#the-suites-on-a-deployed-site) use it too. Playwright and Memlab run a real
+Chrome and add the name at the end of its own user agent, so a rule must look for the name as a
+part of the value, not for the whole value.
 
 The name lets a reader of the access log, or a rule of the bot protection, tell our check from a
 stranger. Anyone can send the same name, so it proves nothing and must never open anything that is
@@ -309,12 +310,12 @@ this gate (`docs/runtime-config.md`, T19.1.6).
 
 ## Known gaps
 
-- **No status page.** There is nothing customer-facing to update during an incident. The
-  `uptime-alert` issue is the only record, and it is visible to whoever watches the
-  repository. Adding one is an infrastructure decision outside this repository.
-- **One vantage point.** The uptime check runs on a GitHub-hosted runner. A regional CDN
-  fault it cannot see, a GitHub Actions outage, or a delayed schedule (GitHub does not
-  guarantee cron timing under load) each read as silence rather than as an alert.
+- **The uptime page sends no message.** <https://uptime.vilnacrm.com> belongs to the platform. It asks
+  the site once a minute, but it holds no text about an incident. The `uptime-alert` issue is the only
+  record.
+- **One vantage point.** The uptime check of this repository runs on a GitHub-hosted runner. A
+  regional CDN fault it cannot see, a GitHub Actions outage, or a delayed schedule (GitHub does
+  not guarantee cron timing under load) each read as silence rather than as an alert.
 - **The schedule is not kept.** It asks for a run every 30 minutes; in December 2026 GitHub started
   1 to 6 a day ([what that means for the target](../availability.md#availability-target)). And no
   check of prod starts from here right after a release: run `make smoke-prod` by hand.

@@ -17,12 +17,16 @@ import { readRuntimeConfig } from '@/config/runtime/source';
 import type { RuntimeConfig } from '@/config/runtime/types';
 
 import launchConfig from '../../e2e/fixtures/launch-runtime-config.json';
+import { apiSource, cspCandidate } from '../../e2e/utils/csp';
 
 /**
  * The sign-up switch is no chart value: a page whose config has no such key keeps sign-up
  * closed (docs/runtime-config.md, "Sign-up switch").
  */
 const NOT_IN_CHART = { signUpEnabled: false };
+
+/** The chart offers the flags address, but no environment sets it, so flags are off. */
+const OPTIONAL_IN_CHART = { flagsUrl: '' };
 
 const REPO_ROOT: string = path.resolve(__dirname, '..', '..', '..', '..');
 
@@ -38,7 +42,7 @@ interface CanaryStep {
 }
 
 interface ServiceValues {
-  analysis?: { enabled: boolean; minRequestRate: number };
+  analysis?: { enabled: boolean; minRequestRate: number; latencyFloorSeconds: number };
   syntheticLoad?: { enabled?: boolean; continuous?: boolean; paths?: string[] };
   canary: { trafficRouting: { enabled: boolean }; steps: CanaryStep[] };
   configFiles: { mountPath: string }[];
@@ -51,7 +55,7 @@ function readText(file: string): string {
 }
 
 interface ChartValues {
-  runtimeConfig: Omit<RuntimeConfig, 'signUpEnabled'>;
+  runtimeConfig: Omit<RuntimeConfig, 'signUpEnabled' | 'flagsUrl'>;
   'vilna-service': ServiceValues;
 }
 
@@ -113,14 +117,15 @@ describe('the runtime config of the chart', () => {
 
     runInPage(expectedScript(environment));
 
-    const settings: RuntimeConfig = { ...runtimeConfig, ...NOT_IN_CHART };
+    expect(runtimeConfig).not.toHaveProperty('flagsUrl');
+    const settings: RuntimeConfig = { ...runtimeConfig, ...NOT_IN_CHART, ...OPTIONAL_IN_CHART };
     expect(readRuntimeConfig()).toEqual(settings);
     expect(validateRuntimeConfig(settings)).toEqual(settings);
     expect(runtimeConfig.graphqlApiUrl).toBe(`https://api.${zone}/graphql`);
     expect(service.httpRoute.hostnames).toEqual([zone, `www.${zone}`]);
   });
 
-  it('offers exactly the settings that the site reads, without the sign-up switch', () => {
+  it('offers exactly the settings that the site reads, without the sign-up switch, and requires all but the flags address', () => {
     const schema = JSON.parse(readText('deploy/chart/values.schema.json')) as {
       properties: { runtimeConfig: { required: string[]; properties: Record<string, unknown> } };
     };
@@ -129,7 +134,9 @@ describe('the runtime config of the chart', () => {
       .sort();
 
     expect(Object.keys(schema.properties.runtimeConfig.properties).sort()).toEqual(fields);
-    expect([...schema.properties.runtimeConfig.required].sort()).toEqual(fields);
+    expect([...schema.properties.runtimeConfig.required].sort()).toEqual(
+      fields.filter(field => !(field in OPTIONAL_IN_CHART))
+    );
   });
 
   it('leaves the data block alone when the placeholder of the test stacks is served', () => {
@@ -224,6 +231,20 @@ describe('the rollout of the chart', () => {
     }
   });
 
+  // The formula and the two limits are those of vilna-service 0.8.0; website_test.yaml pins them.
+  it.each([
+    ['passes as in the release that failed on 24 December 2026', 0.1295, 0.0811, true],
+    ['passes just below 0.25 s', 0.249, 0.08, true],
+    ['fails above 0.25 s', 0.26, 0.08, false],
+    ['fails at 1.5 times a slow stable version', 0.31, 0.2, false],
+  ])('a canary %s', (_label, canarySeconds, stableSeconds, passes) => {
+    const [maxLatencyFactor, latencyCapSeconds] = [1.5, 1];
+    const floor = readValues('values.yaml').analysis?.latencyFloorSeconds ?? NaN;
+    const base = Math.min(Math.max(stableSeconds, floor), latencyCapSeconds / maxLatencyFactor);
+
+    expect(canarySeconds / base <= maxLatencyFactor).toBe(passes);
+  });
+
   it.each(['prod', 'test'])('keeps the old %s version visible and ends in time', environment => {
     const { steps } = readValues(`values-${environment}.yaml`).canary;
     const weights = steps.flatMap(({ setWeight }) => (setWeight === undefined ? [] : [setWeight]));
@@ -253,10 +274,15 @@ describe('the route headers of the chart', () => {
     expect(headerSet(readValues('values.yaml'))).toEqual(securityHeaders);
   });
 
-  it('add only noindex in test', () => {
-    expect(headerSet(readValues('values-test.yaml'))).toEqual({
+  it('add only noindex and the policy that blocks nothing in test', () => {
+    const { runtimeConfig, 'vilna-service': service } = readChart('values-test.yaml');
+
+    // With an analytics id the policy would need more sources.
+    expect(runtimeConfig.analyticsId).toBe('');
+    expect(headerSet(service)).toEqual({
       ...securityHeaders,
       'x-robots-tag': 'noindex',
+      'content-security-policy-report-only': cspCandidate(apiSource(runtimeConfig.graphqlApiUrl)),
     });
   });
 

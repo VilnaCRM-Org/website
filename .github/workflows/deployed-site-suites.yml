@@ -55,6 +55,10 @@ jobs:
       - name: Check the language, the route and the settings of every page
         run: make check-deployed-content
 
+      # A page of the previous release that a visitor still has open must find its files.
+      - name: Check the files of the release that prod serves
+        run: make check-deployed-previous-assets
+
   browser:
     needs: content
     if: github.triggering_actor == github.actor
@@ -70,13 +74,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - name: Prepare the tools
+        uses: ./.github/actions/deployed-verify-setup
         with:
-          node-version-file: '.nvmrc'
-
-      - name: Build or restore the Playwright image
-        uses: ./.github/actions/playwright-image
+          packages: 'false'
 
       - name: Run the tagged specs and the accessibility scans
         run: make test-deployed-e2e
@@ -107,15 +108,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - name: Prepare the tools
+        uses: ./.github/actions/deployed-verify-setup
         with:
-          node-version-file: '.nvmrc'
-
-      - name: Setup Bun and install dependencies
-        run: |
-          npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
-          bun install --frozen-lockfile
+          playwright: 'false'
 
       - name: Run the audit
         env:

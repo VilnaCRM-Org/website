@@ -1,0 +1,40 @@
+name: deployed verify setup
+description: >-
+  The tools of the suites that run on a deployed site (docs/serving.md, "The suites on a deployed
+  site"): Node.js, the packages of the lockfile and the Playwright image. The org workflow
+  deployed-verify.yml of bootstrap-infrastructure looks for this action by its path and runs it before
+  every suite. It holds no secret.
+
+inputs:
+  packages:
+    description: Install the packages of the lockfile. Lighthouse needs them.
+    required: false
+    default: 'true'
+  playwright:
+    description: Build or restore the Playwright image.
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      with:
+        node-version-file: '.nvmrc'
+
+    - name: Set up Bun and install the packages
+      if: inputs.packages == 'true'
+      shell: bash
+      run: |
+        npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")"
+        bun install --frozen-lockfile
+
+    # The make targets that use Docker Compose look for the base images in the mirror first.
+    - name: Look for the base images in the mirror
+      shell: bash
+      run: echo 'ECR_MIRROR=probe' >> "$GITHUB_ENV"
+
+    - name: Build or restore the Playwright image
+      if: inputs.playwright == 'true'
+      uses: ./.github/actions/playwright-image

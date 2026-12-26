@@ -23,6 +23,7 @@ interface RuntimeConfig {
   analyticsId: string;
   tracePropagationTargets: string[];
   signUpEnabled: boolean;
+  flagsUrl: string;
 }
 
 interface RunOptions {
@@ -66,6 +67,7 @@ const NEUTRAL_CONFIG: RuntimeConfig = {
   analyticsId: '',
   tracePropagationTargets: [],
   signUpEnabled: false,
+  flagsUrl: '',
 };
 
 function htmlWithBlocks(blockCount: number, innerJson = '{}'): string {
@@ -152,6 +154,7 @@ describe('render-runtime-config script', () => {
           RUNTIME_ANALYTICS_ID: 'G-ABC123',
           RUNTIME_TRACE_PROPAGATION_TARGETS: 'https://a.example.com, https://b.example.com',
           RUNTIME_SIGN_UP_ENABLED: 'true',
+          RUNTIME_FLAGS_URL: 'https://flags.example.com',
         })
       ).toEqual({
         graphqlApiUrl: 'https://api.example.com/graphql',
@@ -160,6 +163,7 @@ describe('render-runtime-config script', () => {
         analyticsId: 'G-ABC123',
         tracePropagationTargets: ['https://a.example.com', 'https://b.example.com'],
         signUpEnabled: true,
+        flagsUrl: 'https://flags.example.com',
       });
     });
 
@@ -171,6 +175,7 @@ describe('render-runtime-config script', () => {
         analyticsId: '',
         tracePropagationTargets: [],
         signUpEnabled: false,
+        flagsUrl: '',
       });
     });
   });
@@ -280,6 +285,7 @@ describe('render-runtime-config script', () => {
           analyticsId: '',
           tracePropagationTargets: [],
           signUpEnabled: false,
+          flagsUrl: '',
         },
         environment: undefined,
       });
@@ -697,6 +703,33 @@ describe('render-runtime-config script', () => {
       ).toThrow(/tracePropagationTargets/);
     });
 
+    it('rejects a loopback flagsUrl, naming the variable, in production (negative)', () => {
+      expect(() =>
+        assertNoProductionLoopback(
+          { ...NEUTRAL_CONFIG, flagsUrl: 'http://localhost:8016' },
+          { RUNTIME_ENVIRONMENT: 'production' }
+        )
+      ).toThrow(/RUNTIME_FLAGS_URL \(flagsUrl=/);
+    });
+
+    it.each(['', 'https://flags.example.com'])(
+      'allows the flagsUrl %p in production (boundary)',
+      flagsUrl => {
+        expect(() =>
+          assertNoProductionLoopback(
+            { ...NEUTRAL_CONFIG, flagsUrl },
+            { RUNTIME_ENVIRONMENT: 'production' }
+          )
+        ).not.toThrow();
+      }
+    );
+
+    it('allows a loopback flagsUrl outside production (positive)', () => {
+      expect(() =>
+        assertNoProductionLoopback({ ...NEUTRAL_CONFIG, flagsUrl: 'http://localhost:8016' }, {})
+      ).not.toThrow();
+    });
+
     it('allows a non-loopback graphqlApiUrl and targets in production (boundary)', () => {
       expect(() =>
         assertNoProductionLoopback(
@@ -988,6 +1021,7 @@ describe('render-runtime-config script', () => {
         analyticsId: 'G-TEST',
         tracePropagationTargets: ['https://graphql.test.example.com'],
         signUpEnabled: true,
+        flagsUrl: 'https://flags.test.example.com',
       };
       const PROD_FILE = {
         graphqlApiUrl: 'https://graphql.prod.example.com/graphql',
@@ -996,6 +1030,7 @@ describe('render-runtime-config script', () => {
         analyticsId: 'G-PROD',
         tracePropagationTargets: [],
         signUpEnabled: false,
+        flagsUrl: '',
       };
 
       function writeConfigFile(content: unknown): string {
@@ -1051,6 +1086,7 @@ describe('render-runtime-config script', () => {
           analyticsId: '',
           tracePropagationTargets: [],
           signUpEnabled: false,
+          flagsUrl: '',
         });
       });
 

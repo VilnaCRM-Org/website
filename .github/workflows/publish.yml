@@ -23,6 +23,8 @@ on:
     # would publish a new digest for every promotion.
     paths-ignore:
       - deploy/chart/release.yaml
+      # The flag service reads these files itself, so a flag change needs no new image.
+      - deploy/flags/**
 
 permissions: {}
 

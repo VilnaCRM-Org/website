@@ -29,6 +29,7 @@ jest.mock('../../config/runtime/source', () => ({
     analyticsId: '',
     tracePropagationTargets: [],
     signUpEnabled: false,
+    flagsUrl: '',
   }),
 }));
 

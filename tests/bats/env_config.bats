@@ -41,6 +41,8 @@ FORBIDDEN_PATTERN='localhost:4000|yourserver\.io|G-XYZ'
     [ "$status" -ne 0 ]
     run grep -E '^NEXT_PUBLIC_GA_MEASUREMENT_ID=' "$env_file"
     [ "$status" -ne 0 ]
+    run grep -E '^NEXT_PUBLIC_FLAGS' "$env_file"
+    [ "$status" -ne 0 ]
   done
 }
 
@@ -51,6 +53,15 @@ FORBIDDEN_PATTERN='localhost:4000|yourserver\.io|G-XYZ'
     run grep -E '^RUNTIME_GRAPHQL_API_URL=' "$env_file"
     [ "$status" -eq 0 ]
   done
+}
+
+@test "the committed env files keep feature flags off (S19.8b, docs/feature-flags.md)" {
+  run grep -xF 'RUNTIME_FLAGS_URL=' "$PROJECT_ROOT/.env"
+  [ "$status" -eq 0 ]
+  run grep -xF 'RUNTIME_FLAGS_URL=' "$PROJECT_ROOT/.env.example"
+  [ "$status" -eq 0 ]
+  run grep -E '^RUNTIME_FLAGS_URL=.' "$PROJECT_ROOT/.env.production"
+  [ "$status" -ne 0 ]
 }
 
 @test ".env's RUNTIME_GRAPHQL_API_URL is a non-empty, non-whitespace value (S19.1, docs/runtime-config.md, #550 pass 6 item 10)" {

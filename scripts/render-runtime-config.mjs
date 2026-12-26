@@ -94,7 +94,7 @@ function isLoopbackUrl(value) {
   return isLoopbackHostname(hostname);
 }
 
-// Rejects a loopback `graphqlApiUrl` or `tracePropagationTargets` entry once the
+// Rejects a loopback `graphqlApiUrl`, `flagsUrl` or `tracePropagationTargets` entry once the
 // container reports it is actually running in production: a loopback endpoint is only
 // ever reachable from inside that single container, so sending browsers there in
 // production silently breaks sign-up (and trace propagation) instead of failing loudly.
@@ -108,6 +108,12 @@ export function assertNoProductionLoopback(config, env) {
     throw new Error(
       `RUNTIME_GRAPHQL_API_URL (graphqlApiUrl="${config.graphqlApiUrl}") resolves to a loopback ` +
         'host; RUNTIME_ENVIRONMENT=production refuses to render a loopback endpoint'
+    );
+  }
+  if (isLoopbackUrl(config.flagsUrl)) {
+    throw new Error(
+      `RUNTIME_FLAGS_URL (flagsUrl="${config.flagsUrl}") resolves to a loopback host; ` +
+        'RUNTIME_ENVIRONMENT=production refuses to render a loopback endpoint'
     );
   }
   config.tracePropagationTargets.forEach((target, index) => {
@@ -132,6 +138,7 @@ const CONFIG_FILE_DEFAULTS = {
   analyticsId: '',
   tracePropagationTargets: [],
   signUpEnabled: false,
+  flagsUrl: '',
 };
 
 // Reads a runtime-config JSON file (the init container's mounted ConfigMap, #580). Only

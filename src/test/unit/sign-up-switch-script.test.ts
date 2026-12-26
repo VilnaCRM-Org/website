@@ -43,6 +43,7 @@ const FULL = {
   analyticsId: '',
   tracePropagationTargets: [],
   signUpEnabled: true,
+  flagsUrl: '',
 };
 
 const MALFORMED: [string, Record<string, unknown>][] = [

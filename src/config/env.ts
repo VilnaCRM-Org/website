@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+z.config({ jitless: true });
+
 const clientEnvSchema = z.object({
   NEXT_PUBLIC_MAIN_LANGUAGE: z.string().trim().min(1),
   NEXT_PUBLIC_FALLBACK_LANGUAGE: z.string().trim().min(1),

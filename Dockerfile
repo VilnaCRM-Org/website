@@ -13,7 +13,7 @@ RUN apk add --no-cache \
     g++=15.2.0-r2 \
     make=4.4.1-r3 \
     python3=3.12.16-r0 && \
-    npm install -g bun@1.3.5 serve@14.2.0
+    npm install -g bun@1.4.4 serve@14.2.0
 
 
 WORKDIR /app

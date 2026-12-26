@@ -25,6 +25,9 @@ vilna-service:
   analysis:
     enabled: true
     minRequestRate: 0.5
+    # Times maxLatencyFactor (1.5) this is 0.25 s: a slower canary passes up to there. The histogram of
+    # Traefik has no bucket between 0.1 s and 0.25 s, so smaller differences are mostly estimates.
+    latencyFloorSeconds: 0.1666
   # Supplies these requests while a rollout runs, because the site has too few visitors.
   syntheticLoad:
     enabled: true

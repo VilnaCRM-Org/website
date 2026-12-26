@@ -15,6 +15,7 @@ import { APP_ENVIRONMENT, APP_VERSION } from '@/config/app-version';
 import { readRuntimeConfig } from '@/config/runtime/source';
 import type { RuntimeConfig } from '@/config/runtime/types';
 import { RouteI18n, useRouteI18n } from '@/hooks/use-route-i18n';
+import { startFlags } from '@/lib/flags/flags';
 import { initServiceWorker } from '@/lib/pwa/register-service-worker';
 import { scrubBreadcrumb } from '@/lib/telemetry/scrub-breadcrumb';
 import { scrubEvent } from '@/lib/telemetry/scrub-event';
@@ -81,6 +82,10 @@ function MyApp({ Component }: { Component: React.ComponentType }): React.ReactEl
 
   useEffect(() => {
     initServiceWorker();
+  }, []);
+
+  useEffect(() => {
+    startFlags(runtimeConfig.flagsUrl);
   }, []);
 
   return (

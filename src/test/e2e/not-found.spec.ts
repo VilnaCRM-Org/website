@@ -53,7 +53,7 @@ async function followHomeLink(page: Page, name: string): Promise<void> {
   await expect(page).toHaveTitle(t('seo.landing.title'));
 }
 
-test.describe('Not-found page', { tag: '@deployed' }, () => {
+test.describe('Not-found page', { tag: ['@deployed', '@prod-safe'] }, () => {
   test('is the localized, branded 404 document', async ({ page }) => {
     await openPath(page, EXPORTED_PAGE_PATH, EXPORTED_PAGE_STATUS);
 
@@ -74,30 +74,34 @@ test.describe('Not-found page', { tag: '@deployed' }, () => {
   });
 });
 
-test.describe('Not-found answer of the published image', { tag: '@deployed' }, () => {
-  test.skip(!SERVED_BY_IMAGE, 'only the published image serves the generated document');
+test.describe(
+  'Not-found answer of the published image',
+  { tag: ['@deployed', '@prod-safe'] },
+  () => {
+    test.skip(!SERVED_BY_IMAGE, 'only the published image serves the generated document');
 
-  [UNKNOWN_PATH, UNKNOWN_NESTED_PATH].forEach(path => {
-    test(`is the generated document for ${path}, and its link leads home`, async ({ page }) => {
-      const response: Response | null = await openPath(page, path, 404);
+    [UNKNOWN_PATH, UNKNOWN_NESTED_PATH].forEach(path => {
+      test(`is the generated document for ${path}, and its link leads home`, async ({ page }) => {
+        const response: Response | null = await openPath(page, path, 404);
 
-      // The server drops the final newline of the file.
-      const document: string = readFileSync('config/serving/404.html', 'utf8').trimEnd();
-      expect((await response?.text())?.trimEnd()).toBe(document);
-      await followHomeLink(page, t('not_found.home_link'));
+        // The server drops the final newline of the file.
+        const document: string = readFileSync('config/serving/404.html', 'utf8').trimEnd();
+        expect((await response?.text())?.trimEnd()).toBe(document);
+        await followHomeLink(page, t('not_found.home_link'));
+      });
     });
-  });
 
-  test('offers the English home page in English', async ({ page }) => {
-    await openPath(page, UNKNOWN_PATH, 404);
+    test('offers the English home page in English', async ({ page }) => {
+      await openPath(page, UNKNOWN_PATH, 404);
 
-    const english: Locator = page.locator('section[lang="en"]');
-    await expect(
-      english.getByRole('heading', { name: inEnglish('not_found.heading') })
-    ).toBeVisible();
-    await english.getByRole('link', { name: inEnglish('not_found.home_link') }).click();
+      const english: Locator = page.locator('section[lang="en"]');
+      await expect(
+        english.getByRole('heading', { name: inEnglish('not_found.heading') })
+      ).toBeVisible();
+      await english.getByRole('link', { name: inEnglish('not_found.home_link') }).click();
 
-    await expect(page).toHaveURL(url => url.pathname === '/en');
-    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  });
-});
+      await expect(page).toHaveURL(url => url.pathname === '/en');
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    });
+  }
+);

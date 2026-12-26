@@ -40,7 +40,7 @@ RUN NODE_VERSION="$(tr -d '[:space:]' < .nvmrc)" && \
     tar -xzf /tmp/node.tar.gz -C /usr/local --strip-components=1 \
         --exclude=CHANGELOG.md --exclude=LICENSE --exclude=README.md && \
     rm /tmp/node.tar.gz && \
-    npm install -g bun@1.3.5
+    npm install -g bun@1.4.4
 
 # .npmrc carries engine-strict=true so any npm-based tooling in this image honors
 # the same Node pin the block above installs; keep it beside the lockfile.

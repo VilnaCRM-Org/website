@@ -13,10 +13,9 @@ import path from 'node:path';
 // env vars could resolve to from any source (see below), and fails if any of
 // them leaked in.
 //
-// The flags endpoint and the optional legacy GraphQL endpoint the S19.1
-// schema will grow in story S19.8b (T19.8.6) are intentionally not checked
-// here — they do not exist yet. Widening this list to cover them is that
-// story's job, not this one's.
+// The flags address is a runtime setting too (`flagsUrl`, S19.8b, docs/feature-flags.md).
+// So the bundle must hold neither of its two known public hosts, nor the name of a
+// `NEXT_PUBLIC_FLAGS*` variable, nor the value of `NEXT_PUBLIC_FLAGS_URL`.
 //
 // A previous version of this gate tried to emulate `@next/env`'s
 // `loadEnvConfig` -- a precedence merge across `.env.production.local`,
@@ -36,7 +35,7 @@ import path from 'node:path';
 // This version gives up trying to reproduce Next's precedence and expansion
 // semantics and is conservative instead: `collectLeakCheckCandidates` below
 // collects, independently and with no precedence merge, EVERY distinct value
-// any of the six `LEAK_CHECK_ENV_VARS` names could plausibly resolve to from
+// any of the `LEAK_CHECK_ENV_VARS` names could plausibly resolve to from
 // EVERY source `next build` would ever consult for it -- the real process
 // environment, plus whatever each of `.env`, `.env.local`, `.env.production`
 // and `.env.production.local` under the build's cwd declares for that name --
@@ -62,7 +61,7 @@ import path from 'node:path';
 // because `@next/env`'s `dotenv-expand` turns `\$` into a literal `$` when it
 // expands a file (so a candidate written as `\$` in a dotenv file is exactly
 // the `$` Next would inline, not a value this script may wave through), and
-// because the six `LEAK_CHECK_ENV_VARS` names are runtime variables now
+// because the `LEAK_CHECK_ENV_VARS` names are runtime variables now
 // (docs/runtime-config.md) and must not be set at build time -- in a dotenv
 // file or anywhere else -- at all, in any form.
 
@@ -70,6 +69,9 @@ export const FORBIDDEN_LITERALS = [
   'api.vilnacrm.com',
   'NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER',
   'aws-cf-cd-',
+  'flags.vilnacrm.com',
+  'flags.vilnacrmtest.com',
+  'NEXT_PUBLIC_FLAGS',
 ];
 
 export const LEAK_CHECK_ENV_VARS = [
@@ -79,6 +81,7 @@ export const LEAK_CHECK_ENV_VARS = [
   'NEXT_PUBLIC_SENTRY_DSN',
   'NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE',
   'NEXT_PUBLIC_GA_MEASUREMENT_ID',
+  'NEXT_PUBLIC_FLAGS_URL',
 ];
 
 export function report(message) {

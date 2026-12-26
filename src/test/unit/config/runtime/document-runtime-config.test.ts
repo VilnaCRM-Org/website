@@ -26,6 +26,7 @@ describe('resolveDocumentRuntimeConfig (pages/_document.tsx dev path, #550 pass 
       analyticsId: '',
       tracePropagationTargets: [],
       signUpEnabled: false,
+      flagsUrl: '',
     });
   });
 
