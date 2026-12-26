@@ -80,7 +80,8 @@ Modelled on the crm `app-config-source` / `app-config-schema` split: one depende
 reader on the paint path, one schema-validated layer used off that path.
 
 - `types.ts` — the `RuntimeConfig` shape: `graphqlApiUrl`, `sentryDsn`,
-  `sentryTracesSampleRate`, `analyticsId`, `tracePropagationTargets`, `signUpEnabled`.
+  `sentryTracesSampleRate`, `analyticsId`, `tracePropagationTargets`, `signUpEnabled`,
+  `flagsUrl`.
 - `constants.ts` — `RUNTIME_CONFIG_ELEMENT_ID`, the id of the inline data block.
 - `defaults.ts` — `NEUTRAL_RUNTIME_CONFIG`, the non-production placeholder values the build
   embeds (`graphqlApiUrl` points at `runtime-config-not-rendered.invalid`, everything else
@@ -99,7 +100,8 @@ reader on the paint path, one schema-validated layer used off that path.
   step before it writes anything. `graphqlApiUrl` is the only required field and carries
   the same https-or-loopback transport rule `src/config/env.ts` used to enforce for
   `NEXT_PUBLIC_GRAPHQL_API_URL`/`NEXT_PUBLIC_API_URL` (#378); every entry of
-  `tracePropagationTargets` carries the same rule. `analyticsId` must match
+  `tracePropagationTargets` carries the same rule, and so does `flagsUrl` when it is not empty.
+  `analyticsId` must match
   `/^[A-Za-z0-9_-]*$/` (a Google Analytics measurement id's own character set). Everything
   else may be empty.
 - `from-env.ts` — `buildRuntimeConfigFromEnv`, the one mapping from `RUNTIME_*` to a
@@ -235,8 +237,9 @@ from):
    how `sourceDir` relates to it (#571 item 5).
 2. Builds a candidate config from the mounted config file when one is given (see
    "Init-container contract" below), otherwise from `RUNTIME_GRAPHQL_API_URL`, `RUNTIME_SENTRY_DSN`,
-   `RUNTIME_SENTRY_TRACES_SAMPLE_RATE`, `RUNTIME_ANALYTICS_ID` and
-   `RUNTIME_TRACE_PROPAGATION_TARGETS` (comma-separated) via the shared
+   `RUNTIME_SENTRY_TRACES_SAMPLE_RATE`, `RUNTIME_ANALYTICS_ID`,
+   `RUNTIME_TRACE_PROPAGATION_TARGETS` (comma-separated), `RUNTIME_SIGN_UP_ENABLED` and
+   `RUNTIME_FLAGS_URL` via the shared
    `buildRuntimeConfigFromEnv` (`src/config/runtime/from-env.ts`).
 3. Validates it with the same `validateRuntimeConfig` the schema module exports, which
    names a failing field by its internal schema key (`graphqlApiUrl`, `analyticsId`, …) —
@@ -247,7 +250,7 @@ from):
    `RUNTIME_ENV_VAR_NAMES` (`src/config/runtime/from-env.ts`) before printing it (#571
    item 3).
 4. Runs `assertNoProductionLoopback`: when `RUNTIME_ENVIRONMENT=production`, a
-   `graphqlApiUrl` or `tracePropagationTargets` entry that resolves to `localhost`
+   `graphqlApiUrl`, `flagsUrl` or `tracePropagationTargets` entry that resolves to `localhost`
    (including a trailing-dot `localhost.`, `*.localhost`), any IPv4 address in
    `127.0.0.0/8` (not only `127.0.0.1`), the unspecified address `0.0.0.0`, `[::1]`, its
    IPv6 unspecified counterpart `[::]` (every all-zeros spelling, including
@@ -338,7 +341,7 @@ differently:
   `RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql` too (below) — a plain `=`
   assignment that would otherwise win Make's own last-assignment-wins resolution over an
   exported value of the same name, because a plain assignment from an included file
-  normally beats an environment-origin variable. The Makefile defeats that for the six
+  normally beats an environment-origin variable. The Makefile defeats that for the
   `RUNTIME_*` variables (issue #571 pass 19): it captures each one's `$(origin)` and
   `$(value)` **before** the `include .env` / `-include .env.production` chain runs, and
   afterwards, only when the captured origin was `environment` or `environment override`
@@ -408,6 +411,7 @@ carries; only `graphqlApiUrl` is required, the rest default as the env path does
 | `analyticsId`             | string             | `RUNTIME_ANALYTICS_ID`              | `""`    |
 | `tracePropagationTargets` | array of URLs      | `RUNTIME_TRACE_PROPAGATION_TARGETS` | `[]`    |
 | `signUpEnabled`           | boolean            | `RUNTIME_SIGN_UP_ENABLED`           | `false` |
+| `flagsUrl`                | string (URL)       | `RUNTIME_FLAGS_URL`                 | `""`    |
 | `environment`             | string             | `RUNTIME_ENVIRONMENT`               | unset   |
 
 `environment` only feeds the production-loopback guard (`production` refuses a loopback
@@ -467,60 +471,56 @@ config.
 ## T19.1.6 — `make lint-runtime-config`
 
 `scripts/lint-runtime-config.mjs` scans a built `out/` directory, before the render step
-runs, for three kinds of leak:
+runs, for four kinds of leak:
 
 - The literal legacy origin `api.vilnacrm.com`, unconditionally.
 - The removed continuous-deployment header's variable-name prefix
   (`NEXT_PUBLIC_CONTINUOUS_DEPLOYMENT_HEADER`) and the header name it sent
   (`aws-cf-cd-`), unconditionally (T19.1.4 below; WEB-FR-4).
+- The two public hosts of the flag service (`flags.vilnacrm.com`, `flags.vilnacrmtest.com`) and
+  every variable name that starts with `NEXT_PUBLIC_FLAGS`, unconditionally: the address of the
+  flag service is the runtime setting `flagsUrl` ([`feature-flags.md`](feature-flags.md)).
 - Every distinct value any of the six migrated `NEXT_PUBLIC_*` variables
   (`NEXT_PUBLIC_GRAPHQL_API_URL`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_DEVELOPMENT_API_URL`,
   `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE`,
-  `NEXT_PUBLIC_GA_MEASUREMENT_ID`) could resolve to: the real process environment at scan
-  time, plus whatever each of `.env.production.local`, `.env.local`, `.env.production` and
-  `.env` under the build's working directory declares for that name — the same four files a
-  real `next build` reads, but scanned independently rather than merged by a precedence
-  order (issue #571 pass 13). An earlier version of this gate tried to reproduce `@next/env`'s
-  precedence merge and `dotenv-expand`'s `${VAR}`/`$VAR` resolution so it could claim to see
-  only the one value Next would actually have inlined; that emulation diverged from the
-  real thing in several ways that made the leak gate fail open — a `${VAR:-default}` form,
-  per-file expansion resolved against a running environment a real build would not have had,
-  a `$1b`-shaped name the expansion regex could not even match, and, in the Makefile's host
+  `NEXT_PUBLIC_GA_MEASUREMENT_ID`), or `NEXT_PUBLIC_FLAGS_URL`, could resolve to: the real process
+  environment at scan time, plus whatever each of `.env.production.local`, `.env.local`,
+  `.env.production` and `.env` under the build's working directory declares for that name — the
+  same four files a real `next build` reads, but scanned independently rather than merged by a
+  precedence order (issue #571 pass 13). An earlier version of this gate tried to reproduce
+  `@next/env`'s precedence merge and `dotenv-expand`'s `${VAR}`/`$VAR` resolution so it could
+  claim to see only the one value Next would actually have inlined; that emulation diverged from
+  the real thing in several ways that made the leak gate fail open — a `${VAR:-default}` form,
+  per-file expansion resolved against a running environment a real build would not have had, a
+  `$1b`-shaped name the expansion regex could not even match, and, in the Makefile's host
   `EXEC_MODE`, a bare shell `export` handing the script whichever value Make's own
-  `include`/`-include` chain happened to pick rather than the one a real build would read.
-  The gate no longer tries: it collects every candidate from every source, with no merge and
-  no "highest precedence wins", and scans the bundle for each one — a value a real build
-  would never have used because some other file "wins" is still caught, which is the safer
-  direction for a leak check to err in. Any candidate value that contains a `$` **at all**,
-  whether written bare or backslash-escaped as `\$`, fails the gate closed immediately,
-  naming the variable and the file (or `process.env`) it came from, rather than being
-  compared to the bundle as if it were already the final, literal value: `@next/env`'s
-  `dotenv-expand` — the real expander a production `next build` runs — turns `\$` into a
-  literal `$` while leaving a genuinely unresolved `${VAR}`/`$VAR` alone, so a dotenv file
-  written with `\$` inlines a `$` at build time exactly like one written with a bare `$`
-  (issue #571 pass 14); there is no escaped form safe to wave through. The six names are
-  runtime variables now and must not be set at build time at all, so the fix is to inline
-  the literal value or delete the entry from that dotenv file, never to teach the script
-  another expansion form. Skipped entirely when one of the six resolves to no candidates
+  `include`/`-include` chain happened to pick rather than the one a real build would read. The
+  gate no longer tries: it collects every candidate from every source, with no merge and no
+  "highest precedence wins", and scans the bundle for each one — a value a real build would never
+  have used because some other file "wins" is still caught, which is the safer direction for a
+  leak check to err in. Any candidate value that contains a `$` **at all**, whether written bare
+  or backslash-escaped as `\$`, fails the gate closed immediately, naming the variable and the
+  file (or `process.env`) it came from, rather than being compared to the bundle as if it were
+  already the final, literal value: `@next/env`'s `dotenv-expand` — the real expander a production
+  `next build` runs — turns `\$` into a literal `$` while leaving a genuinely unresolved
+  `${VAR}`/`$VAR` alone, so a dotenv file written with `\$` inlines a `$` at build time exactly
+  like one written with a bare `$` (issue #571 pass 14); there is no escaped form safe to wave
+  through. These names are runtime variables now and must not be set at build time at all, so the
+  fix is to inline the literal value or delete the entry from that dotenv file, never to teach the
+  script another expansion form. Skipped entirely when one of them resolves to no candidates
   anywhere the scan looks, which is the normal case now that nothing sets them. It therefore
-  detects a value actually left in the bundle, not, by itself, an application-code
-  regression that reintroduces a `process.env.NEXT_PUBLIC_*` read for one of them: a build
-  that never sets the variable anywhere gives the scan nothing to search for, even if that
-  read were reintroduced. A candidate is only checked against the bundle when it is shaped
-  like a URL/host (a scheme such as `https://`, or dot-separated host labels) or is at least
-  8 characters: a short scalar such as a sample rate (`"0.1"`) or a locale code
-  (`"en"`/`"uk"`) is near-guaranteed to appear somewhere in a production bundle by sheer
-  coincidence, so flagging it as a leak would be a false positive, not a finding — the
-  dollar-sign check runs before and independently of that filter, so a short `${VAR}`-shaped
-  candidate still fails closed. A candidate that is checked against the bundle is also
-  checked in its JS-string-literal escaped form (`JSON.stringify(value).slice(1, -1)`) when
-  that form differs from the raw value, because a value containing a `"`, a backslash or a
-  newline is written into a built bundle as that escaped form, not as its raw characters.
-
-The flags endpoint and the optional legacy GraphQL endpoint that story S19.8b
-(T19.8.6) adds to the runtime schema are **exempt from this check for now** — they are not
-part of the S19.1 schema this story ships, so there is nothing yet for this gate to watch
-for them. Widening `scripts/lint-runtime-config.mjs` to cover them is S19.8b's job.
+  detects a value actually left in the bundle, not, by itself, an application-code regression that
+  reintroduces a `process.env.NEXT_PUBLIC_*` read for one of them: a build that never sets the
+  variable anywhere gives the scan nothing to search for, even if that read were reintroduced. A
+  candidate is only checked against the bundle when it is shaped like a URL/host (a scheme such as
+  `https://`, or dot-separated host labels) or is at least 8 characters: a short scalar such as a
+  sample rate (`"0.1"`) or a locale code (`"en"`/`"uk"`) is near-guaranteed to appear somewhere in
+  a production bundle by sheer coincidence, so flagging it as a leak would be a false positive,
+  not a finding — the dollar-sign check runs before and independently of that filter, so a short
+  `${VAR}`-shaped candidate still fails closed. A candidate that is checked against the bundle is
+  also checked in its JS-string-literal escaped form (`JSON.stringify(value).slice(1, -1)`) when
+  that form differs from the raw value, because a value containing a `"`, a backslash or a newline
+  is written into a built bundle as that escaped form, not as its raw characters.
 
 The Make target is a local convenience. It forwards a value the caller supplied through the
 environment or the command line to the script, and Make expands that value on the way (a literal
@@ -586,7 +586,7 @@ used to be sent from.
   `RUNTIME_GRAPHQL_API_URL` exits non-zero naming it, a value containing `</script>`
   round-trips through exactly one data block, `assertSafeTargetDir` refuses an empty/`.`/
   equal/containing/inside target naming it before anything is emptied, and
-  `assertNoProductionLoopback` refuses a loopback `graphqlApiUrl`/`tracePropagationTargets`
+  `assertNoProductionLoopback` refuses a loopback `graphqlApiUrl`/`flagsUrl`/`tracePropagationTargets`
   entry only when `RUNTIME_ENVIRONMENT=production`, naming the offending key.
 - `src/test/unit/lint-runtime-config.test.ts` — the lint script's literal-leak scan,
   including the length/URL-shape filter in both directions (a short scalar is never
@@ -702,7 +702,7 @@ Three checked-in paths now keep a working endpoint with no manual step:
   the Makefile restores a genuinely shell-exported `RUNTIME_GRAPHQL_API_URL` over this
   file's default (issue #571 pass 19, see the T19.1.5 section above for the mechanics), and
   a command-line override beats both. `tests/bats/makefile_targets.bats`'s "forwards the
-  six RUNTIME\_\* vars" test proves this against a real `make` run. A pipeline that instead
+  RUNTIME\_\* vars" test proves this against a real `make` run. A pipeline that instead
   invokes `node scripts/render-runtime-config.mjs` **directly** gets none of this: the
   script reads only `process.env` and never `.env.production`, so that invocation style
   must export `RUNTIME_GRAPHQL_API_URL` (and supply the target directory argument) itself,
@@ -732,6 +732,13 @@ the real script; and the one existing assertion that depended on the Make-resolv
 `RUNTIME_GRAPHQL_API_URL` defaulting to the local Apollo mock
 (`tests/bats/makefile_targets.bats`) was updated to the new, confirmed-against-a-real-`make`
 value instead.
+
+## Flags address
+
+`flagsUrl` (`RUNTIME_FLAGS_URL`, or the key in a mounted config file) is the address of the
+feature-flag service, without a path. Empty, missing or mistyped means that flags are off, which is
+the default everywhere: no flag code is loaded and no request is sent. A config without the key
+stays valid. [`feature-flags.md`](feature-flags.md) describes the flags and how to switch them on.
 
 ## Sign-up switch
 

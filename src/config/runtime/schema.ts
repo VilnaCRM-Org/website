@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import type { RuntimeConfig } from './types';
 
+z.config({ jitless: true });
+
 const ENCRYPTED_OR_LOOPBACK =
   /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?([/?#]|$))/i;
 
@@ -15,6 +17,9 @@ const CLEARTEXT_ENDPOINT_MESSAGE =
 
 const credentialEndpoint: () => z.ZodType<string> = () =>
   z.url().refine(isEncryptedOrLoopback, { message: CLEARTEXT_ENDPOINT_MESSAGE });
+
+const optionalEndpoint: () => z.ZodType<string> = () =>
+  z.union([z.literal(''), credentialEndpoint()]);
 
 const sampleRate: () => z.ZodType<number | ''> = () =>
   z.union([z.literal(''), z.number().min(0).max(1)]);
@@ -30,6 +35,7 @@ export const runtimeConfigSchema = z.object({
   }),
   tracePropagationTargets: z.array(credentialEndpoint()),
   signUpEnabled: z.boolean(),
+  flagsUrl: optionalEndpoint(),
 });
 
 export function validateRuntimeConfig(value: unknown): RuntimeConfig {

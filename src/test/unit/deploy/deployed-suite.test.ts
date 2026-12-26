@@ -9,6 +9,8 @@ import ts from 'typescript';
 
 const ROOT: string = path.resolve(__dirname, '../../../..');
 const TAG: string = '@deployed';
+/** The specs that may also run against prod (`make test-deployed-e2e-prod-safe`). */
+const PROD_TAG: string = '@prod-safe';
 
 /** Mocks, requests of the spec itself, and everything that submits a form or calls the API. */
 const SENDS: RegExp =
@@ -89,6 +91,17 @@ describe('specs for a deployed site', () => {
       expect(text).not.toMatch(FORBIDDEN);
     }
   );
+
+  test('every spec for prod is also one for a deployed site, so the same rules hold for it', () => {
+    const forProd: TaggedBlock[] = TAGGED.filter(({ text }) => text.includes(PROD_TAG));
+    const written: number = ALL.reduce(
+      (sum, file) => sum + read(file).split(PROD_TAG).length - 1,
+      0
+    );
+
+    expect(forProd.length).toBeGreaterThan(5);
+    expect(forProd).toHaveLength(written);
+  });
 
   test('the sign-up form, the API calls and the mocked specs carry no tag', () => {
     const closed: string[] = [

@@ -5,6 +5,7 @@ export interface RuntimeConfigCandidate {
   analyticsId: string;
   tracePropagationTargets: string[];
   signUpEnabled: boolean;
+  flagsUrl: string;
 }
 
 export const RUNTIME_ENV_VAR_NAMES: Readonly<Record<keyof RuntimeConfigCandidate, string>> = {
@@ -14,6 +15,7 @@ export const RUNTIME_ENV_VAR_NAMES: Readonly<Record<keyof RuntimeConfigCandidate
   analyticsId: 'RUNTIME_ANALYTICS_ID',
   tracePropagationTargets: 'RUNTIME_TRACE_PROPAGATION_TARGETS',
   signUpEnabled: 'RUNTIME_SIGN_UP_ENABLED',
+  flagsUrl: 'RUNTIME_FLAGS_URL',
 };
 
 function splitTargets(raw: string): string[] {
@@ -45,5 +47,6 @@ export function buildRuntimeConfigFromEnv(
     analyticsId: (env[RUNTIME_ENV_VAR_NAMES.analyticsId] ?? '').trim(),
     tracePropagationTargets: splitTargets(env[RUNTIME_ENV_VAR_NAMES.tracePropagationTargets] ?? ''),
     signUpEnabled: isEnabled(env[RUNTIME_ENV_VAR_NAMES.signUpEnabled]),
+    flagsUrl: (env[RUNTIME_ENV_VAR_NAMES.flagsUrl] ?? '').trim(),
   };
 }

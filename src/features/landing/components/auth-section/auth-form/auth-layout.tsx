@@ -6,6 +6,7 @@ import { useForm } from 'react-hook-form';
 import SIGNUP_MUTATION from '../../../api/service/userService';
 import { animationTimeout } from '../../../constants';
 import useFormReset from '../../../hooks/useFormReset';
+import useSignUpGate from '../../../hooks/useSignUpGate';
 import { RegisterItem } from '../../../types/authentication/form';
 import Notification from '../../notification/notification';
 import { NotificationStatus } from '../../notification/types';
@@ -68,12 +69,15 @@ function useSignupForm() {
       Referral: '',
     },
   });
-  const [signupMutation, { loading }] = useMutation<CreateUserPayload, SignupVariables>(
+  const [signupMutation, { loading: isSending }] = useMutation<CreateUserPayload, SignupVariables>(
     SIGNUP_MUTATION
   );
 
+  const { isChecking, maySignUp } = useSignUpGate();
+  const loading = isChecking || isSending;
+
   const handleSubmit = useInFlightHandleSubmit(submitUnlocked);
-  const onSubmit = buildSubmitHandler(signupMutation, notif);
+  const onSubmit = buildSubmitHandler(signupMutation, notif, maySignUp);
   useFormReset({ formState, reset, notificationType: notif.notificationType });
   const retrySubmit: () => void = (): void => {
     handleSubmit(onSubmit)();

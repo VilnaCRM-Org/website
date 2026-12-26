@@ -10,6 +10,7 @@ const REAL_CONFIG: RuntimeConfig = {
   analyticsId: 'G-ABC123',
   tracePropagationTargets: ['https://api.example.com'],
   signUpEnabled: true,
+  flagsUrl: '',
 };
 
 function installBlock(content: string): void {
@@ -51,6 +52,24 @@ describe('readRuntimeConfig', () => {
     installBlock(JSON.stringify({ ...REAL_CONFIG, signUpEnabled: value }));
 
     expect(readRuntimeConfig()).toEqual({ ...REAL_CONFIG, signUpEnabled: false });
+  });
+
+  it('reads the flags address (positive)', () => {
+    const config = { ...REAL_CONFIG, flagsUrl: 'https://flags.example.com' };
+    installBlock(JSON.stringify(config));
+
+    expect(readRuntimeConfig()).toEqual(config);
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+    ['a number', 1],
+    ['an object', { url: 'https://flags.example.com' }],
+  ])('keeps flags off and the other settings when the address is %s (fail safe)', (_l, value) => {
+    installBlock(JSON.stringify({ ...REAL_CONFIG, flagsUrl: value }));
+
+    expect(readRuntimeConfig()).toEqual({ ...REAL_CONFIG, flagsUrl: '' });
   });
 
   it('reads a valid embedded config (positive)', () => {

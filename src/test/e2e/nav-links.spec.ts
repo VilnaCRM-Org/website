@@ -39,24 +39,28 @@ async function openDrawerAndNavigate(
   await expect(page).toHaveURL(expectedURL);
 }
 
-test.describe('Checking if the navigation links are working', { tag: '@deployed' }, () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/');
-  });
+test.describe(
+  'Checking if the navigation links are working',
+  { tag: ['@deployed', '@prod-safe'] },
+  () => {
+    test.beforeEach(async ({ page }) => {
+      await page.goto('/');
+    });
 
-  test('Header links', async ({ page }) => {
-    await navigateAndExpect(page, advantagesNavLink, links.advantages);
-    await navigateAndExpect(page, forWhoNavLink, links.forWho);
-    await navigateAndExpect(page, integrationNavLink, links.integration);
-    await navigateAndExpect(page, contactsNavLink, links.contacts);
-  });
+    test('Header links', async ({ page }) => {
+      await navigateAndExpect(page, advantagesNavLink, links.advantages);
+      await navigateAndExpect(page, forWhoNavLink, links.forWho);
+      await navigateAndExpect(page, integrationNavLink, links.integration);
+      await navigateAndExpect(page, contactsNavLink, links.contacts);
+    });
 
-  test('Navigate drawer links', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 812 });
+    test('Navigate drawer links', async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 812 });
 
-    await openDrawerAndNavigate(page, advantagesNavLink, links.advantages);
-    await openDrawerAndNavigate(page, forWhoNavLink, links.forWho);
-    await openDrawerAndNavigate(page, integrationNavLink, links.integration);
-    await openDrawerAndNavigate(page, contactsNavLink, links.contacts);
-  });
-});
+      await openDrawerAndNavigate(page, advantagesNavLink, links.advantages);
+      await openDrawerAndNavigate(page, forWhoNavLink, links.forWho);
+      await openDrawerAndNavigate(page, integrationNavLink, links.integration);
+      await openDrawerAndNavigate(page, contactsNavLink, links.contacts);
+    });
+  }
+);

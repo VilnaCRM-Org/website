@@ -87,8 +87,24 @@ Those 404s are not cached ([why](../helm-chart.md#missing-scripts)).
 - [ ] a rollback in prod with the time taken, and the 404s of an open page of the newer release;
 - [ ] each step of this page followed from a clean state, and every missing step added.
 
+**What a visitor with an open page gets.** Two commands of this repository write that part of the
+record. They only read the site:
+
+1. While prod serves the newer release: `make drill-open-page SITE_URL=https://vilnacrm.com`. It
+   saves the files that this release names in `drill-open-page.txt`.
+2. After the rollback, when `/version.json` names the older commit: `make drill-check-page
+SITE_URL=https://vilnacrm.com`. It prints a table with the time, the commit, the files that
+   still answer and those that are gone. Files that are gone are accepted (above). It fails when a
+   cache may keep such a 404, or when something refuses the request.
+3. Copy the table into the [website prod record][record].
+
+The platform measures the time of the rollback itself, with `make measure-site` in
+`bootstrap-infrastructure` ([release drills][drills]).
+
+[record]: https://github.com/VilnaCRM-Org/bootstrap-infrastructure/blob/main/docs/website-prod-record.md#drills
+
 ## Not possible yet
 
 These parts of the plan need tools that the platform does not have. There is no procedure for them:
 automatic suites on the deployed site and what to do when one is red, a shadow canary, experiments,
-a preview per pull request, and our own web firewall with its false positives.
+a [preview per pull request](../previews.md), and our own web firewall with its false positives.

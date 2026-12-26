@@ -17,6 +17,8 @@ alert lands, and what to do when one does (issue #336).
   at it.
 - [Release and bot-push audit trail](../release-audit.md) — the ledger of every release
   and every automated push to `main`, and what it cannot prove.
+- [What became of the old AWS site](../parity-trace.md) — its 61 capabilities, each with its state
+  and proof.
 - [Availability posture](../availability.md) — the topology, the three failure modes,
   the recovery targets each runbook has to meet, and what is owned outside this
   repository.

@@ -65,7 +65,7 @@ const ALLOWED = [
   },
   {
     path: 'deploy/chart/values.schema.json',
-    names: [...PROD_HOSTS, ...TEST_HOSTS],
+    names: [...PROD_HOSTS, ...TEST_HOSTS, 'flags.vilnacrm.com', 'flags.vilnacrmtest.com'],
     reason: CHART_RULE,
   },
   { path: 'deploy/chart/templates/cache-guard.yaml', names: PROD_HOSTS, reason: CHART_RULE },

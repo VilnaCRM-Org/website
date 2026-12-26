@@ -144,7 +144,7 @@ EOF
   reset_command_log
   run_make_target install-deps-in-container-dind TEMP_CONTAINER_NAME=website-dev-test
   [ "$status" -eq 0 ]
-  assert_log_contains 'docker exec website-dev-test sh -lc cd /app && npm install -g bun@1.3.5 && bun install --frozen-lockfile'
+  assert_log_contains 'docker exec website-dev-test sh -lc cd /app && npm install -g bun@1.4.4 && bun install --frozen-lockfile'
 
   reset_command_log
   run_make_target run-unit-tests-dind TEMP_CONTAINER_NAME=website-dev-test
@@ -1326,18 +1326,18 @@ STUB
 }
 
 # `docker compose exec` does not inherit the host's environment (#550 pass 6 item 9), so
-# in the default container executor the six leak-check vars must be forwarded through
+# in the default container executor the leak-check vars must be forwarded through
 # `env` INSIDE the exec, exactly like MUTATION_SHARD_INDEX already is for test-mutation-shard.
 #
-# Each of the six is set to its own sentinel value (#550 pass 7 item 3) rather than relying
+# Each of them is set to its own sentinel value (#550 pass 7 item 3) rather than relying
 # on them being unset in the ambient environment: a bats run on a machine/CI step that
-# happens to export one of these six names (e.g. a stray NEXT_PUBLIC_SENTRY_DSN left over
+# happens to export one of these names (e.g. a stray NEXT_PUBLIC_SENTRY_DSN left over
 # from another job) would otherwise forward a non-empty value while this test still asserted
 # an empty one, passing or failing for a reason unrelated to the Makefile's own forwarding.
 # Make command-line variable assignments (passed through run_make_target) take precedence
 # over any inherited environment variable, so these sentinels are deterministic regardless
 # of what the caller's shell exports.
-@test "lint-runtime-config forwards the six leak-check vars through env in the default container executor" {
+@test "lint-runtime-config forwards the leak-check vars through env in the default container executor" {
   reset_command_log
 
   run_make_target lint-runtime-config \
@@ -1346,9 +1346,10 @@ STUB
     NEXT_PUBLIC_DEVELOPMENT_API_URL='sentinel-development-api-url' \
     NEXT_PUBLIC_SENTRY_DSN='sentinel-sentry-dsn' \
     NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE='sentinel-sample-rate' \
-    NEXT_PUBLIC_GA_MEASUREMENT_ID='sentinel-ga-measurement-id'
+    NEXT_PUBLIC_GA_MEASUREMENT_ID='sentinel-ga-measurement-id' \
+    NEXT_PUBLIC_FLAGS_URL='sentinel-flags-url'
   [ "$status" -eq 0 ]
-  assert_log_contains 'compose exec -T dev env NEXT_PUBLIC_GRAPHQL_API_URL=sentinel-graphql-api-url NEXT_PUBLIC_API_URL=sentinel-api-url NEXT_PUBLIC_DEVELOPMENT_API_URL=sentinel-development-api-url NEXT_PUBLIC_SENTRY_DSN=sentinel-sentry-dsn NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=sentinel-sample-rate NEXT_PUBLIC_GA_MEASUREMENT_ID=sentinel-ga-measurement-id node scripts/lint-runtime-config.mjs out'
+  assert_log_contains 'compose exec -T dev env NEXT_PUBLIC_GRAPHQL_API_URL=sentinel-graphql-api-url NEXT_PUBLIC_API_URL=sentinel-api-url NEXT_PUBLIC_DEVELOPMENT_API_URL=sentinel-development-api-url NEXT_PUBLIC_SENTRY_DSN=sentinel-sentry-dsn NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=sentinel-sample-rate NEXT_PUBLIC_GA_MEASUREMENT_ID=sentinel-ga-measurement-id NEXT_PUBLIC_FLAGS_URL=sentinel-flags-url node scripts/lint-runtime-config.mjs out'
 }
 
 # #571 item 2: a var the caller's own shell exported (never passed on the `make` command
@@ -1416,12 +1417,12 @@ STUB
 # `make render-runtime-config` with no override today, confirmed against a real `make -n`
 # run of this exact target; docker-compose.test.yml's "prod" service deliberately does
 # NOT rely on this Make-resolved value for exactly this reason (see that file's comment).
-@test "render-runtime-config forwards the seven RUNTIME_* vars through env in the default container executor" {
+@test "render-runtime-config forwards the RUNTIME_* vars through env in the default container executor" {
   reset_command_log
 
   run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
   [ "$status" -eq 0 ]
-  assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_SIGN_UP_ENABLED=true RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
+  assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_SIGN_UP_ENABLED=true RUNTIME_FLAGS_URL= RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
 }
 
 # Issue #571 pass 19 item 1: before the fix above, a shell `export RUNTIME_*=...` had no
@@ -1450,6 +1451,15 @@ STUB
   assert_log_contains 'RUNTIME_SIGN_UP_ENABLED=false'
   run grep -F 'RUNTIME_SIGN_UP_ENABLED=true' "$COMMAND_LOG"
   [ "$status" -ne 0 ]
+}
+
+@test "a shell-exported RUNTIME_FLAGS_URL beats the .env default and reaches the container" {
+  reset_command_log
+  export RUNTIME_FLAGS_URL='https://flags.example'
+
+  run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
+  [ "$status" -eq 0 ]
+  assert_log_contains 'RUNTIME_FLAGS_URL=https://flags.example'
 }
 
 @test "make RUNTIME_GRAPHQL_API_URL=... on the command line beats a shell export" {
@@ -2255,6 +2265,48 @@ STUB
   assert_log_contains 'curl -fsS --connect-timeout 5 --max-time 10 http://127.0.0.1:18081/robots.txt'
   # The stack creates no network, so no network target may sit in front of it.
   run grep -E 'network' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "start-serving takes the edge from the digest-identical mirror only when ECR Public refuses it" {
+  local override="$BATS_TEST_TMPDIR/mirror/serving.compose.json" digest
+  mkdir -p "$MAKEFILE_SANDBOX/.serving/site"
+  cp "$PROJECT_ROOT/docker-compose.serving.yml" "$MAKEFILE_SANDBOX/"
+  digest="$(awk '/image:.*traefik/ {sub(/.*@/, "", $2); print $2; exit}' "$PROJECT_ROOT/docker-compose.serving.yml")"
+
+  # ECR answers: the pin itself.
+  run_make_target start-serving ECR_MIRROR=probe ECR_MIRROR_DIR="$BATS_TEST_TMPDIR/mirror"
+  [ "$status" -eq 0 ]
+  run jq -r '.services.edge.image' "$override"
+  [[ "$output" == "public.ecr.aws/docker/library/traefik:"*"@$digest" ]]
+
+  # ECR refuses: the same digest from the mirror, and compose reads that file.
+  cat > "$STUB_BIN_DIR/docker" <<'STUB'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "${COMMAND_LOG:?}"
+[[ "$*" != "pull public.ecr.aws/"* ]]
+STUB
+  chmod +x "$STUB_BIN_DIR/docker"
+  reset_command_log
+  run_make_target start-serving ECR_MIRROR=probe ECR_MIRROR_DIR="$BATS_TEST_TMPDIR/mirror"
+  [ "$status" -eq 0 ]
+  run jq -r '.services.edge.image' "$override"
+  [ "$output" = "mirror.gcr.io/library/traefik@$digest" ]
+  assert_log_contains "docker compose -f docker-compose.serving.yml -f $override up -d --force-recreate"
+
+  # `always` does not ask ECR Public at all.
+  reset_command_log
+  run_make_target serving-edge-image ECR_MIRROR=always ECR_MIRROR_DIR="$BATS_TEST_TMPDIR/mirror"
+  [ "$status" -eq 0 ]
+  run grep -F 'pull public.ecr.aws' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+
+  # Neither answers: the target fails and starts nothing.
+  printf '#!/usr/bin/env bash\nprintf "docker %%s\\n" "$*" >> "${COMMAND_LOG:?}"\nexit 1\n' > "$STUB_BIN_DIR/docker"
+  reset_command_log
+  run_make_target start-serving ECR_MIRROR=probe ECR_MIRROR_DIR="$BATS_TEST_TMPDIR/mirror"
+  [ "$status" -ne 0 ]
+  run grep -F 'up -d' "$COMMAND_LOG"
   [ "$status" -ne 0 ]
 }
 
