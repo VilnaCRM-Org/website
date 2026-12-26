@@ -143,7 +143,7 @@ test at 50 %. A step takes about 10 minutes.
 - Slower means a p95 of more than 1.5 times the old version, and more than 0.25 seconds
   (`latencyFloorSeconds` 0.1666 times 1.5). Traefik counts in steps and has none between 0.1 and 0.25
   seconds, so a smaller difference is mostly an estimate. On 2026-12-24 it stopped a release
-  that passed every other check.
+  that passed every other check. A p95 above 1 second always fails (`latencyCapSeconds`).
 - Too few requests prove nothing, so the rollout pauses until a person ends it. `minRequestRate` says
   how many requests per second each version needs: 0.5. **This value is calculated and not yet
   measured on a cluster.** The canary test of bootstrap-infrastructure must confirm it.
