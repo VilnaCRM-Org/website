@@ -54,6 +54,8 @@ jobs:
         if: ${{ !cancelled() }}
         uses: ./.github/actions/dev-container
 
+      # `-k` runs the other linters after a red one, so one run shows every failure. Make still exits
+      # with an error when any of them failed.
       - name: Run all linters
         if: ${{ !cancelled() }}
-        run: make lint
+        run: make -k lint

@@ -18,14 +18,15 @@ jobs and fewer runner minutes first, a shorter longest job second.
 - **Bats suite.** As a whole not on pull requests. Nightly (00:40 UTC) and `workflow_dispatch` through
   `bats-testing.yml`; a nightly run does nothing when the last run was green on the same commit.
   Locally: `make test-bats`, before you push a change to the Makefile, `scripts/ci/` or a workflow.
-  Its files about action pins, required checks, the scans, the code owners and the release
-  workflows also run on every pull request, as `make test-security-contracts` in the
-  `mock-contract-parity` job.
+  Its files about action pins, required checks, the scans, the code owners, the release workflows
+  and the scripts that `autorelease.yml` runs also run on every pull request, as
+  `make test-security-contracts` in the `mock-contract-parity` job.
 - **Lighthouse.** On a pull request that is ready for review. On a draft both checks fail at once,
   on purpose: `config/main-ruleset.json` lists them as required, and once an admin applies it, a
   skipped required check would count as passed.
 - **Offline link check, code metrics, architecture rules.** Steps of the `static` job. The
-  architecture rules had a second job that repeated a part of `make lint`.
+  architecture rules had a second job that repeated a part of `make lint`. The job runs
+  `make -k lint`, so one red linter does not hide the others.
 - **Suites on the deployed test site.** Started by hand only, through `deployed-site-suites.yml`
   ([serving.md](serving.md#the-suites-on-a-deployed-site)).
 - **e2e and visual (Playwright).** On pull requests through `browser-suites.yml`. Locally:

@@ -82,12 +82,28 @@ last_run_step() {
   [ "$status" -eq 1 ]
 }
 
+@test "a draft run of Lighthouse cannot cancel the audit of the ready pull request" {
+  local doc="$BATS_TEST_TMPDIR/performance.json"
+  workflow_json performance-testing.yml >"$doc"
+
+  # A group of the whole workflow would cover the draft runs and the ready runs together.
+  run jq -r '.concurrency' "$doc"
+  [ "$output" = 'null' ]
+  run jq -r '.jobs.performance.concurrency["cancel-in-progress"]' "$doc"
+  [ "$output" = 'true' ]
+  run jq -r '.jobs.performance.concurrency.group' "$doc"
+  [ "$output" = '${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft && '"'draft' || 'ready'"' }}-${{ matrix.formFactor }}' ]
+  # The names of the two checks, which config/main-ruleset.json lists.
+  run jq -r '.jobs.performance.name' "$doc"
+  [ "$output" = 'lighthouse ${{ matrix.formFactor }}' ]
+}
+
 @test "the static job runs every check, also after a red one" {
   local doc="$BATS_TEST_TMPDIR/static.json"
   workflow_json static-testing.yml >"$doc"
 
   run jq -r '[.jobs.static.steps[].run // empty | select(startswith("make "))] | join("|")' "$doc"
-  [ "$output" = 'make lint-metrics|make lint' ]
+  [ "$output" = 'make lint-metrics|make -k lint' ]
   run jq -r '[.jobs.static.steps[2:][].if] | unique | join("|")' "$doc"
   [ "$output" = '${{ !cancelled() }}' ]
 }
@@ -102,7 +118,8 @@ last_run_step() {
   local file
   for file in workflow_action_pins security_workflows osv_scanner_check_name apply_branch_ruleset \
     secrets_scanning code_scanning_gate agent_docs_codeowners pr_comments_untrusted_input \
-    autorelease_workflow image_publish release_audit lint_workflows; do
+    autorelease_workflow check_release_version release_push image_publish release_audit \
+    lint_workflows; do
     [ -f "$PROJECT_ROOT/tests/bats/$file.bats" ]
     [[ "$output" == *"tests/bats/$file.bats"* ]]
   done

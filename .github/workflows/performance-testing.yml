@@ -9,16 +9,18 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 jobs:
   performance:
     # Desktop and mobile Lighthouse used to run back-to-back in one job, each
     # booting and building the app; they are now independent matrix cells that
     # run in parallel, cutting the job's wall-clock roughly in half.
     name: lighthouse ${{ matrix.formFactor }}
+    # Per job, not per workflow: a rerun of an old draft run keeps its draft payload, so it must not
+    # cancel the audit of the ready pull request. The two matrix cells must not cancel each other.
+    # The price: a pull request that goes back to draft lets its last audit run to the end.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.draft && 'draft' || 'ready' }}-${{ matrix.formFactor }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:

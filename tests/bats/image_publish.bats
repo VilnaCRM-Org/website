@@ -461,7 +461,8 @@ shipped_stage_copies_only_the_site() {
   local pair doc="$BATS_TEST_TMPDIR/pr.json"
   for pair in static-testing:lint unit-testing:test-unit-all integration-testing:test-integration; do
     workflow_json "$PROJECT_ROOT/.github/workflows/${pair%%:*}.yml" > "$doc"
-    [ "$(jq -r '[.jobs[].steps[].run // empty] | last' "$doc")" = "make ${pair#*:}" ]
+    # `make -k` runs the same linters and only reports every failure instead of the first one.
+    [ "$(jq -r '[.jobs[].steps[].run // empty] | last | sub("^make -k "; "make ")' "$doc")" = "make ${pair#*:}" ]
   done
 }
 

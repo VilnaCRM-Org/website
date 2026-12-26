@@ -175,7 +175,7 @@ Testing
   make test-integration-watch: runs the integration layer in watch mode
   make test-contract: checks the Mockoon mock against the committed OpenAPI contract
   make test-bats: runs the Bats shell regression suite for Makefile targets and CI helper scripts
-  make test-security-contracts: runs the Bats files that guard action pins, required checks and scans
+  make test-security-contracts: runs the Bats files that guard security rules and releases
   make test-memory-leak: runs memory leak tests using Memlab and fails on unaccounted leak clusters
   make load-tests: executes load tests using the K6 library
   make test-e2e: runs end-to-end tests (and interaction-state a11y scans) on the published image
