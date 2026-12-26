@@ -7,6 +7,7 @@ WEB-NFR-18; [the plan][prd]). This page goes through all of them. **State of 202
 The AWS accounts were emptied on 2026-12-11. What the old site did is known only from its Terraform
 files and scripts, so nobody can compare the two by a test.
 
+[record]: https://github.com/VilnaCRM-Org/bootstrap-infrastructure/blob/main/docs/website-prod-record.md#drills
 [prd]: ../specs/546-k8s-static-web-server/planning-artifacts/prd-546-k8s-static-web-server-2026-12-06.md
 
 - **Done**: the new site does it at least as well, and the proof follows.
@@ -52,7 +53,7 @@ Stories that start with `S19` belong to this repository, all others to
 - **18: Rollback in an emergency.** _Partly._ [Service rollback](runbooks/release.md#roll-back).
   The plan asks for 10 minutes, the platform expects 11 to 22 after a canary, and nobody has
   measured it. _Owner task:_ start the rollback drill ([drills](runbooks/release.md#drills)).
-  _Gate:_ the measured time is in the runbook.
+  _Gate:_ the measured time is in the [record][record].
 - **19: Scripts of an open page survive a release.** _Done._ An image holds the files of two
   earlier builds; `make check-deployed-previous-assets` checks it
   ([how](serving.md#the-predecessor-of-a-published-image)). See below for rollback.
@@ -120,7 +121,7 @@ lint-headers-live`.
   its own code. The old accounts are empty, and the AWS path left this repository (S19.9).
 - **58: Runbooks.** _Partly._ [Releases and rollbacks](runbooks/release.md) and the other
   [runbooks](runbooks/README.md). No drill has followed them. _Owner task:_ start the drills
-  ([drills](runbooks/release.md#drills)). _Gate:_ the runbook holds the record of each one.
+  ([drills](runbooks/release.md#drills)). _Gate:_ the [record][record] holds the result of each one.
 
 ## What is left for this repository
 
