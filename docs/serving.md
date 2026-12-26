@@ -692,7 +692,8 @@ Left out of the other stories of epic E19:
   _Owner or dependency:_ The local platform (org S10.1 and S10.3).
 - **S19.8b.** The flag client is in the site and switched off ([feature flags](feature-flags.md)). The
   switch-on is open. _Owner or dependency:_ The public address of the flags service of the platform.
-- **S19.10.** The automatic start after a release, and the red result that stops one. _Owner or
+- **S19.10.** The automatic start after a release, the red result that stops one, a run of the visual
+  suite on a deployed site, and a real run for each planted failure (only Bats plays them). _Owner or
   dependency:_ The org workflow `deployed-verify.yml`, a draft on 2026-12-26
   (bootstrap-infrastructure#926).
 - **S19.12.** Enforcing the stricter CSP. _Owner or dependency:_ The inline script of Cloudflare

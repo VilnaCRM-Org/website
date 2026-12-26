@@ -1,5 +1,5 @@
-# Feature flags of prod (docs/feature-flags.md). The flag service reads this file from the main branch,
-# so a merged change takes effect without a new image. src/test/unit/deploy/flag-files.test.ts checks it.
+# Feature flags of prod (docs/feature-flags.md). No service reads this file yet. The flag service will
+# read it from the main branch, so a merged change will need no new image. src/test/unit/deploy/flag-files.test.ts checks it.
 # "on" and "off" need the quotes: without them YAML reads true and false.
 
 # Whether the sign-up form may send its request to the user service.

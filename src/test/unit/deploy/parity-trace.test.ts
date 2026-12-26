@@ -42,8 +42,17 @@ describe('the trace of the old site', () => {
     expect(rows.filter(({ proof }) => proof.length < 5)).toEqual([]);
   });
 
-  test('names a story for everything that is open', () => {
-    expect(byState('Open').filter(({ proof }) => !/\bS\d+\.\d+\b/.test(proof))).toEqual([]);
+  test('names a story, or an owner task with a gate, for everything that is not closed', () => {
+    const hasTask: RegExp = /\bS\d+\.\d+\b|_Owner task:_ .+ _Gate:_ .+/;
+
+    expect(byState('Partly', 'Open').filter(({ proof }) => !hasTask.test(proof))).toEqual([]);
+  });
+
+  test('allows only the two planned exceptions, each with its check', () => {
+    const exceptions: Row[] = byState('Exception');
+
+    expect(exceptions.flatMap(({ numbers }) => numbers)).toEqual([46, 48]);
+    expect(exceptions.filter(({ proof }) => !/_Check:_ .+/.test(proof))).toEqual([]);
   });
 
   test('links only to files that exist', () => {

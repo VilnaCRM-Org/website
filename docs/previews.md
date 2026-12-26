@@ -48,9 +48,13 @@ npx serve preview
    stays as a second line.
 5. **At most three at once.** The publishing workflow counts the previews first. For a fourth pull
    request it writes "the queue is full" and publishes nothing.
-6. **72 hours.** A job on a schedule removes a preview that is older or whose pull request is closed.
-7. **Comment.** One comment on the pull request holds the address, the commit and the end of its
-   time. It is updated, never repeated.
+6. **72 hours after the last push.** A job on a schedule removes a preview that is older or whose
+   pull request is closed. A push starts the time again, also after the end.
+7. **Comment.** One comment on the pull request holds the address, the commit, the result of the
+   content check and the end of its time. It is updated, never repeated.
+
+The two stories differ about the time: S19.5 (#554) asks for 7 days, S36.20 for 72 hours. The design
+takes 72 hours, because S36.20 is the rule of the platform for all sites. The rest of S19.5 holds.
 
 The demo login of the story (T36.20.3) is for the CRM. This site has no login.
 

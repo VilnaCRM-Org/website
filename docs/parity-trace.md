@@ -10,9 +10,13 @@ files and scripts, so nobody can compare the two by a test.
 [prd]: ../specs/546-k8s-static-web-server/planning-artifacts/prd-546-k8s-static-web-server-2026-12-06.md
 
 - **Done**: the new site does it at least as well, and the proof follows.
-- **Partly**: a part is missing. The text names what works, what is missing and the story.
+- **Partly**: a part is missing. The text names what works, what is missing and who closes it.
 - **Open**: nothing takes its place yet.
 - **Exception**: the new site does less on purpose. It counts only when the owner signs it.
+
+The plan has three classes: closed, open work and exception. _Partly_ and _Open_ are both open work
+and never count as closed. Such a row names a story, which is the task, and it closes with that
+story. A row without a story has an _Owner task_ and a _Gate_, the proof that closes it.
 
 Stories that start with `S19` belong to this repository, all others to
 [bootstrap-infrastructure](https://github.com/VilnaCRM-Org/bootstrap-infrastructure).
@@ -21,8 +25,9 @@ Stories that start with `S19` belong to this repository, all others to
 
 - **1: Checks on every pull request.** _Done._ `config/main-ruleset.json`, [ci.md](ci.md).
 - **2: Lint, unit and mutation tests before a release.** _Partly._ Lint, unit and integration
-  tests stop a publish (S19.11). Mutation runs only on a developer's machine
-  ([why](serving.md#the-quality-gate-of-a-publish)).
+  tests stop a publish. Mutation runs only on a developer's machine
+  ([why](serving.md#the-quality-gate-of-a-publish)). _Owner task:_ decide whether it must pass too.
+  _Gate:_ the decision is in [serving.md](serving.md).
 - **3, 4, 5: Browser, Lighthouse, memory and load tests of the site.** _Partly._ They run on the
   built image, and by hand on the deployed site ([how](serving.md#the-suites-on-a-deployed-site)).
   No release waits for them: S37.3.
@@ -46,7 +51,8 @@ Stories that start with `S19` belong to this repository, all others to
   and no alarm has to be switched off.
 - **18: Rollback in an emergency.** _Partly._ [Service rollback](runbooks/release.md#roll-back).
   The plan asks for 10 minutes, the platform expects 11 to 22 after a canary, and nobody has
-  measured it: drill, below.
+  measured it. _Owner task:_ start the rollback drill ([drills](runbooks/release.md#drills)).
+  _Gate:_ the measured time is in the runbook.
 - **19: Scripts of an open page survive a release.** _Done._ An image holds the files of two
   earlier builds; `make check-deployed-previous-assets` checks it
   ([how](serving.md#the-predecessor-of-a-published-image)). See below for rollback.
@@ -73,7 +79,8 @@ lint-headers-live`.
 - **34: Full CSP, COOP, COEP and CORP.** _Partly._ The live policy only forbids framing. A
   stricter CSP is sent on test as report only
   ([how](security-headers.md#the-stricter-policy-on-test)). The other three are not sent, by
-  [decision](security-headers.md#the-headers-of-the-old-aws-site).
+  [decision](security-headers.md#the-headers-of-the-old-aws-site). _Owner task:_ decide about the
+  inline script of Cloudflare. _Gate:_ prod enforces the stricter policy.
 - **37: `www`.** _Done._ Both hosts answer the same, without a redirect
   (`deploy/chart/values-prod.yaml`).
 - **47: IPv6.** _Done._ AAAA records of every host in the
@@ -92,7 +99,9 @@ lint-headers-live`.
 - **50, 51, 52: Messages in Slack.** _Open._ An alert is a GitHub issue. S36.17.
 - **53: Dashboards.** _Open._ S36.18 and S36.19.
 - **54: Errors in the browser.** _Partly._ The site can report to Sentry, but no environment has
-  an address for it. The old settings were empty too.
+  an address for it. The old settings were empty too. _Owner task:_ choose a Sentry project or decide
+  against one. _Gate:_ prod has the address, or the decision is in
+  [runtime-config.md](runtime-config.md).
 - **56: Cost.** _Open._ S36.40.
 - **61: Availability target.** _Done._ [99.5 % a month](availability.md#availability-target), with
   a number from the uptime page.
@@ -100,15 +109,18 @@ lint-headers-live`.
 ## Recovery and upkeep
 
 - **46: Switch to a second place by DNS.** _Exception._ There is one prod cluster
-  ([redundancy](availability.md#redundancy)). Not signed yet.
+  ([redundancy](availability.md#redundancy)). _Check:_ the monthly number of the uptime page meets
+  the [target](availability.md#availability-target). Not signed yet.
 - **48: A second copy of the site that answers.** _Exception._ Every image stays in the registry,
-  but nothing answers while the cluster is down. Not signed yet.
+  but nothing answers while the cluster is down. _Check:_ `make test-image` serves the site from an
+  image alone, without the cluster. Not signed yet.
 - **49: Old versions of the files.** _Done._ Every release is an image, and no rule deletes one
   ([availability.md](availability.md#recovery-targets)).
 - **55, 59, 60: Checks and drawings of the infrastructure, clean-up.** _Done._ The platform checks
   its own code. The old accounts are empty, and the AWS path left this repository (S19.9).
 - **58: Runbooks.** _Partly._ [Releases and rollbacks](runbooks/release.md) and the other
-  [runbooks](runbooks/README.md). No drill has followed them: below.
+  [runbooks](runbooks/README.md). No drill has followed them. _Owner task:_ start the drills
+  ([drills](runbooks/release.md#drills)). _Gate:_ the runbook holds the record of each one.
 
 ## What is left for this repository
 

@@ -77,3 +77,17 @@ setup() {
   "
   [ "$status" -eq 0 ]
 }
+
+@test "the workflow installs the packages before it builds the preview, which needs them" {
+  run node -e "
+    const assert = require('node:assert/strict');
+    const { load } = require('$PROJECT_ROOT/node_modules/js-yaml');
+    const text = require('node:fs').readFileSync('$PROJECT_ROOT/.github/workflows/preview.yml', 'utf8');
+    const { steps } = load(text).jobs.build;
+    const install = steps.findIndex(({ uses }) => uses === './.github/actions/deployed-verify-setup');
+    const build = steps.findIndex(({ run }) => run === 'make build-preview');
+    assert.ok(install > 0 && install < build);
+    assert.notEqual(steps[install].with.packages, 'false');
+  "
+  [ "$status" -eq 0 ]
+}

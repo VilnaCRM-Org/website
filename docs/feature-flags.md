@@ -23,7 +23,8 @@ loads no flag code, sends no flag request and stores nothing.
    sign-up. Otherwise it sends nothing and shows the known error notice with "Try again".
 
 Every failure means "off": the service is down or slow, the flag is unknown, the value has another
-type, or the flag code does not load. The page itself always works.
+type, or the flag code does not load. The page itself always works. There is no second way to sign
+up: the old API is not a fallback.
 
 Without an address, only `signUpEnabled` decides, as before. With an address, both must be on:
 `signUpEnabled` shows the form, and the flag lets it send.
@@ -61,9 +62,10 @@ The repository is public, so everyone can read the key and use it. A rule for te
 
 ## The flag files
 
-`deploy/flags/test.yaml` and `deploy/flags/prod.yaml` hold the rules of each environment. The flag
-service reads them from the `main` branch, so a merged change needs no new image and `publish.yml`
-does not run for it. The service reads all files in one step, so one broken file stops every update.
+`deploy/flags/test.yaml` and `deploy/flags/prod.yaml` hold the rules of each environment. No
+service reads them yet. The flag service will read them from the `main` branch, so a merged change
+needs no new image, and `publish.yml` does not run for it. The service will read all files in one step,
+so one broken file stops every update.
 
 `src/test/unit/deploy/flag-files.test.ts` checks both files:
 
