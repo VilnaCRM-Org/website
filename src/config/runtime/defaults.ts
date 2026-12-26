@@ -7,4 +7,5 @@ export const NEUTRAL_RUNTIME_CONFIG: RuntimeConfig = {
   analyticsId: '',
   tracePropagationTargets: [],
   signUpEnabled: false,
+  flagsUrl: '',
 };

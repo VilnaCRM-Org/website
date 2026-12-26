@@ -28,6 +28,7 @@ const VALID_CONFIG: RuntimeConfig = {
   analyticsId: 'G-ABC123',
   tracePropagationTargets: ['https://api.example.com'],
   signUpEnabled: true,
+  flagsUrl: '',
 };
 
 describe('runtime config schema validation (integration)', () => {
@@ -129,6 +130,7 @@ describe('RUNTIME_ENV_VAR_NAMES (integration, #571 item 3)', () => {
       analyticsId: 'RUNTIME_ANALYTICS_ID',
       tracePropagationTargets: 'RUNTIME_TRACE_PROPAGATION_TARGETS',
       signUpEnabled: 'RUNTIME_SIGN_UP_ENABLED',
+      flagsUrl: 'RUNTIME_FLAGS_URL',
     });
   });
 });
@@ -143,6 +145,7 @@ describe('buildRuntimeConfigFromEnv (integration, #550 pass 4 items A/H)', () =>
         RUNTIME_ANALYTICS_ID: 'G-ABC123',
         RUNTIME_TRACE_PROPAGATION_TARGETS: 'https://a.example.com, https://b.example.com',
         RUNTIME_SIGN_UP_ENABLED: 'true',
+        RUNTIME_FLAGS_URL: 'https://flags.example.com',
       })
     ).toEqual({
       graphqlApiUrl: 'https://api.example.com/graphql',
@@ -151,6 +154,7 @@ describe('buildRuntimeConfigFromEnv (integration, #550 pass 4 items A/H)', () =>
       analyticsId: 'G-ABC123',
       tracePropagationTargets: ['https://a.example.com', 'https://b.example.com'],
       signUpEnabled: true,
+      flagsUrl: 'https://flags.example.com',
     });
   });
 
@@ -162,6 +166,7 @@ describe('buildRuntimeConfigFromEnv (integration, #550 pass 4 items A/H)', () =>
       analyticsId: '',
       tracePropagationTargets: [],
       signUpEnabled: false,
+      flagsUrl: '',
     });
   });
 
@@ -218,6 +223,7 @@ describe('resolveDocumentRuntimeConfig (integration, pages/_document.tsx dev pat
       analyticsId: '',
       tracePropagationTargets: [],
       signUpEnabled: false,
+      flagsUrl: '',
     });
   });
 

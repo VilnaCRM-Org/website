@@ -5,4 +5,5 @@ export interface RuntimeConfig {
   readonly analyticsId: string;
   readonly tracePropagationTargets: readonly string[];
   readonly signUpEnabled: boolean;
+  readonly flagsUrl: string;
 }

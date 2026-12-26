@@ -114,6 +114,24 @@ describe('lint-runtime-config script', () => {
       expect(hits).toEqual([{ filePath: path.join(outDir, 'chunk.js'), literal: 'aws-cf-cd-' }]);
     });
 
+    it.each([
+      ['the prod flags host', 'fetch("https://flags.vilnacrm.com/x")', 'flags.vilnacrm.com'],
+      ['the test flags host', 'fetch("https://flags.vilnacrmtest.com")', 'flags.vilnacrmtest.com'],
+      ['a flags variable name', 'var h="NEXT_PUBLIC_FLAGS_KEY";', 'NEXT_PUBLIC_FLAGS'],
+    ])('reports %s unconditionally (negative, S19.8b)', (_label, content, literal) => {
+      fs.writeFileSync(path.join(outDir, 'chunk.js'), content);
+
+      expect(scanOutDir(outDir, {})).toEqual([
+        { filePath: path.join(outDir, 'chunk.js'), literal },
+      ]);
+    });
+
+    it('accepts the runtime setting itself: its name and its empty value (positive)', () => {
+      fs.writeFileSync(path.join(outDir, 'index.html'), '{"flagsUrl":""}');
+
+      expect(scanOutDir(outDir, {})).toEqual([]);
+    });
+
     // Every LEAK_CHECK_ENV_VARS entry, not just one, must actually trip the
     // detector; NEXT_PUBLIC_DEVELOPMENT_API_URL and NEXT_PUBLIC_SENTRY_DSN had no
     // coverage at all before #550 pass 6 item 5 (both are URL-shaped, like the
@@ -126,6 +144,7 @@ describe('lint-runtime-config script', () => {
       { envVar: 'NEXT_PUBLIC_SENTRY_DSN', value: 'https://examplekey@o0.ingest.sentry.io/1' },
       { envVar: 'NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE', value: '0.123456789' },
       { envVar: 'NEXT_PUBLIC_GA_MEASUREMENT_ID', value: 'G-ABCDEFGHIJ' },
+      { envVar: 'NEXT_PUBLIC_FLAGS_URL', value: 'https://leaked-flags.example.com' },
     ];
 
     it('the fixtures above cover every LEAK_CHECK_ENV_VARS entry exactly once (boundary)', async () => {

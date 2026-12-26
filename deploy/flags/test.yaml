@@ -1,0 +1,12 @@
+# Feature flags of test (docs/feature-flags.md). The flag service reads this file from the main branch,
+# so a merged change takes effect without a new image. src/test/unit/deploy/flag-files.test.ts checks it.
+# "on" and "off" need the quotes: without them YAML reads true and false.
+
+# Whether the sign-up form may send its request to the user service.
+user-service.k8s-exposure:
+  codeDefault: false
+  variations:
+    'on': true
+    'off': false
+  defaultRule:
+    variation: 'off'

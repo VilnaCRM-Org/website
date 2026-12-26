@@ -1326,18 +1326,18 @@ STUB
 }
 
 # `docker compose exec` does not inherit the host's environment (#550 pass 6 item 9), so
-# in the default container executor the six leak-check vars must be forwarded through
+# in the default container executor the leak-check vars must be forwarded through
 # `env` INSIDE the exec, exactly like MUTATION_SHARD_INDEX already is for test-mutation-shard.
 #
-# Each of the six is set to its own sentinel value (#550 pass 7 item 3) rather than relying
+# Each of them is set to its own sentinel value (#550 pass 7 item 3) rather than relying
 # on them being unset in the ambient environment: a bats run on a machine/CI step that
-# happens to export one of these six names (e.g. a stray NEXT_PUBLIC_SENTRY_DSN left over
+# happens to export one of these names (e.g. a stray NEXT_PUBLIC_SENTRY_DSN left over
 # from another job) would otherwise forward a non-empty value while this test still asserted
 # an empty one, passing or failing for a reason unrelated to the Makefile's own forwarding.
 # Make command-line variable assignments (passed through run_make_target) take precedence
 # over any inherited environment variable, so these sentinels are deterministic regardless
 # of what the caller's shell exports.
-@test "lint-runtime-config forwards the six leak-check vars through env in the default container executor" {
+@test "lint-runtime-config forwards the leak-check vars through env in the default container executor" {
   reset_command_log
 
   run_make_target lint-runtime-config \
@@ -1346,9 +1346,10 @@ STUB
     NEXT_PUBLIC_DEVELOPMENT_API_URL='sentinel-development-api-url' \
     NEXT_PUBLIC_SENTRY_DSN='sentinel-sentry-dsn' \
     NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE='sentinel-sample-rate' \
-    NEXT_PUBLIC_GA_MEASUREMENT_ID='sentinel-ga-measurement-id'
+    NEXT_PUBLIC_GA_MEASUREMENT_ID='sentinel-ga-measurement-id' \
+    NEXT_PUBLIC_FLAGS_URL='sentinel-flags-url'
   [ "$status" -eq 0 ]
-  assert_log_contains 'compose exec -T dev env NEXT_PUBLIC_GRAPHQL_API_URL=sentinel-graphql-api-url NEXT_PUBLIC_API_URL=sentinel-api-url NEXT_PUBLIC_DEVELOPMENT_API_URL=sentinel-development-api-url NEXT_PUBLIC_SENTRY_DSN=sentinel-sentry-dsn NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=sentinel-sample-rate NEXT_PUBLIC_GA_MEASUREMENT_ID=sentinel-ga-measurement-id node scripts/lint-runtime-config.mjs out'
+  assert_log_contains 'compose exec -T dev env NEXT_PUBLIC_GRAPHQL_API_URL=sentinel-graphql-api-url NEXT_PUBLIC_API_URL=sentinel-api-url NEXT_PUBLIC_DEVELOPMENT_API_URL=sentinel-development-api-url NEXT_PUBLIC_SENTRY_DSN=sentinel-sentry-dsn NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=sentinel-sample-rate NEXT_PUBLIC_GA_MEASUREMENT_ID=sentinel-ga-measurement-id NEXT_PUBLIC_FLAGS_URL=sentinel-flags-url node scripts/lint-runtime-config.mjs out'
 }
 
 # #571 item 2: a var the caller's own shell exported (never passed on the `make` command
@@ -1416,12 +1417,12 @@ STUB
 # `make render-runtime-config` with no override today, confirmed against a real `make -n`
 # run of this exact target; docker-compose.test.yml's "prod" service deliberately does
 # NOT rely on this Make-resolved value for exactly this reason (see that file's comment).
-@test "render-runtime-config forwards the seven RUNTIME_* vars through env in the default container executor" {
+@test "render-runtime-config forwards the RUNTIME_* vars through env in the default container executor" {
   reset_command_log
 
   run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
   [ "$status" -eq 0 ]
-  assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_SIGN_UP_ENABLED=true RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
+  assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_SIGN_UP_ENABLED=true RUNTIME_FLAGS_URL= RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
 }
 
 # Issue #571 pass 19 item 1: before the fix above, a shell `export RUNTIME_*=...` had no
@@ -1450,6 +1451,15 @@ STUB
   assert_log_contains 'RUNTIME_SIGN_UP_ENABLED=false'
   run grep -F 'RUNTIME_SIGN_UP_ENABLED=true' "$COMMAND_LOG"
   [ "$status" -ne 0 ]
+}
+
+@test "a shell-exported RUNTIME_FLAGS_URL beats the .env default and reaches the container" {
+  reset_command_log
+  export RUNTIME_FLAGS_URL='https://flags.example'
+
+  run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
+  [ "$status" -eq 0 ]
+  assert_log_contains 'RUNTIME_FLAGS_URL=https://flags.example'
 }
 
 @test "make RUNTIME_GRAPHQL_API_URL=... on the command line beats a shell export" {

@@ -8,6 +8,7 @@ const VALID_CONFIG: RuntimeConfig = {
   analyticsId: 'G-ABC123',
   tracePropagationTargets: ['https://api.example.com'],
   signUpEnabled: true,
+  flagsUrl: '',
 };
 
 describe('runtimeConfigSchema sign-up switch', () => {
@@ -24,6 +25,28 @@ describe('runtimeConfigSchema sign-up switch', () => {
   });
 });
 
+describe('runtimeConfigSchema flags address', () => {
+  it.each(['', 'https://flags.example.com', 'http://localhost:8016', 'http://127.0.0.1:8016'])(
+    'accepts %p (positive)',
+    flagsUrl => {
+      expect(validateRuntimeConfig({ ...VALID_CONFIG, flagsUrl }).flagsUrl).toBe(flagsUrl);
+    }
+  );
+
+  it('rejects a remote http:// address and says why (negative)', () => {
+    expect(() =>
+      validateRuntimeConfig({ ...VALID_CONFIG, flagsUrl: 'http://flags.example.com' })
+    ).toThrow(/flagsUrl: must use https/);
+  });
+
+  it.each(['flags.example.com', ' ', null, undefined, false])(
+    'rejects %p, naming the field (negative)',
+    flagsUrl => {
+      expect(() => validateRuntimeConfig({ ...VALID_CONFIG, flagsUrl })).toThrow(/flagsUrl/);
+    }
+  );
+});
+
 describe('runtimeConfigSchema', () => {
   it('accepts a fully populated config (positive)', () => {
     expect(validateRuntimeConfig(VALID_CONFIG)).toEqual(VALID_CONFIG);
@@ -37,6 +60,7 @@ describe('runtimeConfigSchema', () => {
       analyticsId: '',
       tracePropagationTargets: [],
       signUpEnabled: false,
+      flagsUrl: '',
     };
     expect(validateRuntimeConfig(neutral)).toEqual(neutral);
   });
