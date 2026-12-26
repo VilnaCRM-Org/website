@@ -888,7 +888,9 @@ SERVING_RELEASE_DATE   ?= $(shell TZ=UTC git show -s --date=format-local:%Y-%m-%
 # The compose inputs travel on the command line (`env`), never through a bare `export`: an
 # exported SERVING_*_PORT would leak into nested makes (bats, test-bats) and pin the recipes
 # under test.
-SERVING_COMPOSE         = env SERVING_SITE_ABS="$(SERVING_SITE_ABS)" SERVING_DIRECT_PORT="$(SERVING_DIRECT_PORT)" SERVING_EDGE_PORT="$(SERVING_EDGE_PORT)" $(DOCKER_COMPOSE) -f docker-compose.serving.yml
+SERVING_COMPOSE         = env SERVING_SITE_ABS="$(SERVING_SITE_ABS)" SERVING_DIRECT_PORT="$(SERVING_DIRECT_PORT)" SERVING_EDGE_PORT="$(SERVING_EDGE_PORT)" $(DOCKER_COMPOSE) -f docker-compose.serving.yml$(call ecr_mirror_file,$(SERVING_EDGE_OVERRIDE))
+# The edge image that answered, when ECR_MIRROR is on (scripts/ci/edge-image.sh).
+SERVING_EDGE_OVERRIDE   = $(ECR_MIRROR_DIR)/serving.compose.json
 # Host ports of the two layers. docker-compose.serving.yml interpolates SERVING_SITE_ABS (the
 # absolute form of SERVING_SITE) and these ports, so an override reaches the stack and the readiness/spec URLs below alike. The URLs can
 # still be overridden alone to aim the spec at another deployment (the k3d run of S19.5).
@@ -925,7 +927,12 @@ build-preview: build-served-root ## Build the folder of a preview, .serving/prev
 # no network; docker-compose.serving.yml explains why), which neither the dev nor the
 # Playwright container can reach. /health is the server's own probe, asked of the direct layer
 # only: the edge hides it behind the 404 shape, so the edge is proven by a real page.
-start-serving: ## Start the local static server (127.0.0.1:18080) and its Traefik edge (127.0.0.1:18081), then wait for /health (direct) and /robots.txt (edge) (S19.3) — host-only
+serving-edge-image: ## Pull the Traefik edge, from its digest-identical mirror when ECR Public refuses it, and write the Compose override that start-serving reads (ECR_MIRROR=probe|always)
+	@mkdir -p "$(ECR_MIRROR_DIR)"
+	@image="$$(ECR_MIRROR="$(ECR_MIRROR)" bash scripts/ci/edge-image.sh)" && \
+		printf '{"services":{"edge":{"image":"%s"}}}\n' "$$image" > "$(SERVING_EDGE_OVERRIDE)"
+
+start-serving: $(if $(ECR_MIRROR_PREREQ),serving-edge-image) ## Start the local static server (127.0.0.1:18080) and its Traefik edge (127.0.0.1:18081), then wait for /health (direct) and /robots.txt (edge) (S19.3) — host-only
 	@test -d "$(SERVING_SITE)" || { echo "start-serving: $(SERVING_SITE)/ is missing; run 'make build-served-root' first" >&2; exit 1; }
 	$(SERVING_COMPOSE) up -d --force-recreate
 	@for probe in "$(SERVING_DIRECT_URL)/health" "$(SERVING_EDGE_URL)/robots.txt"; do \

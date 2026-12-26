@@ -2268,6 +2268,48 @@ STUB
   [ "$status" -ne 0 ]
 }
 
+@test "start-serving takes the edge from the digest-identical mirror only when ECR Public refuses it" {
+  local override="$BATS_TEST_TMPDIR/mirror/serving.compose.json" digest
+  mkdir -p "$MAKEFILE_SANDBOX/.serving/site"
+  cp "$PROJECT_ROOT/docker-compose.serving.yml" "$MAKEFILE_SANDBOX/"
+  digest="$(awk '/image:.*traefik/ {sub(/.*@/, "", $2); print $2; exit}' "$PROJECT_ROOT/docker-compose.serving.yml")"
+
+  # ECR answers: the pin itself.
+  run_make_target start-serving ECR_MIRROR=probe ECR_MIRROR_DIR="$BATS_TEST_TMPDIR/mirror"
+  [ "$status" -eq 0 ]
+  run jq -r '.services.edge.image' "$override"
+  [[ "$output" == "public.ecr.aws/docker/library/traefik:"*"@$digest" ]]
+
+  # ECR refuses: the same digest from the mirror, and compose reads that file.
+  cat > "$STUB_BIN_DIR/docker" <<'STUB'
+#!/usr/bin/env bash
+printf 'docker %s\n' "$*" >> "${COMMAND_LOG:?}"
+[[ "$*" != "pull public.ecr.aws/"* ]]
+STUB
+  chmod +x "$STUB_BIN_DIR/docker"
+  reset_command_log
+  run_make_target start-serving ECR_MIRROR=probe ECR_MIRROR_DIR="$BATS_TEST_TMPDIR/mirror"
+  [ "$status" -eq 0 ]
+  run jq -r '.services.edge.image' "$override"
+  [ "$output" = "mirror.gcr.io/library/traefik@$digest" ]
+  assert_log_contains "docker compose -f docker-compose.serving.yml -f $override up -d --force-recreate"
+
+  # `always` does not ask ECR Public at all.
+  reset_command_log
+  run_make_target serving-edge-image ECR_MIRROR=always ECR_MIRROR_DIR="$BATS_TEST_TMPDIR/mirror"
+  [ "$status" -eq 0 ]
+  run grep -F 'pull public.ecr.aws' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+
+  # Neither answers: the target fails and starts nothing.
+  printf '#!/usr/bin/env bash\nprintf "docker %%s\\n" "$*" >> "${COMMAND_LOG:?}"\nexit 1\n' > "$STUB_BIN_DIR/docker"
+  reset_command_log
+  run_make_target start-serving ECR_MIRROR=probe ECR_MIRROR_DIR="$BATS_TEST_TMPDIR/mirror"
+  [ "$status" -ne 0 ]
+  run grep -F 'up -d' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
 @test "start-serving needs a built served root and dumps the logs when a layer never answers" {
   run_make_target start-serving
   [ "$status" -ne 0 ]

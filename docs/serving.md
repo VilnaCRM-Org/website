@@ -63,10 +63,10 @@ arm64 half of T19.3.1 moves to S24.2, and S19.7 stays amd64-only until then.
   no GHCR rate refusal; this spike could only pull from a developer host.
 - **Edge image, ECR Public.** Traefik is in `docker/library`, digest-pinned, so
   `ecr-mirror.sh` can derive `mirror.gcr.io/library/traefik@sha256:...` for it. The
-  script reads Dockerfile `FROM` lines and Compose-built services; it does not read the
-  `image:` of `docker-compose.serving.yml`, so a CI job that starts this stack pulls
-  Traefik straight from ECR Public. If a runner is refused, mirror it the same way. The
-  edge image is a test tool and never ships.
+  script reads Dockerfile `FROM` lines and Compose-built services, not the `image:` of
+  `docker-compose.serving.yml`. So `make start-serving` and `make test-image` ask
+  `scripts/ci/edge-image.sh`: with `ECR_MIRROR=probe` it takes the same digest from the mirror
+  when ECR Public refuses. The edge image is a test tool and never ships.
 - The server image is a root-by-default, shell-less image, so every check goes over HTTP
   (host-side wait on `/health`), never `exec`.
 
