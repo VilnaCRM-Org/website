@@ -47,10 +47,6 @@
               "integration_id": 15368
             },
             {
-              "context": "dependency-cruiser",
-              "integration_id": 15368
-            },
-            {
               "context": "unit",
               "integration_id": 15368
             },
@@ -95,19 +91,7 @@
               "integration_id": 15368
             },
             {
-              "context": "rust-code-analysis",
-              "integration_id": 15368
-            },
-            {
-              "context": "bats",
-              "integration_id": 15368
-            },
-            {
               "context": "commitlint",
-              "integration_id": 15368
-            },
-            {
-              "context": "offline",
               "integration_id": 15368
             },
             {
@@ -169,7 +153,6 @@
     "visual shard 3/4": "Aggregated by visual-test, as for visual shard 1/4.",
     "visual shard 4/4": "Aggregated by visual-test, as for visual shard 1/4.",
     "nightly dependency cve census": "Scheduled leg: its if: excludes pull_request.",
-    "external": "Scheduled leg of link check: its if: runs it on schedule only; offline is the PR leg.",
     "history": "Scheduled leg of secrets scanning: its if: excludes pull_request; gitleaks is the PR leg.",
     "RFC 9116 policy": "Non-PR leg: its if: excludes pull_request; make lint-security-txt runs inside static on every PR.",
     "website chart": "Red on purpose until bootstrap-infrastructure publishes the vilna-service library chart (docs/helm-chart.md); make it required once it is green."

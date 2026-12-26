@@ -46,7 +46,8 @@ test-unit-client	ci	.github/workflows/unit-testing.yml	Executed through `make te
 test-unit-server	ci	.github/workflows/unit-testing.yml	Executed through `make test-unit-all`, which depends on `test-unit-server`.
 test-unit-edge	ci	.github/workflows/unit-testing.yml	Executed through `make test-unit-all`, which depends on `test-unit-edge`.
 test-fuzz	ci	.github/workflows/fuzz-testing.yml	Executed directly by the nightly fuzz workflow at FC_NUM_RUNS=100000.
-test-bats	ci	.github/workflows/bats-testing.yml	Executed directly by the dedicated Bats PR workflow.
+test-bats	ci	.github/workflows/bats-testing.yml	Executed directly by the dedicated Bats workflow, nightly and by hand.
+test-security-contracts	ci	.github/workflows/contract-parity-testing.yml	Executed directly by the contract parity testing workflow on every pull request.
 test-memory-leak	ci	.github/workflows/memory-leak-testing.yml	Executed directly by the memory leak workflow.
 memory-leak-dind	bats	tests/bats/makefile_targets.bats	Validated with stubbed Docker Compose commands.
 test-mutation	bats	tests/bats/makefile_targets.bats	Validated by asserting the foreign-checkout guard refuses before the force-recreate is issued; the workflow itself runs test-mutation-shard.

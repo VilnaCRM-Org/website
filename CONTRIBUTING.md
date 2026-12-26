@@ -108,11 +108,10 @@ When you add a new orchestration target, keep
 
 #### How the PR pipeline runs in parallel
 
-Every check on a pull request is its own workflow on its own runner, so GitHub
-runs them all in parallel — the PR is only as slow as the slowest single job,
-not the sum. This is an orchestration-only layout: the same checks run on every
-PR at the same thresholds; nothing is moved to a nightly tier, weakened, or
-removed.
+The workflows of a pull request run in parallel, so the PR is only as slow as the
+slowest single job, not the sum. Short checks share a job. The Bats suite, the load
+tests and the memlab suite run at night, at the same thresholds; see
+[docs/ci.md](docs/ci.md) for what runs where.
 
 - **Concurrency.** Every workflow declares a `concurrency` group keyed on the PR
   (or ref). PR checks set `cancel-in-progress: true`, so a new push cancels the
@@ -129,14 +128,14 @@ removed.
   container (`ci-test-contract` is correspondingly the only `CI_TEST_TARGETS` entry
   that skips `$(CI_TESTS)`). Otherwise the image is the single source of truth for the
   runtime, so a CI failure reproduces locally with the identical command.
-  `dev-image-cache.yml` warms the shared layer cache on `main`. Three of them keep
-  `actions/setup-node` (`static-testing`, `dependency-cruiser`, `storybook-build`) purely to
+  `dev-image-cache.yml` warms the shared layer cache on `main`. Two of them keep
+  `actions/setup-node` (`static-testing`, `storybook-build`) purely to
   pin the Node that runs the host-only
   `generate-localization` prerequisite.
 
   Staying on the host entirely: `bats-testing` and `commitlint`, which need
-  `bash`/`git` that the alpine image does not ship; `rust-code-analysis`, a
-  host-only Rust binary; and the prod-stack suites the issue scopes out —
+  `bash`/`git` that the alpine image does not ship; the metrics step of
+  `static-testing`, a host-only Rust binary; and the prod-stack suites the issue scopes out —
   `browser-suites`, `memory-leak-testing`, `load-testing`,
   `a11y-testing` and `performance-testing`. The last two also pass
   `EXEC_MODE=host`: Lighthouse so its budgets keep measuring the path they were
@@ -325,7 +324,7 @@ A CI gate runs Mozilla `rust-code-analysis` over `src/` on every pull request to
 (cyclomatic, cognitive, Halstead, size/LOC, ABC, NARGS, NEXITS, NOM, or the
 Maintainability-Index floor). The budgets live in
 [`config/metrics-policy.json`](config/metrics-policy.json) and the gate is its
-own workflow, separate from `make lint` — run it locally with `make
+own step of `static-testing.yml`, separate from `make lint` — run it locally with `make
 lint-metrics` (it auto-installs the pinned CLI to `./bin` and never uses the dev
 container). See the README's "Code Metrics (rust-code-analysis)" section for what
 is enforced and how to read a failure.
@@ -356,7 +355,7 @@ action, and never interpolate `${{ }}` into a `run:` body — pass values throug
 zizmor enforces this only through its policy defaults at the blocking threshold, and a
 `docker://` step pulled by tag slips under it, so the rule has a second enforcer that
 needs neither Docker nor the network:
-`tests/bats/workflow_action_pins.bats` (issue #375, run by the `bats` check) parses
+`tests/bats/workflow_action_pins.bats` (issue #375, run by the `mock-contract-parity` check) parses
 every workflow and local action and fails on any `uses:` that is not local, a
 40-character SHA, or a `docker://…@sha256:` digest.
 
@@ -675,8 +674,9 @@ If you're unsure about how to proceed with your changes, you have two options:
 
 ### 🔗 Link Checking
 
-`.github/workflows/link-check.yml` runs [lychee](https://lychee.cli.rs/) in two legs, and
-they have deliberately different jobs:
+[lychee](https://lychee.cli.rs/) runs in two legs, a step of
+`.github/workflows/static-testing.yml` and `.github/workflows/link-check.yml`, and they have
+deliberately different jobs:
 
 - **Offline (blocking, every PR).** Resolves relative links and `#fragment` anchors across
   every git-tracked Markdown file, with external URLs skipped so a third party's outage can

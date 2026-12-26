@@ -352,6 +352,12 @@ MD_LINT_ARGS                = -i CHANGELOG.md -i "test-results/**/*.md" -i "play
 
 JEST_FLAGS                  = --verbose
 BATS_FORMATTER              ?= pretty
+# The Bats files that guard a security rule of this repository. They run on every pull request;
+# the whole suite runs at night (docs/ci.md).
+SECURITY_BATS               = workflow_action_pins security_workflows osv_scanner_check_name \
+                              apply_branch_ruleset secrets_scanning code_scanning_gate \
+                              agent_docs_codeowners pr_comments_untrusted_input fast_pr_checks \
+                              autorelease_workflow image_publish release_audit lint_workflows
 
 NETWORK_NAME                = website-network
 
@@ -1177,8 +1183,8 @@ update-contracts: $(DEV_PREREQ) ## Re-fetch the user-service contracts for the p
 
 # Host-only: rust-code-analysis is a Rust binary absent from the dev image, so
 # this skips $(PM_EXEC) and runs on the host in both modes, outside `lint` /
-# CI_LINT_TARGETS (neither can run the binary) — CI surface is
-# rust-code-analysis.yml only, and there is no run-*-dind wrapper (installing
+# CI_LINT_TARGETS (neither can run the binary) — CI surface is its
+# own step of static-testing.yml, and there is no run-*-dind wrapper (installing
 # Rust into the temp container would defeat the point). The CLI only emits
 # metrics; scripts/ci/lint-metrics.sh parses them against
 # config/metrics-policy.json and owns the collect-all-then-fail exit.
@@ -1737,6 +1743,9 @@ test-bats: ## Run Bats coverage for Makefile shell flows and CI helper scripts
 	COMMON_HEALTHCHECKS_FILE=common-healthchecks.yml \
 	DOCKER_COMPOSE_MEMLEAK_FILE=docker-compose.memory-leak.yml \
 	$(BATS_BIN) --formatter $(BATS_FORMATTER) -r tests/bats
+
+test-security-contracts: ## Run the Bats files that guard action pins, required checks, scans, code owners and the release workflows
+	$(BATS_BIN) --formatter $(BATS_FORMATTER) $(SECURITY_BATS:%=tests/bats/%.bats)
 
 test-memory-leak: start-suite-image ## This command executes memory leaks tests using Memlab library.
 	$(MEMLEAK_RUN)

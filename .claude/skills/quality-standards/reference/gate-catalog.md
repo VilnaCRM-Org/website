@@ -102,7 +102,7 @@ budgets below become the complexity policy of record once #224 lands.
 - **Command:** `make lint-metrics` (Mozilla rust-code-analysis, issue #224).
 - **Config:** `config/metrics-policy.json`,
   validated against `config/metrics-policy.schema.json`; the same policy drives
-  the CI workflow `.github/workflows/rust-code-analysis.yml`. Thresholds mirror
+  the CI workflow `.github/workflows/static-testing.yml`. Thresholds mirror
   the CRM sister repository's strict budgets and become the repo's complexity
   policy of record once #224 lands.
 - **Enforces:** per-function and per-file budgets — cyclomatic, cognitive, ABC,

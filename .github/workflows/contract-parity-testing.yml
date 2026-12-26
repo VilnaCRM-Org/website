@@ -58,3 +58,10 @@ jobs:
       # document, so there is no network call and no container to flake.
       - name: Run mock-vs-contract parity tests
         run: make ci-test-contract
+
+      # The Bats suite runs at night, but its files about action pins, required checks, the scans,
+      # the code owners and the release workflows stay on every pull request. They take about a
+      # minute and need the same tools as the step above.
+      - name: Check the security rules of the workflows
+        if: ${{ !cancelled() }}
+        run: make test-security-contracts BATS_FORMATTER=tap
