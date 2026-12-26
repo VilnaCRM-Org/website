@@ -39,6 +39,7 @@ const INTEGRATION_RUNTIME_CONFIG: RuntimeConfig = {
   analyticsId: '',
   tracePropagationTargets: [],
   signUpEnabled: true,
+  flagsUrl: '',
 };
 
 const serializedConfig: string = serializeRuntimeConfig(INTEGRATION_RUNTIME_CONFIG);

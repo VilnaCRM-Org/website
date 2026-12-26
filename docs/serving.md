@@ -460,7 +460,11 @@ make test-deployed-lighthouse-desktop SITE_URL=https://vilnacrmtest.com
 make test-deployed-lighthouse-mobile SITE_URL=https://vilnacrmtest.com
 make test-deployed-memory-leak SITE_URL=https://vilnacrmtest.com
 make test-deployed-load SITE_URL=https://vilnacrmtest.com
+make check-deployed-previous-assets SITE_URL=https://vilnacrmtest.com
 ```
+
+The last one takes the pages from prod and asks test for their files. Test is built on the release that
+prod serves, so this shows what a visitor with an open page gets when the next release arrives.
 
 The workflow **deployed site suites** runs all of them against test and keeps the reports for 14
 days. It holds no secret, and only the two people on its list can start it. The specs come from the
@@ -506,6 +510,19 @@ they need the authorize button, and the page hides it while sign-up is closed, a
 - `/en/` is not in the manifest. The server answers it with the page of `/en`.
 - The [settings](runtime-config.md) are those that the browser gets: the mounted
   `/layout/runtime-config.js` when it sets any, otherwise the block in the page.
+
+#### The start by the platform
+
+The org workflow `deployed-verify.yml` will start the suites after a release. Its side of the contract
+is here already:
+
+- **The names.** It calls each make target above. For prod it adds `-prod-safe` to the name. Such a
+  target exists for each of them, so a suite without one cannot run on prod. Playwright then takes only
+  the specs with the tag `@prod-safe`; the others are the same, because they only read.
+- **The tools.** `.github/actions/deployed-verify-setup` installs them. The workflow above uses it too.
+- **The missing part.** The file that calls the org workflow. It must name a commit of the `main`
+  of `bootstrap-infrastructure`, and bootstrap-infrastructure#926 is not merged. After the merge,
+  copy the caller from its `docs/examples/deployed-verify.yml`.
 
 What is missing until the platform has its part (S37.2 to S37.4): the start by the Rollout analysis,
 a red result that stops a release, the nightly run with its issue, and the Jobs inside the cluster.
@@ -673,12 +690,16 @@ Left out of the other stories of epic E19:
 
 - **S19.2.** The platform defaults of the local host name `website.localhost` and the Tilt wiring.
   _Owner or dependency:_ The local platform (org S10.1 and S10.3).
-- **S19.8a and S19.8b.** The flag client and the move of the flags to the runtime settings.
-  _Owner or dependency:_ There is no flags service. The sign-up switch is a runtime setting instead.
-- **S19.12.** The browser test for a CSP that blocks the sign-up or the analytics script. _Owner or
-  dependency:_ The first `script-src` or `connect-src` ([open](security-headers.md#open)).
-- **S19.13, T19.13.4.** The parity trace, row by row, against the old AWS site. _Owner or
-  dependency:_ This repository; not written yet.
+- **S19.8b.** The flag client is in the site and switched off ([feature flags](feature-flags.md)). The
+  switch-on is open. _Owner or dependency:_ The public address of the flags service of the platform.
+- **S19.10.** The automatic start after a release, the red result that stops one, a run of the visual
+  suite on a deployed site, and a real run for each planted failure (only Bats plays them). _Owner or
+  dependency:_ The org workflow `deployed-verify.yml`, a draft on 2026-12-26
+  (bootstrap-infrastructure#926).
+- **S19.12.** Enforcing the stricter CSP. _Owner or dependency:_ The inline script of Cloudflare
+  on prod ([why](security-headers.md#the-stricter-policy-on-test)).
+- **S19.13.** The drills themselves. _Owner or dependency:_ The owner
+  ([drills](runbooks/release.md#drills)). The [parity trace](parity-trace.md) is written.
 - **S19.14, S19.15 and S19.16.** Shadow canary, experiments, and speed. _Owner or dependency:_ Later
   phases; they are proposals to the org plan.
 

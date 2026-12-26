@@ -11,7 +11,7 @@ COMMIT='614bbbbad2bbdd795c3b65b90de4329ab94720c6'
 setup() {
   export ROUTES_FILE="$BATS_TEST_TMPDIR/routes.json"
   echo '{"/":"/index.html","/offline":"/offline.html"}' > "$ROUTES_FILE"
-  ORIGIN_PID=''
+  ORIGIN_PID='' OTHER_PID=''
   local asset='{"status":200,"headers":{"cache-control":"public, max-age=31536000, immutable"},"body":"x"}'
   HEALTHY="$(jq -n --argjson asset "$asset" --arg commit "$COMMIT" '{
     "/": {status: 200, body: "<script src=\"/_next/static/b1/_buildManifest.js\"></script><link href=\"/_next/static/css/a.css\">"},
@@ -24,10 +24,11 @@ setup() {
 }
 
 teardown() {
-  if [ -n "$ORIGIN_PID" ]; then
-    kill "$ORIGIN_PID" 2>/dev/null || true
-    wait "$ORIGIN_PID" 2>/dev/null || true
-  fi
+  local pid
+  for pid in $ORIGIN_PID $OTHER_PID; do
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
 }
 
 # Serves $HEALTHY changed by the jq filter $1, then runs the script with the remaining arguments.
@@ -136,6 +137,66 @@ check_site() {
 @test "a missing page whose answer has none of the three headers reads as <none>" {
   check_site '.["/offline.html"] = {status: 404}'
   assert_output_contains 'page /offline.html: expected 200, got 404 (cf-mitigated: <none>, server: <none>, cf-ray: <none>)'
+}
+
+# Serves the JSON $1 as a second origin; its address is in OTHER.
+serve_other() {
+  local config="$BATS_TEST_TMPDIR/other.json" log="$BATS_TEST_TMPDIR/other.log" port=''
+  printf '%s' "$1" > "$config"
+  node "$PROJECT_ROOT/tests/bats/fixtures/uptime-origin.mjs" "$config" > "$log" 2>&1 &
+  OTHER_PID=$!
+  for _ in $(seq 1 50); do
+    port="$(sed -n 's/^PORT=//p' "$log" | head -n 1)"
+    [ -n "$port" ] && break
+    sleep 0.1
+  done
+  [ -n "$port" ]
+  OTHER="http://127.0.0.1:${port}"
+}
+
+@test "with PAGES_URL the pages come from the other site and the files from this one" {
+  serve_other "$HEALTHY"
+  # This site has a new release: other pages, a new file, and still the files of the old one.
+  PAGES_URL="$OTHER/" check_site '.["/"] = {status: 500} | .["/_next/static/css/new.css"] = {status: 404}'
+  [ "$status" -eq 0 ]
+  assert_output_contains "2 pages and 3 hashed assets answer (pages of $OTHER)"
+}
+
+@test "ASSETS_OUT gets every asset, also those of the manifest, and the drill reads the list" {
+  local list="$BATS_TEST_TMPDIR/list.txt"
+  ASSETS_OUT="$list" check_site '.'
+  [ "$status" -eq 0 ]
+  diff "$list" <(jq -r 'keys[] | select(startswith("/_next/static/"))' <<< "$HEALTHY" | sort -u)
+  run bash "$PROJECT_ROOT/scripts/ci/drill-check-page.sh" \
+    "http://127.0.0.1:$(sed -n 's/^PORT=//p' "$BATS_TEST_TMPDIR"/origin.log | head -n 1)" "$list"
+  assert_output_contains '| Files of the open page that answer | 3 |'
+}
+
+@test "ASSETS_OUT keeps no list, not even an old one, when a page or the manifest fails" {
+  local list="$BATS_TEST_TMPDIR/list.txt"
+  echo '/_next/static/old.js' > "$list"
+  ASSETS_OUT="$list" check_site '.["/"] = {status: 500}'
+  [ "$status" -eq 1 ]
+  [ ! -e "$list" ]
+}
+
+@test "with PAGES_URL a file of the previous release that is gone blocks" {
+  serve_other "$HEALTHY"
+  PAGES_URL="$OTHER" check_site 'del(.["/_next/static/chunks/lazy.js"])'
+  [ "$status" -eq 1 ]
+  assert_output_contains 'asset /_next/static/chunks/lazy.js: expected 200, got 404'
+}
+
+@test "refuses a PAGES_URL that is no address of a site" {
+  PAGES_URL='https://a.test/path' run bash "$SCRIPT" http://127.0.0.1:1
+  [ "$status" -eq 2 ]
+  assert_output_contains 'PAGES_URL must be the address of a site'
+}
+
+@test "make check-deployed-previous-assets takes the pages of prod unless told otherwise" {
+  run make -C "$PROJECT_ROOT" --no-print-directory -n check-deployed-previous-assets SITE_URL=https://a.test
+  [ "$status" -eq 0 ]
+  assert_output_contains 'PAGES_URL="https://vilnacrm.com" ./scripts/ci/check-served-assets.sh "https://a.test"'
 }
 
 @test "refuses missing, malformed and extra arguments" {

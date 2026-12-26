@@ -839,7 +839,8 @@ UA=vilna-website-check HEAD /_next/static/a.js' ]
 
 @test "no script asks the public site under another name" {
   local script
-  for script in uptime-check smoke-response-shape serving-release check-served-assets; do
+  for script in uptime-check smoke-response-shape serving-release check-served-assets \
+    drill-check-page check-edge-protection; do
     run grep -nE '(^|[^_[:alnum:]])curl -' "$PROJECT_ROOT/scripts/ci/${script}.sh"
     [ "$status" -eq 1 ]
     grep -q 'site_curl -' "$PROJECT_ROOT/scripts/ci/${script}.sh"

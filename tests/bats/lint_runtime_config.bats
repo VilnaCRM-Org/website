@@ -55,6 +55,23 @@ run_lint() {
   assert_output_contains 'aws-cf-cd-'
 }
 
+@test "exits non-zero naming a flags address in the bundle" {
+  printf 'var f="https://flags.vilnacrmtest.com";' >"$OUT_DIR/chunk.js"
+
+  run_lint
+  [ "$status" -eq 1 ]
+  assert_output_contains 'chunk.js'
+  assert_output_contains 'flags.vilnacrmtest.com'
+}
+
+@test "exits non-zero naming a seeded NEXT_PUBLIC_FLAGS_URL value" {
+  printf 'var f="https://leaked-flags.example.com";' >"$OUT_DIR/chunk.js"
+
+  NEXT_PUBLIC_FLAGS_URL='https://leaked-flags.example.com' run_lint
+  [ "$status" -eq 1 ]
+  assert_output_contains 'NEXT_PUBLIC_FLAGS_URL value leaked into the bundle'
+}
+
 # A real `next build` reads `.env.production` (there is no process-env variable
 # behind it; CI never sets one, per #571's own regression), so the gate must
 # read the same file to catch this leak -- scanning only `process.env`, the

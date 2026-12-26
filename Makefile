@@ -6,7 +6,7 @@
 # protection: `.env.production`'s own `RUNTIME_GRAPHQL_API_URL=...` is a plain
 # assignment too, and a plain assignment silently wins over an environment-origin value
 # of the same name. $(origin) and $(value) are captured here, before `include .env` ever
-# runs, and used below to restore the six RUNTIME_* variables when (and only when) the
+# runs, and used below to restore the RUNTIME_* variables when (and only when) the
 # caller's shell -- not a dotenv file -- is where the value came from.
 RUNTIME_GRAPHQL_API_URL_ORIGIN           := $(origin RUNTIME_GRAPHQL_API_URL)
 RUNTIME_GRAPHQL_API_URL_EXPORTED_VALUE   := $(value RUNTIME_GRAPHQL_API_URL)
@@ -20,6 +20,8 @@ RUNTIME_TRACE_PROPAGATION_TARGETS_ORIGIN         := $(origin RUNTIME_TRACE_PROPA
 RUNTIME_TRACE_PROPAGATION_TARGETS_EXPORTED_VALUE := $(value RUNTIME_TRACE_PROPAGATION_TARGETS)
 RUNTIME_SIGN_UP_ENABLED_ORIGIN           := $(origin RUNTIME_SIGN_UP_ENABLED)
 RUNTIME_SIGN_UP_ENABLED_EXPORTED_VALUE   := $(value RUNTIME_SIGN_UP_ENABLED)
+RUNTIME_FLAGS_URL_ORIGIN                 := $(origin RUNTIME_FLAGS_URL)
+RUNTIME_FLAGS_URL_EXPORTED_VALUE         := $(value RUNTIME_FLAGS_URL)
 RUNTIME_ENVIRONMENT_ORIGIN               := $(origin RUNTIME_ENVIRONMENT)
 RUNTIME_ENVIRONMENT_EXPORTED_VALUE       := $(value RUNTIME_ENVIRONMENT)
 
@@ -57,6 +59,9 @@ RUNTIME_TRACE_PROPAGATION_TARGETS := $(RUNTIME_TRACE_PROPAGATION_TARGETS_EXPORTE
 endif
 ifneq (,$(filter environment%,$(RUNTIME_SIGN_UP_ENABLED_ORIGIN)))
 RUNTIME_SIGN_UP_ENABLED := $(RUNTIME_SIGN_UP_ENABLED_EXPORTED_VALUE)
+endif
+ifneq (,$(filter environment%,$(RUNTIME_FLAGS_URL_ORIGIN)))
+RUNTIME_FLAGS_URL := $(RUNTIME_FLAGS_URL_EXPORTED_VALUE)
 endif
 ifneq (,$(filter environment%,$(RUNTIME_ENVIRONMENT_ORIGIN)))
 RUNTIME_ENVIRONMENT := $(RUNTIME_ENVIRONMENT_EXPORTED_VALUE)
@@ -912,6 +917,10 @@ build-served-root: ## Build the static-server root (.serving/site) and its reten
 	./scripts/ci/clear-served-root.sh "$(OUT_DIR)" "$(SERVING_SITE)" "$(SERVING_MANIFEST)"
 	node scripts/ci/build-served-root.mjs "$(OUT_DIR)" "$(SERVING_SITE)" --manifest "$(SERVING_MANIFEST)" --release "$(SERVING_RELEASE)" --release-date "$(SERVING_RELEASE_DATE)"
 
+build-preview: build-served-root ## Build the folder of a preview, .serving/preview, from ./out (S36.20) — host-only; publishes nothing
+	rm -rf .serving/preview
+	node scripts/ci/build-preview.mjs "$(SERVING_SITE)" .serving/preview
+
 # Host-only in either EXEC_MODE: the stack publishes on the host's loopback (compose creates
 # no network; docker-compose.serving.yml explains why), which neither the dev nor the
 # Playwright container can reach. /health is the server's own probe, asked of the direct layer
@@ -1040,7 +1049,7 @@ lint-prod-guardrails: ## Enforce the production-safety invariants (privileged-wo
 # that is a deliberate, separately-reviewed follow-up, not an oversight.
 OUT_DIR ?= out
 
-# The six leak-check vars are injected with `env` INSIDE the executor, exactly like
+# The leak-check vars are injected with `env` INSIDE the executor, exactly like
 # MUTATION_SHARD_INDEX above: `docker compose exec` does not inherit the host's own
 # environment, so in the default container EXEC_MODE a `VAR=v` prefix in front of
 # $(PM_EXEC) would bind the variable to the host docker CLI process and never reach the
@@ -1089,17 +1098,18 @@ lint-runtime-config: ## Fail if a build-time env value or the legacy API origin 
 		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_SENTRY_DSN)),NEXT_PUBLIC_SENTRY_DSN="$$NEXT_PUBLIC_SENTRY_DSN") \
 		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE)),NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE="$$NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE") \
 		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_GA_MEASUREMENT_ID)),NEXT_PUBLIC_GA_MEASUREMENT_ID="$$NEXT_PUBLIC_GA_MEASUREMENT_ID") \
+		$(if $(filter environment% command line,$(origin NEXT_PUBLIC_FLAGS_URL)),NEXT_PUBLIC_FLAGS_URL="$$NEXT_PUBLIC_FLAGS_URL") \
 		node scripts/lint-runtime-config.mjs "$$OUT_DIR"
 
 # Container-start init step (T19.1.5): copies OUT_DIR into RUNTIME_CONFIG_TARGET_DIR
 # and rewrites the runtime-config data block in every document from RUNTIME_*.
 # Not part of any Docker build; this is the command the production container
 # entrypoint runs, exposed here for local/dev convenience. Same $(PM_EXEC_ENV) reasoning
-# as lint-runtime-config above: in container mode the six RUNTIME_* values .env sets
+# as lint-runtime-config above: in container mode the RUNTIME_* values .env sets
 # must be forwarded explicitly, or render-runtime-config.mjs sees them all unset. Same
-# `NAME="$$NAME"` reasoning as lint-runtime-config above, too -- these six are forwarded
+# `NAME="$$NAME"` reasoning as lint-runtime-config above, too -- these are forwarded
 # unconditionally (never gated on `$(origin)`) because render-runtime-config.mjs must see
-# all six, including a genuinely unset one, rather than treating "not forwarded" the same
+# all of them, including a genuinely unset one, rather than treating "not forwarded" the same
 # as "forwarded empty".
 render-runtime-config: ## Render the runtime-config data block into RUNTIME_CONFIG_TARGET_DIR from RUNTIME_* (S19.1)
 	$(DEV_READY) $(PM_EXEC_ENV) \
@@ -1109,6 +1119,7 @@ render-runtime-config: ## Render the runtime-config data block into RUNTIME_CONF
 		RUNTIME_ANALYTICS_ID="$$RUNTIME_ANALYTICS_ID" \
 		RUNTIME_TRACE_PROPAGATION_TARGETS="$$RUNTIME_TRACE_PROPAGATION_TARGETS" \
 		RUNTIME_SIGN_UP_ENABLED="$$RUNTIME_SIGN_UP_ENABLED" \
+		RUNTIME_FLAGS_URL="$$RUNTIME_FLAGS_URL" \
 		RUNTIME_ENVIRONMENT="$$RUNTIME_ENVIRONMENT" \
 		node scripts/render-runtime-config.mjs "$$OUT_DIR" "$$RUNTIME_CONFIG_TARGET_DIR"
 
@@ -1266,6 +1277,23 @@ smoke-prod: ## Probe SITE_URL's branded 404 with its headers and cache classes, 
 check-served-assets: ## Check that every page and hashed asset of SITE_URL answers, optionally of COMMIT (host-only; S19.6)
 	./scripts/ci/check-served-assets.sh "$(SITE_URL)" $(COMMIT)
 
+# The site whose release SITE_URL must still hold the files of. Test is built on the release that prod
+# serves, so a page of prod stands for a page of the previous release (S19.10).
+PREVIOUS_SITE_URL           = https://vilnacrm.com
+check-deployed-previous-assets: ## Check that SITE_URL still has every hashed asset of the release that PREVIOUS_SITE_URL serves (host-only; S19.10)
+	PAGES_URL="$(PREVIOUS_SITE_URL)" ./scripts/ci/check-served-assets.sh "$(SITE_URL)"
+
+check-edge-protection: ## Check the redirect to HTTPS, the TLS versions and HTTP/2 of EDGE_HOST from outside (host-only; S19.5)
+	./scripts/ci/check-edge-protection.sh "$(EDGE_HOST)"
+
+# A rollback drill (S19.13; docs/runbooks/release.md, "Drills"). Both only read the site.
+DRILL_ASSETS                = drill-open-page.txt
+drill-open-page: ## Save the hashed assets that an open page of SITE_URL names now, before a rollback drill (host-only; S19.13)
+	ASSETS_OUT="$(DRILL_ASSETS)" ./scripts/ci/check-served-assets.sh "$(SITE_URL)"
+
+drill-check-page: ## Record how many of the saved assets SITE_URL still has, after a rollback drill (host-only; S19.13)
+	./scripts/ci/drill-check-page.sh "$(SITE_URL)" "$(DRILL_ASSETS)"
+
 check-deployed-content: ## Check that every page of SITE_URL has its language, its route and the settings of an environment (host-only; S19.10)
 	node scripts/ci/check-deployed-content.mjs "$(SITE_URL)"
 
@@ -1277,13 +1305,14 @@ DEPLOYED_URL                = $(SITE_URL:%/=%)
 DEPLOYED_CHECK              = case "$(DEPLOYED_URL)" in https://?*) ;; *) echo "❌ set SITE_URL to the https address of the site" >&2; exit 2 ;; esac; \
                               . ./scripts/ci/site-probe.sh;
 # Memlab scenarios that only click; fillForm needs the sign-up form, swaggerInteractions calls the API.
+DEPLOYED_TAG                = @deployed
 DEPLOYED_MEMLAB_SCENARIOS   = horizontalSlider,logoNavigation,navbarNavigation,servicesTooltip,toggleMobileMenu,tryItNowButton
 
 test-deployed-e2e: create-network $(ECR_MIRROR_PREREQ) ## Run the @deployed Playwright specs and accessibility scans against SITE_URL (S19.10)
 	node scripts/generateLocalization.mjs
 	@$(DEPLOYED_CHECK) $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) run --rm --no-deps -T \
 		-e NEXT_PUBLIC_API_BASE_URL="$(DEPLOYED_URL)" -e SITE_SERVER=image -e SITE_CHECK_NAME="$$SITE_PROBE_USER_AGENT" \
-		playwright $(PLAYWRIGHT_BIN) test $(TEST_DIR_E2E) $(TEST_DIR_A11Y) --grep @deployed --project=chromium --project=mobile-chrome
+		playwright $(PLAYWRIGHT_BIN) test $(TEST_DIR_E2E) $(TEST_DIR_A11Y) --grep $(DEPLOYED_TAG) --project=chromium --project=mobile-chrome
 
 test-deployed-lighthouse-desktop: ## Run the Lighthouse desktop audit against SITE_URL (S19.10)
 	@$(DEPLOYED_CHECK) env NEXT_PUBLIC_PROD_HOST_API_URL="$(DEPLOYED_URL)" SITE_CHECK_NAME="$$SITE_PROBE_USER_AGENT" $(LHCI) $(LHCI_CONFIG_DESKTOP)
@@ -1301,6 +1330,19 @@ test-deployed-load: create-network $(ECR_MIRROR_PREREQ) ## Run the K6 homepage s
 	@$(DEPLOYED_CHECK) $(DOCKER_COMPOSE) $(DOCKER_COMPOSE_TEST_FILE) --profile load run --rm --no-deps -T k6 run \
 		--user-agent "$$SITE_PROBE_USER_AGENT" -e SITE_URL="$(DEPLOYED_URL)" -e run_average=true -e run_stress=true -e run_spike=true \
 		--summary-trend-stats="avg,min,med,max,p(95),p(99)" --out "web-dashboard=period=1s&export=$(K6_RESULTS_FILE)" $(K6_TEST_SCRIPT)
+
+# The same suites for prod. The org workflow deployed-verify.yml adds `-prod-safe` to every name when it
+# checks prod, so a target without that name can never run there. Only Playwright differs: it runs the
+# smaller set with the tag @prod-safe. The other suites only read, and K6 stays at its smoke. On prod
+# itself the page and the files belong to one release, so the last one checks that release.
+test-deployed-e2e-prod-safe: ## Run the @prod-safe Playwright specs against SITE_URL (S19.10)
+	@$(MAKE) --no-print-directory test-deployed-e2e DEPLOYED_TAG=@prod-safe SITE_URL="$(SITE_URL)"
+check-deployed-content-prod-safe: check-deployed-content ## check-deployed-content for prod (S19.10)
+test-deployed-lighthouse-desktop-prod-safe: test-deployed-lighthouse-desktop ## test-deployed-lighthouse-desktop for prod (S19.10)
+test-deployed-lighthouse-mobile-prod-safe: test-deployed-lighthouse-mobile ## test-deployed-lighthouse-mobile for prod (S19.10)
+test-deployed-memory-leak-prod-safe: test-deployed-memory-leak ## test-deployed-memory-leak for prod (S19.10)
+test-deployed-load-prod-safe: test-deployed-load ## test-deployed-load for prod (S19.10)
+check-deployed-previous-assets-prod-safe: check-deployed-previous-assets ## check-deployed-previous-assets for prod (S19.10)
 
 # DELIBERATE DIVERGENCE FROM THE npm-tool LINT GATES (lint-next/tsc/md/deps),
 # for the same reasons as lint-contracts and lint-metrics above:
@@ -1615,7 +1657,12 @@ ci-test-contract: ## Run contract parity tests directly assuming deps are instal
 	lint-security-txt lint-prod-guardrails release-audit-dry-run rollback-info \
 	smoke-prod check-served-assets check-deployed-content test-deployed-e2e \
 	test-deployed-lighthouse-desktop test-deployed-lighthouse-mobile \
-	test-deployed-memory-leak test-deployed-load \
+	test-deployed-memory-leak test-deployed-load check-deployed-previous-assets \
+	check-edge-protection build-preview \
+	drill-open-page drill-check-page check-deployed-content-prod-safe test-deployed-e2e-prod-safe \
+	test-deployed-lighthouse-desktop-prod-safe test-deployed-lighthouse-mobile-prod-safe \
+	test-deployed-memory-leak-prod-safe test-deployed-load-prod-safe \
+	check-deployed-previous-assets-prod-safe \
 	lint-vulns scan-vulns-census lint-actionlint generate-localization generate-routes \
 	generate-sitemap
 

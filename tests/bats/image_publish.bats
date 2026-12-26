@@ -53,10 +53,10 @@ $(sed -nE 's/^[ -]*uses: *([^ ]+).*/\1/p' "$PROJECT_ROOT/$ref/action.yml")"
   done
 }
 
-@test "publish.yml runs on pushes to main only and ignores exactly the release file" {
+@test "publish.yml runs on pushes to main only and ignores exactly the release file and the flag files" {
   [ "$(jq -c '.triggers | keys' "$PUBLISH_DOC")" = '["push"]' ]
   [ "$(jq -c '.triggers.push.branches' "$PUBLISH_DOC")" = '["main"]' ]
-  [ "$(jq -c '.triggers.push["paths-ignore"]' "$PUBLISH_DOC")" = '["deploy/chart/release.yaml"]' ]
+  [ "$(jq -c '.triggers.push["paths-ignore"]' "$PUBLISH_DOC")" = '["deploy/chart/release.yaml","deploy/flags/**"]' ]
   [ "$(jq -r '.triggers.push | has("paths")' "$PUBLISH_DOC")" = "false" ]
 }
 

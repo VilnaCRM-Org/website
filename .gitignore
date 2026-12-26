@@ -119,5 +119,8 @@ _bmad-output/
 # S19.3 local serving stack: the served root, its retention manifest and the Traefik/SWS compose state
 /.serving/
 
+# The files that `make drill-open-page` saves for a rollback drill (docs/runbooks/release.md)
+/drill-open-page.txt
+
 # The files that the suites mount into the published image (make start-suite-image)
 /.suite-image/
