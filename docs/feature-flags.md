@@ -41,21 +41,22 @@ makes a random key of 32 characters (`0-9`, `a-f`) and keeps it in `sessionStora
 
 ### Test with a fixed key
 
-A tester can see a flag before all visitors do.
+A tester can see a flag before all visitors do. In both steps, replace `<your key>` with the same 32
+characters (`0-9`, `a-f`), for example the output of `openssl rand -hex 16`.
 
 1. Add a rule for the key of the tester to the flag file, above the closing default:
 
    ```yaml
    targeting:
      - name: testers
-       query: targetingKey eq "0123456789abcdef0123456789abcdef"
+       query: targetingKey eq "<your key>"
        variation: 'on'
    ```
 
 2. Open the site, then run this in the browser console and reload the page:
 
    ```js
-   sessionStorage.setItem('website.flags.session-key', '0123456789abcdef0123456789abcdef');
+   sessionStorage.setItem('website.flags.session-key', '<your key>');
    ```
 
 The repository is public, so everyone can read the key and use it. A rule for testers hides nothing.
