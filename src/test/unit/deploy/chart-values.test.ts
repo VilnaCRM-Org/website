@@ -42,7 +42,7 @@ interface CanaryStep {
 }
 
 interface ServiceValues {
-  analysis?: { enabled: boolean; minRequestRate: number };
+  analysis?: { enabled: boolean; minRequestRate: number; latencyFloorSeconds: number };
   syntheticLoad?: { enabled?: boolean; continuous?: boolean; paths?: string[] };
   canary: { trafficRouting: { enabled: boolean }; steps: CanaryStep[] };
   configFiles: { mountPath: string }[];
@@ -229,6 +229,20 @@ describe('the rollout of the chart', () => {
     for (const environment of ['prod', 'test']) {
       expect(readValues(`values-${environment}.yaml`)).not.toHaveProperty('analysis');
     }
+  });
+
+  // The formula and the two limits are those of vilna-service 0.8.0; website_test.yaml pins them.
+  it.each([
+    ['passes as in the release that failed on 24 December 2026', 0.1295, 0.0811, true],
+    ['passes just below 0.25 s', 0.249, 0.08, true],
+    ['fails above 0.25 s', 0.26, 0.08, false],
+    ['fails at 1.5 times a slow stable version', 0.31, 0.2, false],
+  ])('a canary %s', (_label, canarySeconds, stableSeconds, passes) => {
+    const [maxLatencyFactor, latencyCapSeconds] = [1.5, 1];
+    const floor = readValues('values.yaml').analysis?.latencyFloorSeconds ?? NaN;
+    const base = Math.min(Math.max(stableSeconds, floor), latencyCapSeconds / maxLatencyFactor);
+
+    expect(canarySeconds / base <= maxLatencyFactor).toBe(passes);
   });
 
   it.each(['prod', 'test'])('keeps the old %s version visible and ends in time', environment => {
