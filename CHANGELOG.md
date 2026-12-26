@@ -1,3 +1,12 @@
+# [1.12.0](https://github.com/VilnaCRM-Org/website/compare/v1.11.0...v1.12.0) (2026-12-26)
+
+
+### Features
+
+* **#546:** unblock prod releases and add website parts, switched off ([#615](https://github.com/VilnaCRM-Org/website/issues/615)) ([eb15f27](https://github.com/VilnaCRM-Org/website/commit/eb15f275d959d8e5ffbcf74c19f1c2c8b4262e84)), closes [#546](https://github.com/VilnaCRM-Org/website/issues/546)
+
+
+
 # [1.11.0](https://github.com/VilnaCRM-Org/website/compare/v1.10.0...v1.11.0) (2026-12-24)
 
 
@@ -79,15 +88,6 @@
 ### Performance Improvements
 
 * **#332:** Lighthouse gate + field web-vitals + font/image payload budgets ([#388](https://github.com/VilnaCRM-Org/website/issues/388)) ([41e0e7a](https://github.com/VilnaCRM-Org/website/commit/41e0e7a0e8c41e7cf721379e30b470eb305549d3)), closes [#332](https://github.com/VilnaCRM-Org/website/issues/332)
-
-
-
-# [0.3.0](https://github.com/VilnaCRM-Org/website/compare/v0.2.13...v0.3.0) (2026-01-20)
-
-
-### Features
-
-* **deps:** bump the all-deps group across 1 directory with 70 updates ([#269](https://github.com/VilnaCRM-Org/website/issues/269)) ([895dd26](https://github.com/VilnaCRM-Org/website/commit/895dd26aef1ce1a00364334b8121294dea1dec9d))
 
 
 
