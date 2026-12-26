@@ -251,6 +251,46 @@ tests:
             - templateName: latency-p95
             - templateName: restarts
 
+  - it: lets a canary in prod be slower than stable up to 0.25 seconds
+    documentSelector: { path: metadata.name, value: latency-p95 }
+    asserts:
+      - equal: { path: 'spec.metrics[0].name', value: latency-p95 }
+      - matchRegex:
+          path: 'spec.metrics[0].provider.prometheus.query'
+          pattern: 'clamp_max\(clamp_min\(\(avg_over_time\(.+\)\), 0\.1666\), 0\.6666\d*\)'
+      - equal:
+          path: 'spec.metrics[0].failureCondition'
+          value: len(result) == 1 && result[0] > 1.5
+      - equal: { path: 'spec.metrics[2].name', value: visitor-latency }
+      - matchRegex:
+          path: 'spec.metrics[2].provider.prometheus.query'
+          pattern: 'clamp_max\(clamp_min\(\(avg_over_time\(.+\)\), 0\.1666\), 0\.6666\d*\)'
+      - equal:
+          path: 'spec.metrics[2].failureCondition'
+          value: len(result) == 1 && result[0] > 1.5
+
+  - it: lets a canary in test be slower than stable up to 0.25 seconds
+    values:
+      - ../values-test.yaml
+    release:
+      namespace: website-test
+    documentSelector: { path: metadata.name, value: latency-p95 }
+    asserts:
+      - equal: { path: 'spec.metrics[0].name', value: latency-p95 }
+      - matchRegex:
+          path: 'spec.metrics[0].provider.prometheus.query'
+          pattern: 'clamp_max\(clamp_min\(\(avg_over_time\(.+\)\), 0\.1666\), 0\.6666\d*\)'
+      - equal:
+          path: 'spec.metrics[0].failureCondition'
+          value: len(result) == 1 && result[0] > 1.5
+      - equal: { path: 'spec.metrics[2].name', value: visitor-latency }
+      - matchRegex:
+          path: 'spec.metrics[2].provider.prometheus.query'
+          pattern: 'clamp_max\(clamp_min\(\(avg_over_time\(.+\)\), 0\.1666\), 0\.6666\d*\)'
+      - equal:
+          path: 'spec.metrics[2].failureCondition'
+          value: len(result) == 1 && result[0] > 1.5
+
   - it: lets the gateway split the requests between the two versions
     documentSelector: { path: kind, value: Rollout }
     asserts:
