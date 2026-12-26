@@ -45,7 +45,8 @@ if grep -qiE 'alert (protocol version|handshake failure)|alert number (70|40)' <
 else
   report 'TLS 1.1' 'an alert of the edge' "$(grep -m 1 -iE 'error|Protocol *:' <<< "$tls_1_1" || true)"
 fi
+# openssl prints `Protocol: TLSv1.2` for a refused handshake too; only a cipher proves the connection.
 report 'TLS 1.2' TLSv1.2 \
-  "$(handshake -tls1_2 | sed -nE 's/^ *Protocol *: *(TLSv[0-9.]+).*/\1/p' | head -n 1)"
+  "$(handshake -tls1_2 | sed -nE 's/^New, (TLSv[0-9.]+), Cipher is [A-Z0-9][A-Z0-9_-]+$/\1/p' | head -n 1)"
 
 [ "$failed" -eq 0 ]

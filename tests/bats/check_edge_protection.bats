@@ -11,7 +11,7 @@ setup() {
   export CALLS="$BATS_TEST_TMPDIR/calls"
   mkdir -p "$BIN"
   export REDIRECT='301 https://site.test/' VERSION=2
-  export OLD_TLS='error:tlsv1 alert protocol version:SSL alert number 70' NEW_TLS='    Protocol  : TLSv1.2'
+  export OLD_TLS='error:tlsv1 alert protocol version:SSL alert number 70' NEW_TLS='New, TLSv1.2, Cipher is ECDHE-ECDSA-AES128-GCM-SHA256'
   cat > "$BIN/curl" << 'STUB'
 #!/usr/bin/env bash
 echo "curl $*" >> "$CALLS"
@@ -60,9 +60,14 @@ check() {
 }
 
 @test "red without TLS 1.2" {
-  NEW_TLS='connect:errno=111' check
-  [ "$status" -eq 1 ]
-  assert_output_contains '::error::TLS 1.2: expected TLSv1.2, got nothing'
+  local answer
+  # The second one is what openssl prints when the edge refuses the handshake.
+  for answer in 'connect:errno=111' \
+    $'alert number 70\nNew, (NONE), Cipher is (NONE)\n    Protocol  : TLSv1.2\n    Cipher    : 0000'; do
+    NEW_TLS="$answer" check
+    [ "$status" -eq 1 ]
+    assert_output_contains '::error::TLS 1.2: expected TLSv1.2, got nothing'
+  done
 }
 
 @test "refuses anything but one host name" {

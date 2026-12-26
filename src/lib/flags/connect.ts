@@ -8,11 +8,21 @@ export const REQUEST_TIMEOUT_MS = 3000;
 const fetchWithoutCredentials: typeof fetch = (input, init) =>
   fetch(input, { ...init, credentials: 'omit' });
 
-export async function connectFlags(flagsUrl: string): Promise<FlagReader> {
+interface FlagClient {
+  readonly OpenFeature: typeof import('@openfeature/web-sdk').OpenFeature;
+  readonly OFREPWebProvider: typeof import('@openfeature/ofrep-web-provider').OFREPWebProvider;
+}
+
+export async function loadFlagClient(): Promise<FlagClient> {
   const [{ OpenFeature }, { OFREPWebProvider }] = await Promise.all([
     import('@openfeature/web-sdk'),
     import('@openfeature/ofrep-web-provider'),
   ]);
+  return { OpenFeature, OFREPWebProvider };
+}
+
+export async function connectFlags(flagsUrl: string): Promise<FlagReader> {
+  const { OpenFeature, OFREPWebProvider } = await loadFlagClient();
   const provider = new OFREPWebProvider({
     baseUrl: flagsUrl.replace(/\/+$/, ''),
     pollInterval: 0,

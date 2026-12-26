@@ -162,6 +162,24 @@ serve_other() {
   assert_output_contains "2 pages and 3 hashed assets answer (pages of $OTHER)"
 }
 
+@test "ASSETS_OUT gets every asset, also those of the manifest, and the drill reads the list" {
+  local list="$BATS_TEST_TMPDIR/list.txt"
+  ASSETS_OUT="$list" check_site '.'
+  [ "$status" -eq 0 ]
+  diff "$list" <(jq -r 'keys[] | select(startswith("/_next/static/"))' <<< "$HEALTHY" | sort -u)
+  run bash "$PROJECT_ROOT/scripts/ci/drill-check-page.sh" \
+    "http://127.0.0.1:$(sed -n 's/^PORT=//p' "$BATS_TEST_TMPDIR"/origin.log | head -n 1)" "$list"
+  assert_output_contains '| Files of the open page that answer | 3 |'
+}
+
+@test "ASSETS_OUT keeps no list, not even an old one, when a page or the manifest fails" {
+  local list="$BATS_TEST_TMPDIR/list.txt"
+  echo '/_next/static/old.js' > "$list"
+  ASSETS_OUT="$list" check_site '.["/"] = {status: 500}'
+  [ "$status" -eq 1 ]
+  [ ! -e "$list" ]
+}
+
 @test "with PAGES_URL a file of the previous release that is gone blocks" {
   serve_other "$HEALTHY"
   PAGES_URL="$OTHER" check_site 'del(.["/_next/static/chunks/lazy.js"])'

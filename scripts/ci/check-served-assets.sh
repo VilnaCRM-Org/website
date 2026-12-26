@@ -68,6 +68,7 @@ routes="$(jq -r 'to_entries[] | if .key == "/offline" then .value else .key end'
 [ -n "$routes" ] || { echo "::error::${routes_file} names no route"; exit 1; }
 
 : > "$work/assets"
+[ -z "${ASSETS_OUT:-}" ] || rm -f -- "$ASSETS_OUT"
 while IFS= read -r route; do
   : > "$work/body"
   status="$(fetch "$route" "$pages_base")"
@@ -97,7 +98,10 @@ while IFS= read -r manifest; do
 done <<< "$manifests"
 
 assets="$(sort -u "$work/assets")"
-[ -z "${ASSETS_OUT:-}" ] || printf '%s\n' "$assets" > "$ASSETS_OUT"
+# A list with holes would make a later drill look better than it was.
+if [ -n "${ASSETS_OUT:-}" ] && [ "$failures" -eq 0 ]; then
+  printf '%s\n' "$assets" > "$ASSETS_OUT"
+fi
 count=0
 while IFS= read -r asset; do
   [ -n "$asset" ] || continue

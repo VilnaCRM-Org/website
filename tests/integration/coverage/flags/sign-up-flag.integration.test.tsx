@@ -198,10 +198,29 @@ describe('integration: the sign-up form and the flag service', () => {
     expect(apiCalls()).toHaveLength(1);
   });
 
+  it.each<[string, FlagAnswer]>([
+    ['is switched off', flagIs(false)],
+    ['cannot be read any more', () => Promise.reject(new TypeError('down'))],
+  ])('sends no second sign-up when the flag %s after an on', async (_label, later) => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const answers = [flagIs(true)];
+    openPage(FLAGS_URL, () => (answers.shift() ?? later)());
+    submitForm();
+    await isSignedUp();
+    fireEvent.click(screen.getByRole('button', { name: t('notifications.success.button') }));
+
+    await waitFor(() => screen.getByRole('button', { name: t('sign_up.form.button_text') }));
+    submitForm();
+
+    expect(await screen.findByText(errorTitle)).toBeInTheDocument();
+    expect(apiCalls()).toHaveLength(1);
+  });
+
   it('uses a key in memory when the storage is blocked or holds something else', async () => {
     sessionStorage.setItem(SESSION_KEY_STORAGE_NAME, 'someone@example.com');
     openPage(FLAGS_URL, flagIs(true));
-    await waitFor(() => expect(callsTo(FLAGS_ENDPOINT)).toHaveLength(1));
+    submitForm();
+    await isSignedUp();
 
     const request = network.mock.calls[0]?.[0] as Request;
     const { context } = (await request.json()) as { context: { targetingKey: string } };

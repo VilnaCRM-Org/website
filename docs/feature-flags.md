@@ -15,11 +15,12 @@ loads no flag code, sends no flag request and stores nothing.
    ([`runtime-config.md`](runtime-config.md)). Empty means off.
 2. With an address, the page loads the flag client after its first paint (`src/lib/flags/`). The
    client is the OpenFeature web SDK. It is a separate file that no page loads by itself.
-3. The client sends one request to `<flagsUrl>/ofrep/v1/evaluate/flags`. It sends no cookies. It asks
-   again only when the visitor returns to the browser tab, and before a new try after an answer of
-   "off".
-4. The sign-up form waits for the answer, for 5 seconds at most. Only when the flag is on does it
-   send the request. Otherwise it sends nothing and shows the known error notice with "Try again".
+3. When the visitor submits the sign-up form, the client sends one request to
+   `<flagsUrl>/ofrep/v1/evaluate/flags`, without cookies. Every submit asks again: an earlier "on" never
+   counts. After the first submit the client also asks when the visitor returns to the browser tab,
+   but nothing uses that answer.
+4. The form waits for the answer, for 5 seconds at most. Only when the flag is on does it send the
+   sign-up. Otherwise it sends nothing and shows the known error notice with "Try again".
 
 Every failure means "off": the service is down or slow, the flag is unknown, the value has another
 type, or the flag code does not load. The page itself always works.
@@ -89,8 +90,8 @@ Keep this order. Each step is a separate, reviewed change.
 ## The way back
 
 - **Fastest:** remove every rule and every rollout step from the flag file and keep the default
-  `"off"`. New visitors get "off" as soon as the flag service has read the file. An open page asks
-  again when the visitor returns to its tab.
+  `"off"`. As soon as the flag service has read the file, no page sends a sign-up, also a page that
+  is already open.
 - **Close sign-up:** remove `signUpEnabled`. The notice replaces the form.
 - **Remove the flags:** only after sign-up is closed, remove `flagsUrl`. With sign-up open, an empty
   address means that every visitor may sign up.
