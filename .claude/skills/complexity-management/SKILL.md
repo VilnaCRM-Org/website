@@ -11,7 +11,7 @@ Issue #224 introduces a rust-code-analysis complexity gate (`make lint-metrics`)
 The authoritative thresholds live in `config/metrics-policy.json` (validated
 against `config/metrics-policy.schema.json`) and are mirrored from the CRM sister
 repository's strict budgets. The same policy file is applied identically by the
-local target and the CI workflow `.github/workflows/rust-code-analysis.yml`. It is
+local target and the CI workflow `.github/workflows/static-testing.yml`. It is
 not yet on `main`; treat the budgets below as the policy once #224 lands.
 
 Do not lower a threshold, exclude a file, or suppress a metric to make a change

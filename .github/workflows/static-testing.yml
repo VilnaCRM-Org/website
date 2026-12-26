@@ -21,17 +21,39 @@ jobs:
         with:
           persist-credentials: false
 
+      # The next two checks had a job each. They need no container and take seconds, so they share
+      # this one (issue #949 of bootstrap-infrastructure). Every check runs, also after a red one.
+      - name: Check relative links and fragments (offline)
+        run: |
+          # Scan only git-tracked Markdown so the cross-referencing docs
+          # (CLAUDE.md, AGENTS.md, .claude/skills/**) are covered while
+          # node_modules and build output are not. Offline mode skips external
+          # URLs, so a third party's outage can never flake this blocking leg.
+          # NUL-delimited read keeps paths containing spaces as single inputs.
+          mapfile -d '' markdown_files < <(git ls-files -z '*.md')
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo \
+            lycheeverse/lychee@sha256:eaff3e0a13603c9a701accfcc84f44158bb77bf36ecfa4622b626056c3463892 \
+            --offline --include-fragments --no-progress -- "${markdown_files[@]}"
+
+      # Installs the pinned and SHA256-verified analyzer into ./bin, as a local run does.
+      - name: Check code metrics
+        if: ${{ !cancelled() }}
+        run: make lint-metrics
+
       # `make lint` reaches the host-only `generate-localization` target, which
       # regenerates the gitignored pages/i18n/localization.json bundle. It imports
       # nothing outside node:fs/node:path, so this pins the Node version and
       # nothing else — no dependency cache and no package-manager install.
       - name: Set up Node.js
+        if: ${{ !cancelled() }}
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: '.nvmrc'
 
       - name: Start the dev container
+        if: ${{ !cancelled() }}
         uses: ./.github/actions/dev-container
 
       - name: Run all linters
+        if: ${{ !cancelled() }}
         run: make lint

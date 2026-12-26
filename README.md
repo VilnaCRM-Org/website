@@ -175,6 +175,7 @@ Testing
   make test-integration-watch: runs the integration layer in watch mode
   make test-contract: checks the Mockoon mock against the committed OpenAPI contract
   make test-bats: runs the Bats shell regression suite for Makefile targets and CI helper scripts
+  make test-security-contracts: runs the Bats files that guard action pins, required checks and scans
   make test-memory-leak: runs memory leak tests using Memlab and fails on unaccounted leak clusters
   make load-tests: executes load tests using the K6 library
   make test-e2e: runs end-to-end tests (and interaction-state a11y scans) on the published image
@@ -427,7 +428,7 @@ Architectural boundaries are enforced with
 [dependency-cruiser](https://github.com/sverweij/dependency-cruiser). The rules
 live in [`.dependency-cruiser.js`](.dependency-cruiser.js), run locally via
 `make lint-deps` (also part of the aggregate `make lint`), and are validated in
-CI on every pull request to `main` by `.github/workflows/dependency-cruiser.yml`.
+CI on every pull request to `main` by `make lint` in `.github/workflows/static-testing.yml`.
 
 ### What is enforced
 
@@ -577,7 +578,7 @@ thresholds live in [`config/metrics-policy.json`](config/metrics-policy.json)
 (validated against [`config/metrics-policy.schema.json`](config/metrics-policy.schema.json)),
 run locally via `make lint-metrics`, and are validated in CI on every pull
 request to `main` by
-[`.github/workflows/rust-code-analysis.yml`](.github/workflows/rust-code-analysis.yml).
+[`.github/workflows/static-testing.yml`](.github/workflows/static-testing.yml).
 
 Unlike the other linters, `rust-code-analysis-cli` is a **standalone Rust
 binary**, not an npm package — so this gate runs **host-only** (it cannot run

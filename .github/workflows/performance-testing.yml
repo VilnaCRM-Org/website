@@ -4,6 +4,8 @@ on:
   pull_request:
     branches:
       - main
+    # `ready_for_review` starts the audit that a draft does not get.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions: {}
 
@@ -32,6 +34,15 @@ jobs:
         formFactor: [desktop, mobile]
 
     steps:
+      # Both checks are required. A skipped required job counts as passed, and that result would
+      # still stand for some minutes after the pull request becomes ready. So a draft fails here
+      # at once, and `ready_for_review` starts the real audit.
+      - name: Refuse a draft
+        if: github.event.pull_request.draft
+        run: |
+          echo '::error::Lighthouse runs when the pull request is ready for review. This is expected on a draft.'
+          exit 1
+
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

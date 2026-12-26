@@ -15,6 +15,15 @@ jobs and fewer runner minutes first, a shorter longest job second.
   `make test-load-swagger`.
 - **Memlab leak suite.** Not on pull requests, see below. Nightly (03:45 UTC) and
   `workflow_dispatch` through `memory-leak-testing.yml`. Locally: `make test-memory-leak`.
+- **Bats suite.** Not on pull requests. Nightly (00:40 UTC) and `workflow_dispatch` through
+  `bats-testing.yml`; a nightly run does nothing when the last run was green on the same commit.
+  Locally: `make test-bats`, before you push a change to the Makefile, `scripts/ci/` or a workflow.
+  Its files about action pins, required checks, the scans and the code owners also run on every
+  pull request, as `make test-security-contracts` in the `mock-contract-parity` job.
+- **Lighthouse.** On a pull request that is ready for review. On a draft both checks fail at once,
+  on purpose: they are required, and a skipped required check counts as passed.
+- **Offline link check, code metrics, architecture rules.** Steps of the `static` job. The
+  architecture rules had a second job that repeated a part of `make lint`.
 - **Suites on the deployed test site.** Started by hand only, through `deployed-site-suites.yml`
   ([serving.md](serving.md#the-suites-on-a-deployed-site)).
 - **e2e and visual (Playwright).** On pull requests through `browser-suites.yml`. Locally:

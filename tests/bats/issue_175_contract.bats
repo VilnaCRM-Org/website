@@ -66,7 +66,7 @@ load './test_helper.bash'
   [ "$status" -eq 0 ]
 }
 
-@test "a pull request workflow runs make test-bats with explicit read-only permissions" {
+@test "a nightly workflow runs make test-bats with explicit read-only permissions" {
   local workflows_with_bats="$BATS_TEST_TMPDIR/workflows-with-bats.txt"
   local workflow_path
 
@@ -75,7 +75,7 @@ load './test_helper.bash'
   [ "$status" -eq 0 ]
 
   while IFS= read -r workflow_path; do
-    run grep -F 'pull_request:' "$workflow_path"
+    run grep -F 'schedule:' "$workflow_path"
     [ "$status" -eq 0 ]
 
     run grep -F 'contents: read' "$workflow_path"
