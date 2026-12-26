@@ -32,6 +32,43 @@ const errorEvent = (fields: Omit<ErrorEvent, 'type'>): ErrorEvent => ({
 
 const WALK_BUDGET_MS = 500;
 
+const RUN_LENGTH = 4000;
+const GROWTH = 4;
+const ROUNDS = 3;
+// The system counts CPU time in steps of up to some milliseconds, so one scan is too short.
+const SAMPLE_MICROSECONDS = 50_000;
+// GROWTH times the input costs about 4 times the CPU time if linear and 16 times if quadratic.
+const MAX_LINEAR_FACTOR = 8;
+
+const runWithoutAt = (length: number): string => 'a'.repeat(length);
+const runsWithoutTld = (length: number): string =>
+  `${runWithoutAt(length)}@${runWithoutAt(length)}`;
+
+/** Mean CPU time of one scan in microseconds, without the pauses for other processes. */
+function cpuTimeOf(scan: (text: string) => string, text: string): number {
+  const before = process.threadCpuUsage();
+  let spent = 0;
+  let scans = 0;
+  while (spent < SAMPLE_MICROSECONDS) {
+    scan(text);
+    scans += 1;
+    const { user, system } = process.threadCpuUsage(before);
+    spent = user + system;
+  }
+  return spent / scans;
+}
+
+/** How much more CPU time `scan` takes for a longer input, by its best round for each. */
+function growthFactor(scan: (text: string) => string, input: (length: number) => string): number {
+  let bestShort = Infinity;
+  let bestLong = Infinity;
+  for (let round = 0; round < ROUNDS; round += 1) {
+    bestShort = Math.min(bestShort, cpuTimeOf(scan, input(RUN_LENGTH)));
+    bestLong = Math.min(bestLong, cpuTimeOf(scan, input(RUN_LENGTH * GROWTH)));
+  }
+  return bestLong / bestShort;
+}
+
 function nestedTo(levels: number): unknown {
   let value: unknown = 'leaf';
   for (let level = 0; level < levels; level += 1) value = { next: value };
@@ -59,13 +96,21 @@ describe('redactEmails', () => {
     expect(redactEmails('')).toBe('');
   });
 
-  it('scans a long run of address characters with no @ or no TLD in linear time', () => {
-    const run = 'a'.repeat(200_000);
-    const startedAt = performance.now();
+  it.each([
+    ['no @', runWithoutAt, 200_000],
+    ['no TLD', runsWithoutTld, 100_000],
+  ])('scans a long run of address characters with %s in linear time', (_, input, length) => {
+    expect(growthFactor(redactEmails, input)).toBeLessThan(MAX_LINEAR_FACTOR);
 
-    expect(redactEmails(run)).toBe(run);
-    expect(redactEmails(`${run}@${run}`)).toBe(`${run}@${run}`);
-    expect(performance.now() - startedAt).toBeLessThan(WALK_BUDGET_MS);
+    const text = input(length);
+    expect(redactEmails(text)).toBe(text);
+    expect(cpuTimeOf(redactEmails, text)).toBeLessThan(WALK_BUDGET_MS * 1000);
+  });
+
+  it('would notice a pattern that needs quadratic time', () => {
+    const redactSlowly = (text: string): string => text.replace(/[a-z]+@[a-z]+\.[a-z]+/gu, '');
+
+    expect(growthFactor(redactSlowly, runWithoutAt)).toBeGreaterThan(MAX_LINEAR_FACTOR);
   });
 
   it('redacts the RFC-length tail of an over-long local part and a many-label domain', () => {
