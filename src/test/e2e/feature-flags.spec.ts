@@ -105,6 +105,9 @@ async function submitForm(page: Page): Promise<void> {
 test.describe('feature flags', () => {
   test.describe.configure({ mode: 'serial' });
 
+  // In WebKit the requests of a page with a service worker go past the routes of Playwright.
+  test.use({ serviceWorkers: 'block' });
+
   test.skip(!hasBuildOutput, `No build output at ${BUILD_OUTPUT_DIR}; run make build-out first`);
 
   test.beforeAll(async () => {
@@ -176,7 +179,6 @@ test.describe('feature flags', () => {
 
   test('asks no flag service, stores no key and signs up without an address', async ({ page }) => {
     const traffic = await openLanding(page, 'none', isDown);
-    await page.waitForLoadState('networkidle');
 
     await submitForm(page);
 

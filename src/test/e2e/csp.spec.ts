@@ -95,6 +95,9 @@ const analyticsRan = (page: Page): Promise<boolean> =>
 test.describe('the stricter content security policy', () => {
   test.describe.configure({ mode: 'serial' });
 
+  // In WebKit the requests of a page with a service worker go past the routes of Playwright.
+  test.use({ serviceWorkers: 'block' });
+
   test.skip(!hasBuildOutput, `No build output at ${BUILD_OUTPUT_DIR}; run make build-out first`);
 
   test.beforeAll(async () => {
@@ -115,16 +118,23 @@ test.describe('the stricter content security policy', () => {
     sites.forEach(({ targetDir }) => fs.rmSync(targetDir, { recursive: true, force: true }));
   });
 
-  for (const path of PAGES) {
-    test(`blocks nothing on ${path}`, async ({ page }) => {
-      const policy = cspCandidate(apiSource(API_URL));
-      const blocked = await openWith(page, { site: 'plain', path, policy });
-      await page.waitForLoadState('networkidle');
+  test.describe('with the service worker of the site', () => {
+    test.use({ serviceWorkers: 'allow' });
 
-      await expect(page.getByRole('heading').first()).toBeVisible();
-      expect(blocked).toEqual([]);
-    });
-  }
+    for (const path of PAGES) {
+      test(`blocks nothing on ${path}`, async ({ page }) => {
+        const policy = cspCandidate(apiSource(API_URL));
+        const blocked = await openWith(page, { site: 'plain', path, policy });
+
+        await expect(page.getByRole('heading').first()).toBeVisible();
+        if (path === '/swagger') await expect(page.locator('.opblock').first()).toBeVisible();
+        await page.evaluate(async () => {
+          await navigator.serviceWorker.ready;
+        });
+        expect(blocked).toEqual([]);
+      });
+    }
+  });
 
   test('lets a visitor sign up', async ({ page }) => {
     await page.route(API_URL, successResponse);
