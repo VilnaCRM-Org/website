@@ -611,7 +611,7 @@ tag, so no release can use the image and the site stays as it is. A scan that ca
 without its database, stops it too, after three more attempts.
 
 - Fix the finding: update the base image or the package. To accept one for at most 90 days, add
-  `.trivyignore.yaml` in a reviewed pull request (bootstrap-infrastructure
+  `.trivyignore.yaml` in a pull request that the code owner reviews (bootstrap-infrastructure
   `docs/service-publish.md`, "Vulnerability gate").
 - **It sees little in this image.** The image is a static server without an operating system. On the
   image that was released on 2026-12-26 Trivy 0.77.0 found nothing critical, but it also recognised
