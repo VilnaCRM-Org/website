@@ -68,7 +68,8 @@ organisation, keylessly with the identity of its release workflow, and with a SL
 1. `package.json` pins one release tarball, and `packageManager` is bun 1.4.4 or newer;
 2. the tarball carries all three proofs, for the public key in `config/ui-toolkit-cosign.pub`;
 3. `bun.lock` holds the `sha512` of exactly that tarball;
-4. `config/ui-toolkit-checksums.json` lists exactly the files of that tarball.
+4. `config/ui-toolkit-checksums.json` lists exactly `package.json` and the build files of that
+   tarball.
 
 `scripts/ci/ui-toolkit-release-signed.sh` decides whether there is something to verify. **The
 pinned v0.5.0 has no signature, so the step is skipped today** and the run says so in a notice. It

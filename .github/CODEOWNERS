@@ -71,6 +71,10 @@
 /.dependency-cruiser.js @Kravalg
 /config/ @Kravalg
 
+# The accepted findings of the vulnerability scan of a publish (docs/serving.md). An entry lets an
+# image with a critical finding be signed. The file exists only while something is accepted.
+/.trivyignore.yaml @Kravalg
+
 # --- The invocation surface of every gate (issue #337) ---
 #
 # config/ and scripts/ci/ above own what a gate CHECKS; these own what INVOKES

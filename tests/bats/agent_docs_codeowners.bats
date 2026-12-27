@@ -61,6 +61,7 @@ CODEOWNERS_FILE="$PROJECT_ROOT/.github/CODEOWNERS"
     '/playwright.config.ts'
     '/.dependency-cruiser.js'
     '/config/'
+    '/.trivyignore.yaml'
     '/deploy/'
   )
 
@@ -110,6 +111,9 @@ CODEOWNERS_FILE="$PROJECT_ROOT/.github/CODEOWNERS"
       ''|'#'*) continue ;;
     esac
     [ -n "$owner" ] || continue
+    # The only file that is owned before it exists: normally no finding is accepted, and
+    # service-publish.yml of bootstrap-infrastructure fixes the name.
+    [ "$pattern" != '/.trivyignore.yaml' ] || continue
 
     # CODEOWNERS patterns are repo-root-anchored when they start with `/`.
     target="$PROJECT_ROOT/${pattern#/}"

@@ -1,9 +1,8 @@
 # ADR 0021: Verify the signature of the ui-toolkit release in CI
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-27
-- **Deciders:** open, the maintainer decides with the merge (the digest rule below is the question of
-  T20.2.3)
+- **Deciders:** the owner, on 2026-12-27, including the digest rule below (the question of T20.2.3)
 - **Related:** issue #568 (S20.2; the plan calls this record "ADR W-8"),
   [ADR 0012](0012-ui-toolkit-primitives.md), [`docs/ui-toolkit.md`](../ui-toolkit.md),
   `VilnaCRM-Org/ui-toolkit` pull requests 221 and 222

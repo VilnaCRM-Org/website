@@ -31,7 +31,7 @@ than one. Match the change to the suite and run its verification command.
 | ----------------- | ------------------------------------------ | ----------------------- |
 | Client unit       | Components, hooks, and pure client logic   | `make test-unit-client` |
 | Server unit       | Apollo resolvers and server-side logic     | `make test-unit-server` |
-| Edge unit         | Deployed edge/runtime scripts (`scripts/`) | `make test-unit-edge`   |
+| Edge unit         | The service worker (`public/sw.js`)        | `make test-unit-edge`   |
 | Integration       | Cross-module / API-boundary wiring         | `make test-integration` |
 | Contract          | The Mockoon mock vs. the OpenAPI contract  | `make test-contract`    |
 | End-to-end (e2e)  | User-facing flows end to end (Mockoon API) | `make test-e2e`         |
@@ -43,7 +43,7 @@ Client unit tests run on Jest with React Testing Library in a jsdom env
 (`TEST_ENV=client`); specs live in `src/test/testing-library/**/*.test.tsx` and
 `src/test/unit/**/*.test.ts` — which includes the hermetic build-time gates that assert on
 committed artifacts rather than on rendered UI, such as `src/test/unit/routes/`
-(`config/routes.json` against `pages/` and against the edge `ROUTE_MAP`),
+(`config/routes.json` against `pages/` and against the generated rewrites of the static server),
 `src/test/unit/seo/` (`public/sitemap.xml` against the route manifest, and the canonical
 origin against `public/robots.txt` and the deployment runbook) and
 `src/test/unit/contracts/` (the contract linters, driven over throwaway fixture trees).
@@ -51,21 +51,18 @@ Server unit tests run on Jest in a node env (`TEST_ENV=server`); specs live in
 `src/test/apollo-server/**/*.test.ts` and boot the
 shipped Apollo mock through `mock-server.ts` against the pinned schema — see the Apollo
 mock security invariants in `CLAUDE.md` before changing it. Edge unit tests
-run on Jest in a node env (`TEST_ENV=edge`) and cover the deployed edge/runtime scripts
-that ship outside the Next.js bundle: the CloudFront Functions handlers
-`scripts/cloudfront_routing.js` and `scripts/cloudfront_security_headers.js` — the latter
-applying `config/security-headers.json` to every production response; see
-[docs/security-headers.md](docs/security-headers.md) — plus the offline service worker
-(`public/sw.js`). Specs live in `src/test/edge/**/*.test.ts` and the layer is pinned at
-100% per-file coverage; put any future hand-written runtime file that Next.js does not
-bundle in this layer rather than shipping it uncovered. The routing handler is
-**deny-by-default** since issue #383 — a path outside its allow-list gets a synthetic 404
-rather than reaching the S3 origin — so an edge spec must cover both halves: that every
-shape the export ships still passes through, and that everything else is blocked. The
-100%-per-file rule applies to its `ROUTE_MAP` branches too: changing a route means the edge
-spec must exercise both spellings of it (bare and trailing-slash) and the removed routes'
-new 404 path, and the parity of that map with `config/routes.json` is asserted separately
-in the client layer (issue #333).
+run on Jest in a node env (`TEST_ENV=edge`) and cover the hand-written runtime script that
+ships outside the Next.js bundle: the offline service worker (`public/sw.js`). Specs live in
+`src/test/edge/**/*.test.ts` and the layer is pinned at 100% per-file coverage; put any future
+hand-written runtime file that Next.js does not bundle in this layer rather than shipping it
+uncovered. Routing and headers have no code of ours at request time: static-web-server answers
+from generated configuration ([docs/edge-routing.md](docs/edge-routing.md)). Serving is
+**deny-by-default** since issue #383 — a file outside the allow-list of
+`config/serving-policy.json` is not in the image and gets the site's 404 — so a change of a route
+or of the allow-list must cover both halves: that every shape the export ships still answers, and
+that everything else does not. `src/test/unit/serving/` tests the generator and the allow-list,
+`src/test/serving/serving.spec.ts` the running server, and the parity of the rewrites with
+`config/routes.json` is asserted in the client layer (issue #333).
 Integration specs run in a jsdom-with-fetch env (`TEST_ENV=integration`) from
 `tests/integration/**/*.integration.test.{ts,tsx}` and enforce a global 100% coverage sweep
 over `src/`. Contract specs run in a node env (`TEST_ENV=contract`) from
@@ -209,7 +206,7 @@ pass. Run the layer commands you touched, then the project lint gate.
 make format                  # Prettier formatting (run before lint)
 make test-unit-client        # Client unit suite (jsdom)
 make test-unit-server        # Server unit suite (node)
-make test-unit-edge          # Edge/runtime scripts (CloudFront handlers, public/sw.js)
+make test-unit-edge          # Edge/runtime scripts (public/sw.js)
 make test-integration        # Integration layer (global 100% coverage)
 make test-contract           # Mockoon mock vs. the committed OpenAPI contract
 make test-e2e                # User-facing flows + a11y interaction-state scans (UI/behavior)
