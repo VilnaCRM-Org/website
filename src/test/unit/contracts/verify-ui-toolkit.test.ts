@@ -1,7 +1,7 @@
 /**
  * `scripts/verifyUiToolkit.mjs` — the only local evidence that the bytes behind
  * the pinned `@vilnacrm/ui-toolkit` release URL are the bytes that were
- * reviewed. bun records no `sha512` for a remote-tarball dependency and
+ * reviewed. The `bun.lock` entry of the pinned release has no `sha512` and
  * osv-scanner cannot key one, so if this gate can be made to pass while lying,
  * nothing else in the repository would notice.
  *

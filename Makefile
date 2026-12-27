@@ -363,7 +363,7 @@ SECURITY_BATS               = workflow_action_pins security_workflows osv_scanne
                               apply_branch_ruleset secrets_scanning code_scanning_gate \
                               agent_docs_codeowners pr_comments_untrusted_input fast_pr_checks \
                               autorelease_workflow check_release_version release_push image_publish \
-                              release_audit lint_workflows
+                              release_audit lint_workflows ui_toolkit_signature platform_callers
 
 NETWORK_NAME                = website-network
 
@@ -977,8 +977,8 @@ test-serving: ## Run the live-server regression spec against the local static se
 lint-api-versions: ## Verify OpenAPI and GraphQL reference the same pinned user-service release
 	$(DEV_READY) $(PM_EXEC) node scripts/contracts/check-api-versions.mjs
 
-# `@vilnacrm/ui-toolkit` is a GitHub release tarball, and bun records NO `sha512`
-# for a remote-tarball dependency, so the lockfile carries no integrity evidence
+# `@vilnacrm/ui-toolkit` is a GitHub release tarball, and the bun.lock entry of
+# the pinned v0.5.0 has NO `sha512`, so the lockfile carries no integrity evidence
 # and osv-scanner cannot key the entry either. This gate is the only local proof
 # that the installed bytes are the reviewed bytes. Hermetic like
 # lint-api-versions above — no network, no host binary — so it belongs in the

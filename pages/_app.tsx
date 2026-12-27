@@ -19,6 +19,11 @@ import { startFlags } from '@/lib/flags/flags';
 import { initServiceWorker } from '@/lib/pwa/register-service-worker';
 import { scrubBreadcrumb } from '@/lib/telemetry/scrub-breadcrumb';
 import { scrubEvent } from '@/lib/telemetry/scrub-event';
+import {
+  configForVisit,
+  isSyntheticVisit,
+  sentryTagsForVisit,
+} from '@/lib/telemetry/synthetic-visit';
 import { resolveTracesSampleRate } from '@/lib/telemetry/traces-sample-rate';
 import { handleWebVitalsMetric } from '@/lib/web-vitals/report-web-vitals';
 
@@ -57,7 +62,8 @@ const tagRenderCrash: NonNullable<Sentry.ErrorBoundaryProps['beforeCapture']> = 
   scope.setTags({ feature: 'app', action: 'render-crash' });
 };
 
-const runtimeConfig: RuntimeConfig = readRuntimeConfig();
+const syntheticVisit: boolean = isSyntheticVisit();
+const runtimeConfig: RuntimeConfig = configForVisit(readRuntimeConfig(), syntheticVisit);
 
 Sentry.init({
   dsn: runtimeConfig.sentryDsn,
@@ -73,6 +79,7 @@ Sentry.init({
   replaysOnErrorSampleRate: 1.0,
   release: APP_VERSION,
   environment: APP_ENVIRONMENT,
+  initialScope: { tags: sentryTagsForVisit(syntheticVisit) },
   beforeSend: scrubEvent,
   beforeBreadcrumb: scrubBreadcrumb,
 });

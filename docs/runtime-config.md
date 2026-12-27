@@ -733,6 +733,21 @@ the real script; and the one existing assertion that depended on the Make-resolv
 (`tests/bats/makefile_targets.bats`) was updated to the new, confirmed-against-a-real-`make`
 value instead.
 
+## The visit of a QA run
+
+The browser of a QA run sets the cookie `vilna_synthetic=qa-agent` before the first page (S37.16
+of bootstrap-infrastructure; its page `docs/qa-hooks.md` comes with pull request 948 there).
+`pages/_app.tsx` reads it once at module load, before anything of a third party starts
+(`src/lib/telemetry/synthetic-visit.ts`):
+
+- `analyticsId` counts as empty, so Google Analytics is not rendered and no script of it is loaded.
+- Every Sentry event, an error as well as a page load, has the tag `synthetic` with the value
+  `qa-agent`.
+
+Any other value, no cookie, or a browser that forbids cookies means a visitor, and nothing
+changes. The cookie gives no right and no exemption. No environment sets `analyticsId` or
+`sentryDsn` today, so this has no visible effect until one does.
+
 ## Flags address
 
 `flagsUrl` (`RUNTIME_FLAGS_URL`, or the key in a mounted config file) is the address of the

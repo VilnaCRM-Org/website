@@ -1,0 +1,31 @@
+# Comments on a pull request what it changes in the rendered manifests of test and prod (S36.28,
+# issue 710 of bootstrap-infrastructure; docs/helm-chart.md, "The rendered diff in a pull request").
+#
+# Never a required check. The path filter is on purpose: only these files can change the result, and a
+# required check with a path filter would block every pull request that it skips.
+#
+# `pull_request`, never `pull_request_target`: the called workflow renders files of the pull request.
+name: service-diff
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - deploy/chart/**
+      - .github/workflows/service-diff.yml
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  manifests:
+    # A called workflow cannot exceed the permissions of its caller. Its job that reads the pull
+    # request takes only `contents: read`; the one that comments checks out nothing.
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-diff.yml@036cfaf8e260906fcd76efee54c4fb06645e1bb3 # v0.83.0

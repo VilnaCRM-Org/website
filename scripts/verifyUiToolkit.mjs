@@ -2,9 +2,9 @@
  * Offline integrity check for the `@vilnacrm/ui-toolkit` dependency.
  *
  * The package is consumed as a GitHub release tarball rather than from a
- * registry, and bun records NO `sha512` for a remote-tarball dependency — its
- * `bun.lock` entry is `[spec, {peerDependencies}]`, not the four-element
- * registry form. The pin is immutable by URL, but nothing local verifies that
+ * registry, and the `bun.lock` entry of the pinned v0.5.0 has NO `sha512`: the
+ * bun that wrote it recorded none for a remote tarball (bun 1.4.4 does, at the
+ * next move of the pin). The pin is immutable by URL, but nothing local verifies that
  * the bytes behind that URL are the bytes the pin was reviewed against, and
  * `osv-scanner` cannot key a tarball entry either. This script is that missing
  * check: it hashes the INSTALLED build artifacts and compares them with digests
