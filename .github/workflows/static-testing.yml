@@ -40,6 +40,22 @@ jobs:
         if: ${{ !cancelled() }}
         run: make lint-metrics
 
+      # The signature needs the network, so it is not a part of the hermetic `make lint`
+      # (docs/ui-toolkit.md, "The signature of the release").
+      - name: Find out whether the pinned ui-toolkit release is signed
+        id: ui-toolkit
+        if: ${{ !cancelled() }}
+        run: |
+          signed="$(./scripts/ci/ui-toolkit-release-signed.sh)"
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
+
+      # A commit of ui-toolkit's main: no release holds this action yet.
+      - name: Verify the signature of the pinned ui-toolkit release
+        if: ${{ !cancelled() && steps.ui-toolkit.outputs.signed == 'true' }}
+        uses: VilnaCRM-Org/ui-toolkit/.github/actions/verify-release@13a08fa3e111299cf60f09b5572c4abc572ef7e1
+        with:
+          public-key: config/ui-toolkit-cosign.pub
+
       # `make lint` reaches the host-only `generate-localization` target, which
       # regenerates the gitignored pages/i18n/localization.json bundle. It imports
       # nothing outside node:fs/node:path, so this pins the Node version and

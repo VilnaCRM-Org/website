@@ -104,7 +104,9 @@ last_run_step() {
 
   run jq -r '[.jobs.static.steps[].run // empty | select(startswith("make "))] | join("|")' "$doc"
   [ "$output" = 'make lint-metrics|make -k lint' ]
-  run jq -r '[.jobs.static.steps[2:][].if] | unique | join("|")' "$doc"
+  # Only the signature step may be skipped; tests/bats/ui_toolkit_signature.bats says when.
+  run jq -r '[.jobs.static.steps[2:][] | select(.uses // "" | contains("/verify-release@") | not) | .if]
+    | unique | join("|")' "$doc"
   [ "$output" = '${{ !cancelled() }}' ]
 }
 
@@ -119,7 +121,7 @@ last_run_step() {
   for file in workflow_action_pins security_workflows osv_scanner_check_name apply_branch_ruleset \
     secrets_scanning code_scanning_gate agent_docs_codeowners pr_comments_untrusted_input \
     autorelease_workflow check_release_version release_push image_publish release_audit \
-    lint_workflows; do
+    lint_workflows ui_toolkit_signature platform_callers; do
     [ -f "$PROJECT_ROOT/tests/bats/$file.bats" ]
     [[ "$output" == *"tests/bats/$file.bats"* ]]
   done

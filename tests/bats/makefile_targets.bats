@@ -1601,8 +1601,8 @@ STUB
   [ "$status" -eq 0 ]
 }
 
-# Issue #458: the ui-toolkit ships as a GitHub release tarball, and bun records no
-# `sha512` for a remote-tarball dependency, so the committed digests are the only
+# Issue #458: the ui-toolkit ships as a GitHub release tarball, and the bun.lock
+# entry of the pinned release has no `sha512`, so the committed digests are the only
 # local evidence that the installed bytes are the reviewed bytes. Hermetic, hence
 # inside the aggregate rather than on a nightly.
 @test "lint-ui-toolkit shells out to the offline integrity check" {

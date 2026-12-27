@@ -591,15 +591,31 @@ to another value; the jobs are then skipped, not failed. What publishing needs:
    repository. Never create them as
    repository or organisation secrets: any workflow of a branch could read them
    (bootstrap-infrastructure `docs/service-publish.md`, "Owner key set-up").
-3. `publish.yml` pins `v0.53.0`, whose file holds the cosign public key as a constant. Since that
-   version the org workflow repeats every read of the registry that fails because GHCR cannot find
-   yet what it has just stored; `v0.51.1` did so only for the push of the chart. For a new key or a
-   newer workflow, move the `service-publish.yml@<sha>` pin and
-   `SIGNER_REF` in the smoke job together. Keep the two lines under `secrets:`. GitHub hands a called
-   workflow an environment secret only if the caller names it
-   ([GitHub docs](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)).
+3. `publish.yml` pins `v0.83.0`, whose file holds the cosign public key as a constant. It repeats
+   every read of the registry that fails because GHCR cannot find yet what it has just stored, and
+   it scans the image before it signs it ([below](#the-vulnerability-scan-of-a-publish)). For a
+   new key or a newer workflow, move the `service-publish.yml@<sha>` pin and `SIGNER_REF` in the
+   smoke job together. **Before that**, the new commit must be on the platform's list of trusted
+   signers (bootstrap-infrastructure `docs/image-signatures.md`), otherwise the offline check
+   refuses the next image, and later the cluster does. Keep the two lines under `secrets:`. GitHub
+   hands a called workflow an environment secret only if the caller names it ([GitHub
+   docs](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)).
 4. After a change of the pin or the key, check the smoke job of the next run on `main`
    (`cosign verify`, then `scripts/ci/test-image.sh` on the digest).
+
+### The vulnerability scan of a publish
+
+Since the pin `v0.83.0`, the org workflow scans the pushed digest with Trivy, for amd64 and arm64,
+before it signs anything. One **critical** finding stops the publish: no signature, no chart and no
+tag, so no release can use the image and the site stays as it is. A scan that cannot run, for example
+without its database, stops it too, after three more attempts.
+
+- Fix the finding: update the base image or the package. To accept one for at most 90 days, add
+  `.trivyignore.yaml` in a reviewed pull request (bootstrap-infrastructure
+  `docs/service-publish.md`, "Vulnerability gate").
+- **It sees little in this image.** The image is a static server without an operating system. On the
+  image that was released on 2026-12-26 Trivy 0.77.0 found nothing critical, but it also recognised
+  no package. The npm packages of the site are checked by osv-scanner instead.
 
 ### Who may change `release.yaml`
 
@@ -617,11 +633,12 @@ request. `config/main-ruleset.json` does not list the check, because `pr-check-n
 
 ### Gaps against the org workflows
 
-Recorded rather than papered over. Checked on 2026-12-23 against the pinned `v0.53.0` of
-bootstrap-infrastructure. The caller passes `chart: deploy/chart`, which the org workflow packages
-with the library `vilna-service` at the digest in `deploy/chart/vilna-service.digest`, and
-`build-args: COMMIT_SHA`, which the published `/version.json` reports. The server answers that file
-with `Cache-Control: no-store`, because the promotion to prod reads the running commit there.
+Recorded rather than papered over. Checked on 2026-12-23 against `v0.53.0` of
+bootstrap-infrastructure; the build, the push and the chart are the same in the pinned `v0.83.0`.
+The caller passes `chart: deploy/chart`, which the org workflow packages with the library
+`vilna-service` at the digest in `deploy/chart/vilna-service.digest`, and `build-args:
+COMMIT_SHA`, which the published `/version.json` reports. The server answers that file with
+`Cache-Control: no-store`, because the promotion to prod reads the running commit there.
 
 - **The library chart is checked before the build.** If `vilna-service.digest` names no published and
   signed library, the org workflow stops while it packages the chart, before it builds anything.

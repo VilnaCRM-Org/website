@@ -32,9 +32,10 @@ GitHub release (`releases/download/v<version>/vilnacrm-ui-toolkit-<version>.tgz`
 ref cannot work: every entry point resolves into the toolkit's gitignored `build/`, and bun
 installs neither a git dependency's devDependencies nor runs a build that needs them.
 
-bun records **no `sha512`** for a remote-tarball dependency (the lockfile entry is
-`[spec, {peerDependencies}]`, not the four-element registry form), and osv-scanner cannot
-key such an entry either, so nothing local tied the URL to reviewed bytes.
+The `bun.lock` entry of the pinned v0.5.0 has **no `sha512`**, because the bun of that time recorded
+none for a remote tarball, and osv-scanner cannot key such an entry either, so nothing local tied
+the URL to reviewed bytes. (bun 1.4.4 records the hash at the next move of the pin and compares it
+at every install.)
 `make lint-ui-toolkit` (`scripts/verifyUiToolkit.mjs`) is that check: it hashes every file
 the installed package ships under `build/`, plus its `package.json`, and compares them with
 `config/ui-toolkit-checksums.json`. It also refuses a pin that is not a release URL, a
@@ -52,12 +53,38 @@ make lint-ui-toolkit
 ```
 
 Review the release before refreshing the digests — `update-ui-toolkit` records whatever is
-installed, so it must never be run to clear a red `lint-ui-toolkit`. The toolkit's own
-`release provenance` workflow re-packs every published release from its tag and replaces
-the asset with an attested tarball; refresh the digests from that final asset, not from a
-tarball packed locally. The toolkit's automated release lane has never succeeded (its
-release App is declined by `main`'s branch protection, ui-toolkit#162), so every release
-so far was hand-cut; the recipe is recorded in ui-toolkit#181.
+installed, so it must never be run to clear a red `lint-ui-toolkit`. Refresh the digests from the
+published asset, not from a tarball packed locally. An asset never changes after its release: the
+toolkit's `release provenance` workflow compares it with a new build of the tag. Every release up
+to v0.8.0 was cut without a signature.
+
+## The signature of the release
+
+ui-toolkit signs every release after v0.8.0 (ui-toolkit#221): with the cosign key of the
+organisation, keylessly with the identity of its release workflow, and with a SLSA provenance. The
+`static` check verifies this on every pull request, with the action `verify-release` of ui-toolkit
+([ADR 0021](adr/0021-verify-the-ui-toolkit-signature-in-ci.md)). It fails unless
+
+1. `package.json` pins one release tarball, and `packageManager` is bun 1.4.4 or newer;
+2. the tarball carries all three proofs, for the public key in `config/ui-toolkit-cosign.pub`;
+3. `bun.lock` holds the `sha512` of exactly that tarball;
+4. `config/ui-toolkit-checksums.json` lists exactly the files of that tarball.
+
+`scripts/ci/ui-toolkit-release-signed.sh` decides whether there is something to verify. **The
+pinned v0.5.0 has no signature, so the step is skipped today** and the run says so in a notice. It
+starts by itself with the first pin above v0.8.0. Never raise the limit in the script: a later
+release without a signature must fail.
+
+- The check needs the network, so it is a step of the workflow and not a part of `make lint`.
+- The digests of a bump come from `make update-ui-toolkit`, as before. Point 4 proves that they are
+  those of the signed release, so a digest refreshed from another file cannot pass.
+- `package.json` may name the package once. A second key or an `overrides` entry fails, because
+  bun could install another file than the one that the script judged.
+- The file holds the public half of the **cosign key of the organisation**, the same key that
+  signs our image. Its private half is a secret in ui-toolkit, in the environment `publish` of
+  this repository and in the other repositories that sign with it. So a rotation is one task for
+  all of them (bootstrap-infrastructure `docs/service-publish.md`), and this file is one of the
+  copies to replace.
 
 ## Theme resolution
 

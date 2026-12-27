@@ -195,6 +195,24 @@ For a newer version:
    admission rules in `chart-testing.yml` to the commit that published it.
 3. Run `make test-chart` without `VILNA_SERVICE_CHART_DIR`.
 
+## The rendered diff in a pull request
+
+`service-diff.yml` calls the workflow of the same name of bootstrap-infrastructure when a pull
+request changes `deploy/chart` (S36.28). It renders the chart for test and prod before and after the
+change and keeps one comment with the difference. A release pull request compares the two published
+charts. A pull request from a fork gets the diff in the summary of the run, not as a comment.
+
+`service-rules.yml` calls the rules of the platform for every service when a dependency file or a file
+of the release changes: no SDK of AWS, and no template sync that overwrites the values, the release
+or the sealed Secrets (S7.13, S23.5).
+
+The pinned commit fixes the called workflows, but not all they run: both take their scripts from `main`
+of bootstrap-infrastructure. Their jobs hold no secret, and the one that may comment checks out
+nothing.
+
+Neither is a required check, and neither can become one while it has a path filter: GitHub waits
+forever for a required check that does not start.
+
 ## What is missing from S19.5
 
 Done here: the chart, its values for test and prod, the routes, `noindex` in test, the probes, the

@@ -27,6 +27,10 @@ jobs and fewer runner minutes first, a shorter longest job second.
 - **Offline link check, code metrics, architecture rules.** Steps of the `static` job. The
   architecture rules had a second job that repeated a part of `make lint`. The job runs
   `make -k lint`, so one red linter does not hide the others.
+- **Signature of the ui-toolkit release.** A step of the `static` job
+  ([ui-toolkit.md](ui-toolkit.md#the-signature-of-the-release)).
+- **Rendered diff of the chart, rules of the platform.** `service-diff.yml` and `service-rules.yml`,
+  only when a file changes that they read ([helm-chart.md](helm-chart.md#the-rendered-diff-in-a-pull-request)).
 - **Suites on the deployed test site.** Started by hand only, through `deployed-site-suites.yml`
   ([serving.md](serving.md#the-suites-on-a-deployed-site)).
 - **e2e and visual (Playwright).** On pull requests through `browser-suites.yml`. Locally:

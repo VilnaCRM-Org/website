@@ -70,6 +70,9 @@ justified a decision still holds.
 - [ADR 0020](0020-static-server-behind-the-cluster-gateway.md) — the static export ships in our own
   image with static-web-server and runs on the platform clusters behind their gateway and
   Cloudflare. _Accepted; supersedes ADR 0001._
+- [ADR 0021](0021-verify-the-ui-toolkit-signature-in-ci.md) — the `static` check verifies the
+  signature, the provenance and the hash of the pinned ui-toolkit release with an action of
+  ui-toolkit; releases up to v0.8.0 are unsigned and skipped. _Proposed._
 
 The template for a new record is [`0000-template.md`](0000-template.md).
 

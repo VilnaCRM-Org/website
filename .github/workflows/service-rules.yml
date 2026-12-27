@@ -1,0 +1,52 @@
+# The rules of the platform for every service (S7.13 and S23.5, issues 456 and 610 of
+# bootstrap-infrastructure): no SDK of AWS in the dependency files, and no template sync that changes
+# the values, the release or the sealed Secrets of the service.
+#
+# Never a required check. The path filter names the files that the rules judge, in their usual spelling,
+# so an ordinary pull request does not wait for a runner.
+name: service-rules
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      # The dependency files that `cloud_sdk_gate.py` knows.
+      - '**/package.json'
+      - '**/bun.lock'
+      - '**/npm-shrinkwrap.json'
+      - '**/package-lock.json'
+      - '**/pnpm-lock.yaml'
+      - '**/yarn.lock'
+      - '**/composer.json'
+      - '**/composer.lock'
+      - '**/go.mod'
+      - '**/[Cc]argo.toml'
+      - '**/[Cc]argo.lock'
+      - '**/[Pp]ipfile'
+      - '**/[Pp]ipfile.lock'
+      - '**/poetry.lock'
+      - '**/pyproject.toml'
+      - '**/uv.lock'
+      - '**/setup.cfg'
+      - '**/setup.py'
+      - '**/*requirements*'
+      - '**/requirements/**'
+      # The files that `template_sync_rules.py` protects.
+      - '**/values-*.yaml'
+      - '**/release.yaml'
+      - '**/sealed/**'
+      - '**/.templatesyncignore'
+      - .github/workflows/service-rules.yml
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    permissions:
+      contents: read
+    uses: VilnaCRM-Org/bootstrap-infrastructure/.github/workflows/service-rules.yml@036cfaf8e260906fcd76efee54c4fb06645e1bb3 # v0.83.0
