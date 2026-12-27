@@ -78,8 +78,8 @@ release without a signature must fail.
 - The check needs the network, so it is a step of the workflow and not a part of `make lint`.
 - The digests of a bump come from `make update-ui-toolkit`, as before. Point 4 proves that they are
   those of the signed release, so a digest refreshed from another file cannot pass.
-- `package.json` may name the package once. A second key or an `overrides` entry fails, because
-  bun could install another file than the one that the script judged.
+- `package.json` may name the package once, and `bun.lock` must resolve it to the same tarball.
+  Anything else fails, because bun could install another file than the one that the script judged.
 - The file holds the public half of the **cosign key of the organisation**, the same key that
   signs our image. Its private half is a secret in ui-toolkit, in the environment `publish` of
   this repository and in the other repositories that sign with it. So a rotation is one task for

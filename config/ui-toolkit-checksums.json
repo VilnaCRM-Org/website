@@ -1,5 +1,5 @@
 {
-  "comment": "SHA-256 digests of the INSTALLED @vilnacrm/ui-toolkit build artifacts. The package is a GitHub release tarball, and the bun.lock entry of this release has no sha512, so these digests are the only local evidence that the bytes behind the pinned URL are the bytes that were reviewed. `make lint-ui-toolkit` verifies them offline; refresh them only through `make update-ui-toolkit` after re-reviewing the release.",
+  "comment": "SHA-256 digests of the INSTALLED @vilnacrm/ui-toolkit build artifacts. The package is a GitHub release tarball, and these digests are the local evidence that the bytes behind the pinned URL are the bytes that were reviewed. `make lint-ui-toolkit` verifies them offline; refresh them only through `make update-ui-toolkit` after re-reviewing the release.",
   "algorithm": "sha256",
   "version": "0.5.0",
   "tarballUrl": "https://github.com/VilnaCRM-Org/ui-toolkit/releases/download/v0.5.0/vilnacrm-ui-toolkit-0.5.0.tgz",

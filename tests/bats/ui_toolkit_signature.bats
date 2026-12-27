@@ -12,8 +12,20 @@ bats_require_minimum_version 1.5.0
 SCRIPT_REL='scripts/ci/ui-toolkit-release-signed.sh'
 RELEASES='https://github.com/VilnaCRM-Org/ui-toolkit/releases/download'
 
-# Run the script on a manifest that pins $1.
+# Write a bun.lock, with the trailing commas of bun, whose lines under `packages` are the arguments.
+write_lock() {
+  { printf '{\n  "packages": {\n'; printf '    %s,\n' "$@"; printf '  },\n}\n'; } >"$BATS_TEST_TMPDIR/bun.lock"
+}
+
+# The line of bun.lock for the tarball $1, under the key $2.
+lock_line() {
+  printf '"%s": ["@vilnacrm/ui-toolkit@%s", { "peerDependencies": { "react": "^19.0.0" } }]' \
+    "${2:-@vilnacrm/ui-toolkit}" "$1"
+}
+
+# Run the script on a manifest and a lock that pin $1.
 run_pin() {
+  write_lock "$(lock_line "$1")"
   jq -n --arg pin "$1" '{dependencies: {"@vilnacrm/ui-toolkit": $pin}}' >"$BATS_TEST_TMPDIR/package.json"
   run --separate-stderr "$PROJECT_ROOT/$SCRIPT_REL" "$BATS_TEST_TMPDIR/package.json"
 }
@@ -92,6 +104,33 @@ static_job() {
     [ -z "$output" ]
     [[ "$stderr" == *'more than once'* ]]
   done
+}
+
+@test "a lock that resolves the package to another tarball fails, because a frozen install obeys the lock" {
+  local pin other
+  pin="$(pin_of 0.5.0)"
+  other="$(pin_of 0.9.0)"
+  run_pin "$pin"
+  [ "$output" = 'false' ]
+
+  rejects_lock() {
+    run --separate-stderr "$PROJECT_ROOT/$SCRIPT_REL" "$BATS_TEST_TMPDIR/package.json"
+    [ "$status" -eq 1 ] || { echo "accepted: $(cat "$BATS_TEST_TMPDIR/bun.lock")"; return 1; }
+    [ -z "$output" ]
+    [[ "$stderr" == *'does not resolve'* ]]
+  }
+  write_lock "$(lock_line "$other")"
+  rejects_lock
+  write_lock "$(lock_line "$other")" "$(lock_line "$pin")"
+  rejects_lock
+  write_lock "$(lock_line "$pin")" "$(lock_line "$other" 'some-package/@vilnacrm/ui-toolkit')"
+  rejects_lock
+  write_lock "$(lock_line "$other" '\u0040vilnacrm/ui-toolkit')" "$(lock_line "$pin")"
+  rejects_lock
+  write_lock '"react": ["react@19.0.0", "", {}, "sha512-x"]'
+  rejects_lock
+  rm "$BATS_TEST_TMPDIR/bun.lock"
+  rejects_lock
 }
 
 @test "the committed manifest has a pin that the script can judge" {

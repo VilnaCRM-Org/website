@@ -49,7 +49,7 @@ describe('isSyntheticVisit', () => {
     expect(isSyntheticVisit()).toBe(false);
   });
 
-  it('counts a visitor when the browser forbids cookies, instead of breaking the page (edge)', () => {
+  it('counts a visitor when the browser forbids cookies, without breaking the page (edge)', () => {
     jest.spyOn(document, 'cookie', 'get').mockImplementation(() => {
       throw new DOMException('The document is sandboxed', 'SecurityError');
     });

@@ -10,11 +10,11 @@
 
 ## Context
 
-The site installs `@vilnacrm/ui-toolkit` from the tarball of a GitHub release. Anyone who can
-write to that repository can replace the file behind the URL. `make lint-ui-toolkit` compares the
-installed files with committed digests, so a replaced file is found. But the digests come from
-whatever was installed when somebody refreshed them. Nothing proved that this was the file that
-the release workflow of ui-toolkit had built.
+The site installs `@vilnacrm/ui-toolkit` from the tarball of a GitHub release. GitHub does
+not let anyone replace the file of a published release there, and `make lint-ui-toolkit` compares
+the installed files with committed digests. But the digests come from whatever was installed when
+somebody refreshed them. Nothing proved that this was the file that the release workflow of
+ui-toolkit had built.
 
 Since ui-toolkit#221 every new release has a signature with the key of the organisation, a keyless
 signature with the identity of the release workflow, and a SLSA provenance. The options were:

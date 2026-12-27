@@ -5,8 +5,9 @@
 # Releases up to v0.8.0 were published before ui-toolkit signed anything, so there is nothing to
 # verify. Every later one is signed. Prints `true` or `false`, and exits 1 when the pin
 # is not exactly one release tarball: an unknown pin must never count as an old release. A second
-# mention of the package fails too: of two equal keys bun installs the first and jq reads the last, and
-# bun also obeys `overrides`.
+# mention of the package fails too: of two equal keys bun installs the first and jq reads the last,
+# and bun also obeys `overrides`. And bun.lock beside the manifest must resolve the package to the pin,
+# because `bun install --frozen-lockfile` installs what the lock names.
 #
 # Usage: ui-toolkit-release-signed.sh [package.json]
 set -euo pipefail
@@ -15,6 +16,7 @@ set -euo pipefail
 last_unsigned='0.8.0'
 
 manifest="${1:-package.json}"
+lock="$(dirname "$manifest")/bun.lock"
 base='https://github.com/VilnaCRM-Org/ui-toolkit/releases/download'
 number='(0|[1-9][0-9]{0,5})'
 
@@ -34,6 +36,15 @@ if ! jq -en --stream '[inputs | select(length == 2) | .[0]
   | select(any(.[]; tostring | contains("@vilnacrm/ui-toolkit")))]
   == [["dependencies", "@vilnacrm/ui-toolkit"]]' "$manifest" >/dev/null; then
   echo "::error::$manifest names @vilnacrm/ui-toolkit more than once, so the pin is not certain" >&2
+  exit 1
+fi
+
+# bun.lock is JSON with trailing commas. A nested copy of the package counts too.
+if ! perl -0pe 's/,(\s*[}\]])/$1/g' "$lock" | jq -en --stream --arg pin "$pin" '[inputs
+  | select(length == 2 and (.[0] | length == 3 and .[0] == "packages" and .[2] == 0))
+  | select(.[0][1] | contains("@vilnacrm/ui-toolkit")) | .[1]]
+  == ["@vilnacrm/ui-toolkit@" + $pin]' >/dev/null; then
+  echo "::error::$lock does not resolve @vilnacrm/ui-toolkit to exactly the pin of $manifest" >&2
   exit 1
 fi
 

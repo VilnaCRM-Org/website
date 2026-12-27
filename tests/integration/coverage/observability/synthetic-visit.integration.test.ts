@@ -1,8 +1,8 @@
 /**
  * Integration: the visit of a QA run (S37.16), from the cookie through the real Sentry SDK.
  *
- * `pages/_app.tsx` is outside this layer's coverage scope, so the same options are passed to the SDK
- * here. A stub transport stands in for the network: what it gets is what Sentry would get.
+ * `pages/_app.tsx` is outside this layer's coverage scope, so the same options are passed to the
+ * SDK here. A stub transport stands in for the network: what it gets is what Sentry would get.
  */
 import * as Sentry from '@sentry/react';
 
