@@ -39,10 +39,11 @@ if ! jq -en --stream '[inputs | select(length == 2) | .[0]
   exit 1
 fi
 
-# bun.lock is JSON with trailing commas. A nested copy of the package counts too.
+# bun.lock is JSON with trailing commas. A nested copy of the package counts too
+# (`other/@vilnacrm/ui-toolkit`), a dependency nested below it does not (`@vilnacrm/ui-toolkit/react`).
 if ! perl -0pe 's/,(\s*[}\]])/$1/g' "$lock" | jq -en --stream --arg pin "$pin" '[inputs
   | select(length == 2 and (.[0] | length == 3 and .[0] == "packages" and .[2] == 0))
-  | select(.[0][1] | contains("@vilnacrm/ui-toolkit")) | .[1]]
+  | select(.[0][1] | . == "@vilnacrm/ui-toolkit" or endswith("/@vilnacrm/ui-toolkit")) | .[1]]
   == ["@vilnacrm/ui-toolkit@" + $pin]' >/dev/null; then
   echo "::error::$lock does not resolve @vilnacrm/ui-toolkit to exactly the pin of $manifest" >&2
   exit 1

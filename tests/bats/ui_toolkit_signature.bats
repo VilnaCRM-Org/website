@@ -112,6 +112,10 @@ static_job() {
   other="$(pin_of 0.9.0)"
   run_pin "$pin"
   [ "$output" = 'false' ]
+  # A dependency of its own, nested below the package, is no second copy of it.
+  write_lock "$(lock_line "$pin")" '"@vilnacrm/ui-toolkit/react": ["react@18.0.0", "", {}, "sha512-x"]'
+  run --separate-stderr "$PROJECT_ROOT/$SCRIPT_REL" "$BATS_TEST_TMPDIR/package.json"
+  [ "$output" = 'false' ]
 
   rejects_lock() {
     run --separate-stderr "$PROJECT_ROOT/$SCRIPT_REL" "$BATS_TEST_TMPDIR/package.json"
