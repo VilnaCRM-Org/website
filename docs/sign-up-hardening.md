@@ -28,7 +28,7 @@ an init step actually invokes that script** (`docs/runtime-config.md`,
 now does this unconditionally (issue #571 item 1, always since pass 17): a container
 started with `RUNTIME_GRAPHQL_API_URL` unset or empty no longer serves `out/` with the
 neutral `.invalid` placeholder — it defaults the variable to the real production
-endpoint, `https://api.vilnacrm.com/graphql`, and renders and validates that instead,
+endpoint, `https://api.vilnacrm.com/api/graphql`, and renders and validates that instead,
 warning on stderr that it did so. This closed a real gap, not a hypothetical one: the
 external AWS CodePipeline that used to bake that exact value into the static export at
 build time no longer exists (the accounts it deployed through were emptied), so a

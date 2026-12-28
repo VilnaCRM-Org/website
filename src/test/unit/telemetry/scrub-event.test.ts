@@ -129,7 +129,9 @@ describe('stripQuery / scrubUrl', () => {
   });
 
   it('keeps a URL with neither unchanged', () => {
-    expect(stripQuery('https://api.vilnacrm.com/graphql')).toBe('https://api.vilnacrm.com/graphql');
+    expect(stripQuery('https://api.vilnacrm.com/api/graphql')).toBe(
+      'https://api.vilnacrm.com/api/graphql'
+    );
   });
 
   it('also redacts an email carried in the path', () => {
@@ -285,14 +287,14 @@ describe('scrubValue / scrubRecord', () => {
       scrubRecord(
         {
           page: `https://vilnacrm.com/?email=${EMAIL}#Contacts`,
-          api: { endpoint: 'HTTP://api.vilnacrm.com/graphql?op=SignUp' },
+          api: { endpoint: 'HTTP://api.vilnacrm.com/api/graphql?op=SignUp' },
           note: 'see /docs?tab=1',
         },
         1
       )
     ).toEqual({
       page: 'https://vilnacrm.com/',
-      api: { endpoint: 'HTTP://api.vilnacrm.com/graphql' },
+      api: { endpoint: 'HTTP://api.vilnacrm.com/api/graphql' },
       note: 'see /docs?tab=1',
     });
   });
@@ -322,7 +324,7 @@ describe('scrubBreadcrumb', () => {
       category: 'fetch',
       data: {
         method: 'POST',
-        url: 'https://api.vilnacrm.com/graphql?op=SignUp',
+        url: 'https://api.vilnacrm.com/api/graphql?op=SignUp',
         status_code: 200,
         request_body_size: 180,
         body: JSON.stringify(signUpVariables),
@@ -332,7 +334,7 @@ describe('scrubBreadcrumb', () => {
     expect(scrubBreadcrumb(crumb)).toEqual({
       type: 'http',
       category: 'fetch',
-      data: { method: 'POST', url: 'https://api.vilnacrm.com/graphql', status_code: 200 },
+      data: { method: 'POST', url: 'https://api.vilnacrm.com/api/graphql', status_code: 200 },
     });
   });
 

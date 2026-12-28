@@ -11,7 +11,7 @@ services:
     shm_size: ${SHM_SIZE:-1g}
     environment:
       # Issue #571 item 1 made the production Dockerfile CMD default an unset or
-      # empty RUNTIME_GRAPHQL_API_URL to the real https://api.vilnacrm.com/graphql
+      # empty RUNTIME_GRAPHQL_API_URL to the real https://api.vilnacrm.com/api/graphql
       # (docs/runtime-config.md). This "prod" service is what every e2e, visual,
       # memory-leak and load-testing CI job boots to exercise the sign-up journey,
       # with no network path to the real user-service, so it must keep pointing at

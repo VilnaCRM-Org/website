@@ -12,7 +12,7 @@ import client from '../../../features/landing/api/graphql/apollo';
 import SIGNUP_MUTATION from '../../../features/landing/api/service/userService';
 
 const TEST_DSN = 'https://public@o0.ingest.sentry.io/0';
-const GRAPHQL_URL = 'https://api.vilnacrm.com/graphql';
+const GRAPHQL_URL = 'https://api.vilnacrm.com/api/graphql';
 
 const signUpInput = {
   email: 'new.user@example.com',

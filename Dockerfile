@@ -80,7 +80,7 @@ ENV RUNTIME_ENVIRONMENT=production
 # Always render the runtime-config data block from RUNTIME_* into /tmp/site (never
 # into out/, per the comment above) and serve that — there is no "serve out/
 # unrendered" fallback any more. An unset or empty RUNTIME_GRAPHQL_API_URL defaults
-# to the real production endpoint, https://api.vilnacrm.com/graphql (issue #571
+# to the real production endpoint, https://api.vilnacrm.com/api/graphql (issue #571
 # pass 17). Nothing bakes that value into the export at build time, and shipping
 # the neutral `.invalid` placeholder by default silently broke sign-up on every
 # deploy that forgot to set the variable. A stderr warning still names the default, so an operator who forgot
@@ -96,7 +96,7 @@ ENV RUNTIME_ENVIRONMENT=production
 # The Kubernetes init-container + emptyDir wiring (S19.3/S7.8) remains deferred;
 # this is the same render step it will eventually drive, run here as the
 # container's own entrypoint.
-CMD ["sh", "-c", "if [ -z \"$RUNTIME_GRAPHQL_API_URL\" ]; then echo 'RUNTIME_GRAPHQL_API_URL is unset: rendering the production default https://api.vilnacrm.com/graphql' >&2; fi; export RUNTIME_GRAPHQL_API_URL=\"${RUNTIME_GRAPHQL_API_URL:-https://api.vilnacrm.com/graphql}\"; node scripts/render-runtime-config.mjs out /tmp/site && exec serve /tmp/site -p 3001"]
+CMD ["sh", "-c", "if [ -z \"$RUNTIME_GRAPHQL_API_URL\" ]; then echo 'RUNTIME_GRAPHQL_API_URL is unset: rendering the production default https://api.vilnacrm.com/api/graphql' >&2; fi; export RUNTIME_GRAPHQL_API_URL=\"${RUNTIME_GRAPHQL_API_URL:-https://api.vilnacrm.com/api/graphql}\"; node scripts/render-runtime-config.mjs out /tmp/site && exec serve /tmp/site -p 3001"]
 
 
 # ---------------------------------------------------------------------------------------

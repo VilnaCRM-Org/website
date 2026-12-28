@@ -4,7 +4,7 @@ missingChunksNotCached: true
 
 # What the pages read in the browser (docs/helm-chart.md). Public, and all five are required.
 runtimeConfig:
-  graphqlApiUrl: https://api.vilnacrm.com/graphql
+  graphqlApiUrl: https://api.vilnacrm.com/api/graphql
   sentryDsn: ''
   sentryTracesSampleRate: ''
   analyticsId: ''

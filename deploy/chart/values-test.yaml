@@ -1,6 +1,6 @@
 # What the pages read in the browser (docs/helm-chart.md). Public, and all five are required.
 runtimeConfig:
-  graphqlApiUrl: https://api.vilnacrmtest.com/graphql
+  graphqlApiUrl: https://api.vilnacrmtest.com/api/graphql
   sentryDsn: ''
   sentryTracesSampleRate: ''
   analyticsId: ''

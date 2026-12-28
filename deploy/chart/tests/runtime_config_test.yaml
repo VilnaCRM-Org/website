@@ -15,7 +15,7 @@ tests:
       - equal:
           path: data
           value:
-            RUNTIME_CONFIG_JS: 'document.getElementById("runtime-config").textContent = "{\"analyticsId\":\"\",\"graphqlApiUrl\":\"https://api.vilnacrm.com/graphql\",\"sentryDsn\":\"\",\"sentryTracesSampleRate\":\"\",\"tracePropagationTargets\":[]}";'
+            RUNTIME_CONFIG_JS: 'document.getElementById("runtime-config").textContent = "{\"analyticsId\":\"\",\"graphqlApiUrl\":\"https://api.vilnacrm.com/api/graphql\",\"sentryDsn\":\"\",\"sentryTracesSampleRate\":\"\",\"tracePropagationTargets\":[]}";'
 
   - it: generates the test script from the structured values
     template: templates/all.yaml
@@ -27,7 +27,7 @@ tests:
       - equal:
           path: data
           value:
-            RUNTIME_CONFIG_JS: 'document.getElementById("runtime-config").textContent = "{\"analyticsId\":\"\",\"graphqlApiUrl\":\"https://api.vilnacrmtest.com/graphql\",\"sentryDsn\":\"\",\"sentryTracesSampleRate\":\"\",\"tracePropagationTargets\":[]}";'
+            RUNTIME_CONFIG_JS: 'document.getElementById("runtime-config").textContent = "{\"analyticsId\":\"\",\"graphqlApiUrl\":\"https://api.vilnacrmtest.com/api/graphql\",\"sentryDsn\":\"\",\"sentryTracesSampleRate\":\"\",\"tracePropagationTargets\":[]}";'
 
   - it: accepts every setting filled in
     template: templates/all.yaml
@@ -48,7 +48,7 @@ tests:
     values:
       - ../values-prod.yaml
     set:
-      runtimeConfig.graphqlApiUrl: https://api.vilnacrmtest.com/graphql
+      runtimeConfig.graphqlApiUrl: https://api.vilnacrmtest.com/api/graphql
     asserts:
       - failedTemplate: { errorPattern: graphqlApiUrl }
 
@@ -80,7 +80,7 @@ tests:
     values:
       - ../values-prod.yaml
     set:
-      runtimeConfig.graphqlApiUrl: http://api.vilnacrm.com/graphql
+      runtimeConfig.graphqlApiUrl: http://api.vilnacrm.com/api/graphql
     asserts:
       - failedTemplate: { errorPattern: graphqlApiUrl }
 
