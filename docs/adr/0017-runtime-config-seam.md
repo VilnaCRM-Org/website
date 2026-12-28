@@ -140,8 +140,8 @@ locale and the contact/policy links.
     `NEXT_PUBLIC_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql` into the static export
     directly from `.env.production` at build time), so "fall back to the neutral
     placeholder" silently broke sign-up on every deploy that forgot to set the variable.
-    The `CMD` now defaults an unset or empty `RUNTIME_GRAPHQL_API_URL` to that exact same
-    value via a shell parameter expansion before rendering, always renders, and keeps the
+    The `CMD` now defaults an unset or empty `RUNTIME_GRAPHQL_API_URL` to the production
+    address via a shell parameter expansion before rendering, always renders, and keeps the
     stderr warning naming the default. (Since issue #546 the value is
     `https://api.vilnacrm.com/api/graphql`, the path at which the public API gateway
     accepts GraphQL.) `.env.production` carries the identical value as a

@@ -2,8 +2,9 @@
  * Integration coverage: the sign-up switch in its closed state.
  *
  * The integration setup opens sign-up, so the closed branches of the landing section and of
- * `/swagger`, which has its own switch, run here, through the real runtime-config reader. `swagger-ui-react` is a light
- * stub that renders what the hiding plugin leaves of the Authorize buttons.
+ * `/swagger`, which has its own switch, run here, through the real runtime-config reader.
+ * `swagger-ui-react` is a light stub that renders what the hiding plugin leaves of the Authorize
+ * buttons.
  */
 import { render, screen } from '@testing-library/react';
 import { t } from 'i18next';
