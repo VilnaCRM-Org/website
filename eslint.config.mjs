@@ -837,8 +837,6 @@ export default [
     files: ['src/**/*.{ts,tsx,js,jsx}', 'pages/**/*.{ts,tsx,js,jsx}'],
     ignores: ['src/config/env.ts', 'src/test/**', '**/*.stories.@(js|jsx|ts|tsx)'],
     rules: {
-      // Shipped code logs nothing: a browser console message can carry personal data.
-      'no-console': 'error',
       'no-restricted-syntax': [
         'error',
         {
@@ -864,6 +862,16 @@ export default [
             'Read environment variables from the validated config in src/config/env.ts, not process.env directly (#328).',
         },
       ],
+    },
+  },
+
+  {
+    // Shipped code logs nothing: a browser console message can carry personal data. A block of
+    // its own, so that src/config/env.ts is covered too.
+    files: ['src/**/*.{ts,tsx,js,jsx}', 'pages/**/*.{ts,tsx,js,jsx}'],
+    ignores: ['src/test/**', '**/*.stories.@(js|jsx|ts|tsx)'],
+    rules: {
+      'no-console': 'error',
     },
   },
 
