@@ -151,9 +151,10 @@ deployed through were emptied on 2026-12-11 (`docs/availability.md`) — so a Do
 deploy of this image is the one live path left that can actually serve this site, and
 shipping the neutral `.invalid` placeholder by default on that path silently broke sign-up
 on every such deploy that forgot to set the variable. The `CMD` now defaults an unset or
-empty `RUNTIME_GRAPHQL_API_URL` to that exact same real production value,
-`https://api.vilnacrm.com/graphql`, via a shell parameter expansion
-(`${RUNTIME_GRAPHQL_API_URL:-https://api.vilnacrm.com/graphql}`) before the render step
+empty `RUNTIME_GRAPHQL_API_URL` to the real production address,
+`https://api.vilnacrm.com/api/graphql` (the only path that the public API gateway accepts;
+the retired pipeline used `/graphql`), via a shell parameter expansion
+(`${RUNTIME_GRAPHQL_API_URL:-https://api.vilnacrm.com/api/graphql}`) before the render step
 ever runs, and still prints one warning line to stderr naming the default so an operator
 who forgot to set it notices — it is only a warning, not a failure, because the default
 renders a working, correct production endpoint rather than a placeholder. **A test or
@@ -338,7 +339,7 @@ differently:
   an ordinary parameter expansion of a variable Make already placed, untouched, into the
   recipe's own environment). This repository's Makefile loads `.env` and then
   unconditionally `-include`s `.env.production`, and `.env.production` now declares
-  `RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql` too (below) — a plain `=`
+  `RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/api/graphql` too (below) — a plain `=`
   assignment that would otherwise win Make's own last-assignment-wins resolution over an
   exported value of the same name, because a plain assignment from an included file
   normally beats an environment-origin variable. The Makefile defeats that for the
@@ -370,7 +371,7 @@ differently:
   it, `graphqlApiUrl` resolves to the empty string and the render step fails fast, naming
   the field. The `production` Dockerfile `CMD` compensates for this by exporting its own
   shell-level default
-  (`RUNTIME_GRAPHQL_API_URL="${RUNTIME_GRAPHQL_API_URL:-https://api.vilnacrm.com/graphql}"`)
+  (`RUNTIME_GRAPHQL_API_URL="${RUNTIME_GRAPHQL_API_URL:-https://api.vilnacrm.com/api/graphql}"`)
   immediately before invoking the script — that default lives in the `CMD` line itself,
   never in the script, and a direct invocation that skips that shell default gets none of
   it.
@@ -433,7 +434,7 @@ metadata:
 data:
   runtime-config.json: |
     {
-      "graphqlApiUrl": "https://api.vilnacrm.com/graphql",
+      "graphqlApiUrl": "https://api.vilnacrm.com/api/graphql",
       "sentryDsn": "",
       "sentryTracesSampleRate": 0.1,
       "analyticsId": "G-XXXXXXXXXX",
@@ -690,7 +691,7 @@ hypothetical.
 Three checked-in paths now keep a working endpoint with no manual step:
 
 - **The `production` Dockerfile `CMD`** defaults an unset or empty
-  `RUNTIME_GRAPHQL_API_URL` to `https://api.vilnacrm.com/graphql` before rendering, always
+  `RUNTIME_GRAPHQL_API_URL` to `https://api.vilnacrm.com/api/graphql` before rendering, always
   renders (there is no more "serve `out/` unrendered" branch), and still warns on stderr
   when the default was used. See the T19.1.5 section above and the Dockerfile's own
   comment.

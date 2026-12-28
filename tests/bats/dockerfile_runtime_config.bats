@@ -118,13 +118,13 @@ HTML
 @test "the CMD warns on stderr and names the real production default when it is used" {
   run extract_cmd_script
   [ "$status" -eq 0 ]
-  [[ "$output" == *'RUNTIME_GRAPHQL_API_URL is unset: rendering the production default https://api.vilnacrm.com/graphql'*'>&2'* ]]
+  [[ "$output" == *'RUNTIME_GRAPHQL_API_URL is unset: rendering the production default https://api.vilnacrm.com/api/graphql'*'>&2'* ]]
 }
 
 @test "the CMD defaults RUNTIME_GRAPHQL_API_URL via shell parameter expansion to the production endpoint" {
   run extract_cmd_script
   [ "$status" -eq 0 ]
-  [[ "$output" == *'RUNTIME_GRAPHQL_API_URL="${RUNTIME_GRAPHQL_API_URL:-https://api.vilnacrm.com/graphql}"'* ]]
+  [[ "$output" == *'RUNTIME_GRAPHQL_API_URL="${RUNTIME_GRAPHQL_API_URL:-https://api.vilnacrm.com/api/graphql}"'* ]]
 }
 
 @test "the CMD checks RUNTIME_GRAPHQL_API_URL for emptiness, not an unrelated variable" {
@@ -214,11 +214,11 @@ HTML
 
   [ "$status" -eq 0 ]
   assert_log_contains "serve $target_dir -p 3001"
-  assert_output_contains "RUNTIME_GRAPHQL_API_URL is unset: rendering the production default https://api.vilnacrm.com/graphql"
+  assert_output_contains "RUNTIME_GRAPHQL_API_URL is unset: rendering the production default https://api.vilnacrm.com/api/graphql"
 
   [ -f "$target_dir/index.html" ]
   run cat "$target_dir/index.html"
-  [[ "$output" == *'"graphqlApiUrl":"https://api.vilnacrm.com/graphql"'* ]]
+  [[ "$output" == *'"graphqlApiUrl":"https://api.vilnacrm.com/api/graphql"'* ]]
 
   run cat "$FIXTURE_ROOT/out/index.html"
   [[ "$output" == *'"graphqlApiUrl":"http://runtime-config-not-rendered.invalid/graphql"'* ]]
@@ -242,11 +242,11 @@ HTML
 
   [ "$status" -eq 0 ]
   assert_log_contains "serve $target_dir -p 3001"
-  assert_output_contains "RUNTIME_GRAPHQL_API_URL is unset: rendering the production default https://api.vilnacrm.com/graphql"
+  assert_output_contains "RUNTIME_GRAPHQL_API_URL is unset: rendering the production default https://api.vilnacrm.com/api/graphql"
 
   [ -f "$target_dir/index.html" ]
   run cat "$target_dir/index.html"
-  [[ "$output" == *'"graphqlApiUrl":"https://api.vilnacrm.com/graphql"'* ]]
+  [[ "$output" == *'"graphqlApiUrl":"https://api.vilnacrm.com/api/graphql"'* ]]
 }
 
 # ---------------------------------------------------------------------------
@@ -313,7 +313,7 @@ HTML
 #
 # Every e2e, visual, memory-leak and load-testing CI job boots this "prod" service with
 # no network path to the real user-service. Now that the CMD above defaults an unset
-# RUNTIME_GRAPHQL_API_URL to the real https://api.vilnacrm.com/graphql, this service MUST
+# RUNTIME_GRAPHQL_API_URL to the real https://api.vilnacrm.com/api/graphql, this service MUST
 # set it explicitly to the Apollo mock, or those suites would try to reach the real API.
 
 @test "docker-compose.test.yml's prod service sets RUNTIME_GRAPHQL_API_URL explicitly" {

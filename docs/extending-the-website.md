@@ -50,7 +50,7 @@ stage's own `CMD` now runs that script at container start unconditionally (issue
 item 1, always since pass 17), rendering into a scratch directory and serving that
 instead of the immutable `out/`; a container started with `RUNTIME_GRAPHQL_API_URL`
 unset or empty defaults it to the real production endpoint,
-`https://api.vilnacrm.com/graphql`, before rendering, and warns
+`https://api.vilnacrm.com/api/graphql`, before rendering, and warns
 on stderr naming the default, rather than serving `out/` carrying the neutral
 placeholder as it once did. A test or staging deploy of this image must set
 `RUNTIME_GRAPHQL_API_URL` itself, or it now gets production traffic by default.
@@ -85,7 +85,7 @@ environment variable is actually set to a checkable value (see `docs/runtime-con
   cannot pass as loopback while `http://localhost:4000?trace=1` still can.
 - **Only `RUNTIME_GRAPHQL_API_URL` is required — but the production image's own `CMD`
   never fails on it being unset.** The `production` Dockerfile stage's `CMD` defaults an
-  unset or empty value to the real production endpoint, `https://api.vilnacrm.com/graphql`,
+  unset or empty value to the real production endpoint, `https://api.vilnacrm.com/api/graphql`,
   before invoking the renderer, warning on stderr that it did so (issue #571 item 1, pass
   17; `docs/runtime-config.md`'s "Pass 17" section) — that `CMD` itself no longer fails
   fast on a missing value. A missing value only fails `scripts/render-runtime-config.mjs`

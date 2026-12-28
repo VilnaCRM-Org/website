@@ -59,7 +59,7 @@ describe('integration: Sentry event scrubbing', () => {
         breadcrumbs: [
           {
             category: 'fetch',
-            data: { method: 'POST', url: 'https://api.vilnacrm.com/graphql?op=1', body: '{}' },
+            data: { method: 'POST', url: 'https://api.vilnacrm.com/api/graphql?op=1', body: '{}' },
           },
           { category: 'console', message: `typed ${EMAIL}`, data: { password: PASSWORD } },
         ],
@@ -79,7 +79,10 @@ describe('integration: Sentry event scrubbing', () => {
       extra: { operationName: 'AddUser' },
       contexts: { react: { componentStack: 'at AuthForm' }, apollo: {} },
       breadcrumbs: [
-        { category: 'fetch', data: { method: 'POST', url: 'https://api.vilnacrm.com/graphql' } },
+        {
+          category: 'fetch',
+          data: { method: 'POST', url: 'https://api.vilnacrm.com/api/graphql' },
+        },
         { category: 'console', message: `typed ${REDACTED_EMAIL}`, data: {} },
       ],
       user: { id: 'u1' },

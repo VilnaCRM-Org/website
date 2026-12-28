@@ -121,8 +121,20 @@ describe('the runtime config of the chart', () => {
     const settings: RuntimeConfig = { ...runtimeConfig, ...NOT_IN_CHART, ...OPTIONAL_IN_CHART };
     expect(readRuntimeConfig()).toEqual(settings);
     expect(validateRuntimeConfig(settings)).toEqual(settings);
-    expect(runtimeConfig.graphqlApiUrl).toBe(`https://api.${zone}/graphql`);
+    expect(runtimeConfig.graphqlApiUrl).toBe(`https://api.${zone}/api/graphql`);
     expect(service.httpRoute.hostnames).toEqual([zone, `www.${zone}`]);
+  });
+
+  // The public API gateway accepts GraphQL on this path only, so every default must name it.
+  it('gives the image and the static export the GraphQL address of prod', () => {
+    const { graphqlApiUrl } = readChart('values-prod.yaml').runtimeConfig;
+    const defaults = [
+      /^RUNTIME_GRAPHQL_API_URL=(\S*)$/m.exec(readText('.env.production')),
+      /\$\{RUNTIME_GRAPHQL_API_URL:-([^}]*)\}/.exec(readText('Dockerfile')),
+      /rendering the production default ([^']*)'/.exec(readText('Dockerfile')),
+    ].map(match => match?.[1]);
+
+    expect(defaults).toEqual([graphqlApiUrl, graphqlApiUrl, graphqlApiUrl]);
   });
 
   it('offers exactly the settings that the site reads, without the sign-up switch, and requires all but the flags address', () => {

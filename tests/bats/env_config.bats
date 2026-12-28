@@ -82,7 +82,7 @@ FORBIDDEN_PATTERN='localhost:4000|yourserver\.io|G-XYZ'
   local env_prod="$PROJECT_ROOT/.env.production"
   [ -f "$env_prod" ]
 
-  run grep -xF 'RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql' "$env_prod"
+  run grep -xF 'RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/api/graphql' "$env_prod"
   [ "$status" -eq 0 ]
 }
 

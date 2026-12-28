@@ -1,6 +1,6 @@
 {
   "analyticsId": "",
-  "graphqlApiUrl": "https://api.vilnacrm.com/graphql",
+  "graphqlApiUrl": "https://api.vilnacrm.com/api/graphql",
   "sentryDsn": "",
   "sentryTracesSampleRate": "",
   "tracePropagationTargets": []

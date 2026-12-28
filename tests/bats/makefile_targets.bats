@@ -1409,7 +1409,7 @@ STUB
 # The expected value is the PRODUCTION default, not .env's local Apollo-mock loopback
 # (http://localhost:4000/graphql): the sandbox Makefile include chain is `include .env`
 # then an unconditional `-include .env.production`, and .env.production now declares
-# RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql as the checked-in production
+# RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/api/graphql as the checked-in production
 # default (issue #571 pass 17, docs/runtime-config.md) — a later `-include` always wins
 # over an earlier one for the same Make variable name, so .env.production's value
 # overrides .env's whenever nothing else (a shell export or a `make
@@ -1422,7 +1422,7 @@ STUB
 
   run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
   [ "$status" -eq 0 ]
-  assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_SIGN_UP_ENABLED=true RUNTIME_FLAGS_URL= RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
+  assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/api/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_SIGN_UP_ENABLED=true RUNTIME_FLAGS_URL= RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
 }
 
 # Issue #571 pass 19 item 1: before the fix above, a shell `export RUNTIME_*=...` had no
@@ -1438,7 +1438,7 @@ STUB
   run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
   [ "$status" -eq 0 ]
   assert_log_contains 'RUNTIME_GRAPHQL_API_URL=https://staging.example/graphql'
-  run grep -F 'RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql' "$COMMAND_LOG"
+  run grep -F 'RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/api/graphql' "$COMMAND_LOG"
   [ "$status" -ne 0 ]
 }
 
@@ -1482,7 +1482,7 @@ STUB
   run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
   [ "$status" -eq 0 ]
   assert_log_contains 'RUNTIME_GRAPHQL_API_URL= '
-  run grep -F 'RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/graphql' "$COMMAND_LOG"
+  run grep -F 'RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/api/graphql' "$COMMAND_LOG"
   [ "$status" -ne 0 ]
 }
 
@@ -2001,7 +2001,7 @@ JSON
   # The text that the chart's own tests expect from the template, byte for byte.
   grep -qF "RUNTIME_CONFIG_JS: '$(cat "$MAKEFILE_SANDBOX/.suite-image/launch-runtime-config.js")'" \
     "$PROJECT_ROOT/deploy/chart/tests/runtime_config_test.yaml"
-  grep -qF 'https://api.vilnacrm.com/graphql' "$MAKEFILE_SANDBOX/.suite-image/launch-runtime-config.js"
+  grep -qF 'https://api.vilnacrm.com/api/graphql' "$MAKEFILE_SANDBOX/.suite-image/launch-runtime-config.js"
 }
 
 @test "wait-for-suite-image asks both containers for their mounted settings and starts nothing" {
