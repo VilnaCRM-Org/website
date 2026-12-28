@@ -205,7 +205,7 @@
       "something_went_wrong": "Something went wrong with the request. Try again later",
       "unexpected_error": "An unexpected error occurred. Please try again",
       "too_many_requests": "Too many attempts. Please wait a minute and try again",
-      "email_already_registered": "This email is already registered. Sign in, or go back and use another email"
+      "email_already_registered": "This email is already registered. Go back and use another email"
     },
     "network_errors": {
       "network_error": "We cannot reach the server. Please check your internet connection and try again in a few minutes"
