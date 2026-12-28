@@ -866,6 +866,16 @@ export default [
   },
 
   {
+    // Shipped code logs nothing: a browser console message can carry personal data. A block of
+    // its own, so that src/config/env.ts is covered too.
+    files: ['src/**/*.{ts,tsx,js,jsx}', 'pages/**/*.{ts,tsx,js,jsx}'],
+    ignores: ['src/test/**', '**/*.stories.@(js|jsx|ts|tsx)'],
+    rules: {
+      'no-console': 'error',
+    },
+  },
+
+  {
     // `scripts/` holds Node CLI entry points whose job is to print progress to a
     // build log — the same class as `checkNodeVersion.js` and `docker/**`, which
     // the tooling block above already exempts from `no-console`. Leaving

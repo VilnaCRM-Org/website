@@ -468,6 +468,10 @@ describe('the generated TOML', () => {
         'disable-symlinks = true',
         'health = true',
         'metrics = false',
+        'log-level = "error"',
+        'log-remote-address = false',
+        'log-x-real-ip = false',
+        'log-forwarded-for = false',
         '',
         '',
       ].join('\n')
