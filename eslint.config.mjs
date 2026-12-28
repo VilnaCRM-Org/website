@@ -837,6 +837,8 @@ export default [
     files: ['src/**/*.{ts,tsx,js,jsx}', 'pages/**/*.{ts,tsx,js,jsx}'],
     ignores: ['src/config/env.ts', 'src/test/**', '**/*.stories.@(js|jsx|ts|tsx)'],
     rules: {
+      // Shipped code logs nothing: a browser console message can carry personal data.
+      'no-console': 'error',
       'no-restricted-syntax': [
         'error',
         {

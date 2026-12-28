@@ -211,6 +211,14 @@ cannot create networks, and the layout works the same on GitHub runners. The ser
 has no shell, so there is no healthcheck; wait on `/health` of the server from the host and on
 a real page (`/robots.txt`) of the edge, whose `/health` is the 404 shape.
 
+## Logs
+
+The server logs nothing of a request. The configuration sets `log-level = "error"` and turns off the
+logging of the remote address, `X-Real-IP` and `X-Forwarded-For`; at `warn` it would write whole URIs
+with their queries. The file overrides the `SERVER_LOG_*` variables and the command line, and
+`make test-image` fails if `deploy/` sets such a variable or `SERVER_CONFIG_FILE`. The same test sends
+marked requests and fails when a marker is in the container log.
+
 ## Retention model (summary)
 
 The image holds the allow-listed files of the current build plus the hashed `_next/static` files
