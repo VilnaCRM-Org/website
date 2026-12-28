@@ -8,7 +8,7 @@
 #   swagger-schema.json   the document of the same stack, whose server is the API mock. The
 #                         image's own copy names the public API.
 #   launch-runtime-config.js
-#                         the settings that prod starts with, sign-up closed, from
+#                         the settings of prod, from
 #                         src/test/e2e/fixtures/launch-runtime-config.json.
 #
 # The first two come from the `prod` container, so the suites see the same settings on either

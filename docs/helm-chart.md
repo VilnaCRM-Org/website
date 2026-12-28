@@ -32,8 +32,8 @@ is needed. ADR
 
 Every visitor's browser runs this script, so nobody writes it by hand:
 
-- Five settings are required. One more, `flagsUrl`, is optional. The chart refuses any other key and
-  a script in `vilna-service.config`.
+- Five settings are required. `flagsUrl` and `signUpEnabled` are optional. The chart refuses any
+  other key, `swaggerRequestsEnabled` too, and a script in `vilna-service.config`.
 - `graphqlApiUrl` and `tracePropagationTargets` must be `https` addresses in the zone of the
   environment, `sentryDsn` an address at `sentry.io`, and `analyticsId` a Google Analytics id.
 - The template encodes the values as JSON inside one JavaScript string.
@@ -42,8 +42,9 @@ Every visitor's browser runs this script, so nobody writes it by hand:
 must be empty or exactly `https://flags.vilnacrm.com` in prod and `https://flags.vilnacrmtest.com` in
 test. No environment sets it, so flags are off.
 
-`signUpEnabled` is left out on purpose. Without it the pages keep sign-up closed, and the chart
-refuses the key, so sign-up can open only through a reviewed change of the chart.
+`signUpEnabled` shows the sign-up form when it is `true`. It is `true` in both environments, so the
+API at `graphqlApiUrl` must be public before a release with it is served. To close sign-up, set it to
+`false` and release ([`runtime-config.md`](runtime-config.md#sign-up-switch)).
 
 To change a setting, edit `runtimeConfig` in `values-<environment>.yaml`. The values are public. The
 pods restart by themselves on a change.

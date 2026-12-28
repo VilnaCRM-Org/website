@@ -2,13 +2,14 @@
 # "Missing scripts"). Set it back to false if that rule is ever removed.
 missingChunksNotCached: true
 
-# What the pages read in the browser (docs/helm-chart.md). Public, and all five are required.
+# What the pages read in the browser (docs/helm-chart.md). Public.
 runtimeConfig:
   graphqlApiUrl: https://api.vilnacrm.com/api/graphql
   sentryDsn: ''
   sentryTracesSampleRate: ''
   analyticsId: ''
   tracePropagationTargets: []
+  signUpEnabled: true
 
 vilna-service:
   replicas: 2

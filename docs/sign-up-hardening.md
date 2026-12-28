@@ -178,8 +178,8 @@ can hold is client-side, so the model is written down here to keep that limit vi
   ownership.
 - **Enumerating registered addresses from error text** (a script or a browser).
   Authoritative control: generic, non-enumerating server responses. Held here:
-  `handleApolloError` renders one generic message and `graphQLErrors[].message` is never
-  echoed.
+  `handleApolloError` never echoes `graphQLErrors[].message`. It does say that an address is
+  registered, because user-service already answers that to everybody ("Error copy" below).
 - **Driving transactional-email cost through a headless browser.** Authoritative
   control: the user-service rate limit. Held here: the honeypot, and one in-flight lock
   shared by submit and retry that drops every submission landing while another is running;
@@ -273,7 +273,30 @@ decision and is not part of the lock.
 
 ## Error copy (`src/features/landing/helpers/handleApolloError.ts`)
 
-Anything the status / `UNAUTHORIZED` mapping does not recognise falls back to a generic
-localized message. Echoing `graphQLErrors[].message` verbatim — as that branch used to —
-turns the sign-up form into an account-enumeration oracle ("user with this email already
-exists") and pipes internal server wording straight into the UI (#378 F2, CWE-209).
+Every message is a localized text of this site, chosen by the status or by the code of the answer:
+
+| Answer                                                            | Message                      |
+| ----------------------------------------------------------------- | ---------------------------- |
+| GraphQL code `EMAIL_ALREADY_REGISTERED`, also inside `violations` | The address is registered    |
+| 429 of the gateway or of user-service                             | Too many attempts, wait      |
+| 502, 503, 504, or no answer within 35 seconds                     | The server is not responding |
+| No connection, or an answer without CORS headers                  | The server cannot be reached |
+| Any other 5xx                                                     | Server error                 |
+
+- user-service puts the status into `extensions.status`; the local mock uses `extensions.statusCode`.
+  Both are read (`graphQLErrorExtensions.ts`).
+- The time limit (`apollo.ts`) is longer than the 30 seconds of the gateway, so the gateway answers
+  first when it can. After a time-out the account may exist: a second try then says that the address
+  is registered.
+- **An address that is registered is named as such.** The owner asked for that on 29 December 2026.
+  It confirms to a visitor that an account exists. It gives a script nothing new, because
+  user-service already answers `EMAIL_ALREADY_REGISTERED` to everybody. To close this, user-service
+  must answer in the same way for both cases and tell the owner of the address by mail; then remove
+  this message.
+
+`src/test/e2e/sign-up-open.spec.ts` checks each message in the browser, and that neither the console
+nor any URL holds the name, the address or the password.
+
+Anything else falls back to a generic localized message. Echoing `graphQLErrors[].message` verbatim
+— as that branch used to — would pipe the address and internal server wording straight into the UI
+(#378 F2, CWE-209).

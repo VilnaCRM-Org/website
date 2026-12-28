@@ -8,6 +8,7 @@ const VALID_CONFIG: RuntimeConfig = {
   analyticsId: 'G-ABC123',
   tracePropagationTargets: ['https://api.example.com'],
   signUpEnabled: true,
+  swaggerRequestsEnabled: true,
   flagsUrl: '',
 };
 
@@ -60,6 +61,7 @@ describe('runtimeConfigSchema', () => {
       analyticsId: '',
       tracePropagationTargets: [],
       signUpEnabled: false,
+      swaggerRequestsEnabled: false,
       flagsUrl: '',
     };
     expect(validateRuntimeConfig(neutral)).toEqual(neutral);
@@ -93,6 +95,7 @@ describe('runtimeConfigSchema', () => {
         ...VALID_CONFIG,
         tracePropagationTargets: ['http://api.example.com'],
         signUpEnabled: false,
+        swaggerRequestsEnabled: false,
       })
     ).toThrow(/tracePropagationTargets/);
   });

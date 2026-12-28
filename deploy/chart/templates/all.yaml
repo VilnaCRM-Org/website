@@ -1,1 +1,1 @@
-{{ include "website.objects" . }}
+{ { include "website.objects" . } }

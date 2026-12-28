@@ -21,7 +21,8 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(entry => typeof entry === 'string');
 }
 
-type RequiredRuntimeConfig = Omit<RuntimeConfig, 'signUpEnabled' | 'flagsUrl'>;
+type OptionalSetting = 'signUpEnabled' | 'swaggerRequestsEnabled' | 'flagsUrl';
+type RequiredRuntimeConfig = Omit<RuntimeConfig, OptionalSetting>;
 
 function isRuntimeConfigShape(value: unknown): value is RequiredRuntimeConfig {
   if (typeof value !== 'object' || value === null) {
@@ -43,10 +44,13 @@ export function readRuntimeConfig(): RuntimeConfig {
   if (!isRuntimeConfigShape(parsed)) {
     return NEUTRAL_RUNTIME_CONFIG;
   }
-  const { signUpEnabled, flagsUrl } = parsed as { signUpEnabled?: unknown; flagsUrl?: unknown };
+  const { signUpEnabled, swaggerRequestsEnabled, flagsUrl } = parsed as Partial<
+    Record<OptionalSetting, unknown>
+  >;
   return {
     ...parsed,
     signUpEnabled: signUpEnabled === true,
+    swaggerRequestsEnabled: swaggerRequestsEnabled === true,
     flagsUrl: typeof flagsUrl === 'string' ? flagsUrl : '',
   };
 }

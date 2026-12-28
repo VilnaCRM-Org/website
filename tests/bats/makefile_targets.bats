@@ -1422,7 +1422,7 @@ STUB
 
   run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
   [ "$status" -eq 0 ]
-  assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/api/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_SIGN_UP_ENABLED=true RUNTIME_FLAGS_URL= RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
+  assert_log_contains 'compose exec -T dev env RUNTIME_GRAPHQL_API_URL=https://api.vilnacrm.com/api/graphql RUNTIME_SENTRY_DSN= RUNTIME_SENTRY_TRACES_SAMPLE_RATE= RUNTIME_ANALYTICS_ID= RUNTIME_TRACE_PROPAGATION_TARGETS= RUNTIME_SIGN_UP_ENABLED=true RUNTIME_SWAGGER_REQUESTS_ENABLED=true RUNTIME_FLAGS_URL= RUNTIME_ENVIRONMENT= node scripts/render-runtime-config.mjs out /srv/rendered'
 }
 
 # Issue #571 pass 19 item 1: before the fix above, a shell `export RUNTIME_*=...` had no
@@ -1450,6 +1450,17 @@ STUB
   [ "$status" -eq 0 ]
   assert_log_contains 'RUNTIME_SIGN_UP_ENABLED=false'
   run grep -F 'RUNTIME_SIGN_UP_ENABLED=true' "$COMMAND_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "a shell-exported RUNTIME_SWAGGER_REQUESTS_ENABLED beats the .env default and reaches the container" {
+  reset_command_log
+  export RUNTIME_SWAGGER_REQUESTS_ENABLED='false'
+
+  run_make_target render-runtime-config RUNTIME_CONFIG_TARGET_DIR=/srv/rendered
+  [ "$status" -eq 0 ]
+  assert_log_contains 'RUNTIME_SWAGGER_REQUESTS_ENABLED=false'
+  run grep -F 'RUNTIME_SWAGGER_REQUESTS_ENABLED=true' "$COMMAND_LOG"
   [ "$status" -ne 0 ]
 }
 

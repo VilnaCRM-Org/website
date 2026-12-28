@@ -81,7 +81,7 @@ reader on the paint path, one schema-validated layer used off that path.
 
 - `types.ts` — the `RuntimeConfig` shape: `graphqlApiUrl`, `sentryDsn`,
   `sentryTracesSampleRate`, `analyticsId`, `tracePropagationTargets`, `signUpEnabled`,
-  `flagsUrl`.
+  `swaggerRequestsEnabled`, `flagsUrl`.
 - `constants.ts` — `RUNTIME_CONFIG_ELEMENT_ID`, the id of the inline data block.
 - `defaults.ts` — `NEUTRAL_RUNTIME_CONFIG`, the non-production placeholder values the build
   embeds (`graphqlApiUrl` points at `runtime-config-not-rendered.invalid`, everything else
@@ -239,7 +239,8 @@ from):
 2. Builds a candidate config from the mounted config file when one is given (see
    "Init-container contract" below), otherwise from `RUNTIME_GRAPHQL_API_URL`, `RUNTIME_SENTRY_DSN`,
    `RUNTIME_SENTRY_TRACES_SAMPLE_RATE`, `RUNTIME_ANALYTICS_ID`,
-   `RUNTIME_TRACE_PROPAGATION_TARGETS` (comma-separated), `RUNTIME_SIGN_UP_ENABLED` and
+   `RUNTIME_TRACE_PROPAGATION_TARGETS` (comma-separated), `RUNTIME_SIGN_UP_ENABLED`,
+   `RUNTIME_SWAGGER_REQUESTS_ENABLED` and
    `RUNTIME_FLAGS_URL` via the shared
    `buildRuntimeConfigFromEnv` (`src/config/runtime/from-env.ts`).
 3. Validates it with the same `validateRuntimeConfig` the schema module exports, which
@@ -412,6 +413,7 @@ carries; only `graphqlApiUrl` is required, the rest default as the env path does
 | `analyticsId`             | string             | `RUNTIME_ANALYTICS_ID`              | `""`    |
 | `tracePropagationTargets` | array of URLs      | `RUNTIME_TRACE_PROPAGATION_TARGETS` | `[]`    |
 | `signUpEnabled`           | boolean            | `RUNTIME_SIGN_UP_ENABLED`           | `false` |
+| `swaggerRequestsEnabled`  | boolean            | `RUNTIME_SWAGGER_REQUESTS_ENABLED`  | `false` |
 | `flagsUrl`                | string (URL)       | `RUNTIME_FLAGS_URL`                 | `""`    |
 | `environment`             | string             | `RUNTIME_ENVIRONMENT`               | unset   |
 
@@ -771,8 +773,9 @@ does: a form that can only fail must not be shown.
   place of the heading, social buttons and form. The form component is never rendered, so no
   mutation and no request to the API can start. The notice keeps the `id="signUp"` heading, so
   the "Try it out" and similar `#signUp` links still lead to it. `sign-up-closed.spec.ts` checks
-  this on a rendered export and on the published image with the settings of prod
-  (`docs/serving.md`, "The suites on the published image").
+  this on a rendered export. `sign-up-open.spec.ts` checks the open form with the settings of prod,
+  on a rendered export and on the published image (`docs/serving.md`, "The suites on the published
+  image").
 - **First paint.** The static export cannot know the setting, so it always contains the closed
   notice, plus a hidden preview of the real section (the heading, social buttons and an empty box
   with the form's size). A visitor without JavaScript, and any visitor while the setting is
@@ -787,7 +790,16 @@ does: a form that can only fail must not be shown.
   (the form cannot work without JavaScript anyway: it submits through a script). The script is
   deferred like every `beforeInteractive` script, so on a very slow first paint the notice can show
   for a moment before it is hidden; never the other way round.
-- **Swagger.** `/swagger` offers "Try it out" only while sign-up is open
-  (`supportedSubmitMethods` is empty otherwise), because the example requests go to the same API.
-- **Opening it later.** Set `RUNTIME_SIGN_UP_ENABLED=true`, or `signUpEnabled: true` in the mounted
-  config file, review and apply it: the container restarts with the new setting, no new image.
+- **In the cluster.** `runtimeConfig.signUpEnabled` in `deploy/chart/values-<environment>.yaml` sets
+  it. It is `true` in prod and test. The pods restart with the new setting; no new image is needed.
+
+## Swagger requests
+
+`swaggerRequestsEnabled` (`RUNTIME_SWAGGER_REQUESTS_ENABLED`, or the key in a mounted config file)
+says whether `/swagger` offers "Try it out" and "Authorize". It is separate from the sign-up switch,
+because the gateway accepts one call from this site, the sign-up: every other example request would
+fail in the browser.
+
+- **Fail safe.** Only the boolean `true` offers the requests, as for sign-up.
+- **Where it is on.** `.env`, the host stack and the compose `prod` stack, where the API is a mock.
+  The chart refuses the key.

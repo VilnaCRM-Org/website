@@ -21,6 +21,7 @@ const BASE_CONFIG: Omit<RuntimeConfig, 'sentryTracesSampleRate'> = {
   analyticsId: '',
   tracePropagationTargets: [],
   signUpEnabled: false,
+  swaggerRequestsEnabled: false,
   flagsUrl: '',
 };
 

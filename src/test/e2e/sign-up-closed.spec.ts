@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import { expect, Page, test } from '@playwright/test';
 import i18n from 'i18next';
 
-import launchConfig from './fixtures/launch-runtime-config.json';
 import './utils/initializeLocalization';
 import {
   BUILD_OUTPUT_DIR,
@@ -19,17 +18,13 @@ import {
 /**
  * Sign-up closed (docs/runtime-config.md, "Sign-up switch"): the notice replaces the form, no
  * request goes to the API, and the links that used to lead to the form lead to the notice, in both
- * languages. Checked on two servers: a rendered copy of the host-built `out/` (like
- * `runtime-config.spec.ts`, skipped without one), and the published image with the settings of the
- * launch, mounted as the chart mounts them.
+ * languages. Checked on a rendered copy of the host-built `out/` (like `runtime-config.spec.ts`,
+ * skipped without one). `sign-up-open.spec.ts` checks the settings of prod.
  */
 
 type FixedT = (key: string) => string;
 
 const RENDERED_API_URL = 'https://graphql.closed.runtime-config-e2e.invalid/graphql';
-
-/** The `web-launch` service of docker-compose.test.yml; `make start-suite-image` starts it. */
-const LAUNCH_IMAGE_URL = 'http://web-launch:8080';
 
 const LANGUAGES: { name: string; path: string; t: FixedT }[] = [
   { name: 'uk', path: '/', t: i18n.getFixedT('uk') },
@@ -104,20 +99,4 @@ test.describe('sign-up closed', () => {
   });
 
   describeClosedSignUp(() => `http://localhost:${site.port}`, RENDERED_API_URL);
-});
-
-test.describe('sign-up closed in the published image with the settings of the launch', () => {
-  test.skip(process.env.SITE_SERVER !== 'image', 'needs the published image');
-
-  describeClosedSignUp(() => LAUNCH_IMAGE_URL, launchConfig.graphqlApiUrl);
-
-  // Pages without any mounted settings keep sign-up closed too, so only this case proves the mount.
-  for (const { name, path: route } of LANGUAGES) {
-    test(`has the mounted settings and no sign-up switch (${name})`, async ({ page }) => {
-      await openClosedLanding(page, `${LAUNCH_IMAGE_URL}${route}`, launchConfig.graphqlApiUrl);
-
-      const settings: string | null = await page.locator('#runtime-config').textContent();
-      expect(JSON.parse(settings ?? '')).toEqual(launchConfig);
-    });
-  }
 });

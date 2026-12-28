@@ -41,6 +41,8 @@ services:
       # The e2e and visual suites exercise the sign-up form, so this stack opens sign-up. The
       # image's own default keeps it closed (docs/runtime-config.md, "Sign-up switch").
       RUNTIME_SIGN_UP_ENABLED: 'true'
+      # The Swagger suites send requests to the API mock. Off in prod.
+      RUNTIME_SWAGGER_REQUESTS_ENABLED: 'true'
     healthcheck:
       test: ['CMD', 'curl', '-f', 'http://${WEBSITE_DOMAIN}:${NEXT_PUBLIC_PROD_PORT}']
     networks:
@@ -81,7 +83,7 @@ services:
     networks:
       - website-network
 
-  # The same image with the settings that prod starts with: sign-up closed. sign-up-closed.spec.ts
+  # The same image with the settings of prod: sign-up open, Swagger requests off. sign-up-open.spec.ts
   # opens it as http://web-launch:8080, Lighthouse as http://localhost:3003. It runs the image that `web` built,
   # so it starts after that build and is never pulled.
   web-launch:

@@ -85,8 +85,8 @@ Keep this order. Each step is a separate, reviewed change.
    service itself accepts every origin.
 2. Set `runtimeConfig.flagsUrl` in `deploy/chart/values-<environment>.yaml`. The chart accepts only
    the host of its own environment ([`helm-chart.md`](helm-chart.md)). Test comes first.
-3. Open sign-up with `signUpEnabled`. The chart refuses this key today, so this step needs a change
-   of the chart. Do it after step 2: without an address, the form sends its request to everyone.
+3. Open sign-up with `runtimeConfig.signUpEnabled: true` in the values of the chart. Without an
+   address from step 2, the form sends its request to everyone, and only a release can close it.
 4. Switch the flag on in the flag file: first for testers, then for a share of the visitors, for
    example with `scheduledRollout`.
 
@@ -95,6 +95,6 @@ Keep this order. Each step is a separate, reviewed change.
 - **Fastest:** remove every rule and every rollout step from the flag file and keep the default
   `"off"`. As soon as the flag service has read the file, no page sends a sign-up, also a page that
   is already open.
-- **Close sign-up:** remove `signUpEnabled`. The notice replaces the form.
+- **Close sign-up:** set `signUpEnabled` to `false`. The notice replaces the form.
 - **Remove the flags:** only after sign-up is closed, remove `flagsUrl`. With sign-up open, an empty
   address means that every visitor may sign up.

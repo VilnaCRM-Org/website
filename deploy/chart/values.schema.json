@@ -140,6 +140,10 @@
             "type": "string"
           }
         },
+        "signUpEnabled": {
+          "description": "Only true shows the sign-up form. Without it, sign-up is closed.",
+          "type": "boolean"
+        },
         "flagsUrl": {
           "description": "Address of the flag service. Without it, or when it is empty, flags are off.",
           "type": "string"

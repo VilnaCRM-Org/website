@@ -2,7 +2,7 @@
  * Integration coverage: the sign-up switch in its closed state.
  *
  * The integration setup opens sign-up, so the closed branches of the landing section and of
- * `/swagger` run here, through the real runtime-config reader. `swagger-ui-react` is a light
+ * `/swagger`, which has its own switch, run here, through the real runtime-config reader. `swagger-ui-react` is a light
  * stub that renders what the hiding plugin leaves of the Authorize buttons.
  */
 import { render, screen } from '@testing-library/react';
@@ -48,6 +48,13 @@ function closeSignUp(): void {
   configBlock().textContent = JSON.stringify({ ...readRuntimeConfig(), signUpEnabled: false });
 }
 
+function stopSwaggerRequests(): void {
+  configBlock().textContent = JSON.stringify({
+    ...readRuntimeConfig(),
+    swaggerRequestsEnabled: false,
+  });
+}
+
 afterEach(() => {
   configBlock().textContent = openConfig;
 });
@@ -72,8 +79,8 @@ describe('integration: sign-up closed', () => {
   });
 
   it.each([
-    ['offers no request and no Authorize button while closed', closeSignUp, /^$/],
-    ['offers both while open', (): void => undefined, /^Authorize get put post/],
+    ['offers no request and no Authorize button by default', stopSwaggerRequests, /^$/],
+    ['offers both when requests are on', closeSignUp, /^Authorize get put post/],
   ])('/swagger %s', (_label, arrange, expected) => {
     arrange();
     jest.mocked(useSwagger).mockReturnValue({

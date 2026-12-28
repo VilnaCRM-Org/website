@@ -6,10 +6,13 @@ import i18n from 'i18next';
 import { readRuntimeConfig } from '@/config/runtime/source';
 import { reportHandledError } from '@/lib/telemetry/report-error';
 
-const acceptLanguageLink: ApolloLink = new SetContextLink(() => ({
+const REQUEST_TIMEOUT_MS = 35_000;
+
+const requestContextLink: ApolloLink = new SetContextLink(() => ({
   headers: {
     'Accept-Language': i18n.language || 'en-US',
   },
+  fetchOptions: { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
 }));
 
 const errorLink: ApolloLink = new ErrorLink(({ error }) => {
@@ -21,7 +24,7 @@ const httpLink: ApolloLink = new HttpLink({
 });
 
 const client = new ApolloClient({
-  link: ApolloLink.from([errorLink, acceptLanguageLink, httpLink]),
+  link: ApolloLink.from([errorLink, requestContextLink, httpLink]),
   cache: new InMemoryCache(),
 });
 

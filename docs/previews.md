@@ -13,7 +13,7 @@ The old AWS site had a trial copy for each pull request (`WEB-P-20`). Story S36.
 
 A preview differs from prod in this:
 
-- **Sign-up.** Closed, as in prod today.
+- **Sign-up.** Closed, because a preview has no API.
 - **API.** None. The address is `preview-has-no-api.invalid`, a name that never exists.
 - **Headers.** The security headers and cache rules of prod, and `noindex`, in a file named `_headers`.
 - **Server.** Not ours. A preview shows pages and texts, and proves nothing about the image or the chart.

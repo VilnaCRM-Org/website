@@ -23,6 +23,7 @@ interface RuntimeConfig {
   analyticsId: string;
   tracePropagationTargets: string[];
   signUpEnabled: boolean;
+  swaggerRequestsEnabled: boolean;
   flagsUrl: string;
 }
 
@@ -67,6 +68,7 @@ const NEUTRAL_CONFIG: RuntimeConfig = {
   analyticsId: '',
   tracePropagationTargets: [],
   signUpEnabled: false,
+  swaggerRequestsEnabled: false,
   flagsUrl: '',
 };
 
@@ -154,6 +156,7 @@ describe('render-runtime-config script', () => {
           RUNTIME_ANALYTICS_ID: 'G-ABC123',
           RUNTIME_TRACE_PROPAGATION_TARGETS: 'https://a.example.com, https://b.example.com',
           RUNTIME_SIGN_UP_ENABLED: 'true',
+          RUNTIME_SWAGGER_REQUESTS_ENABLED: 'true',
           RUNTIME_FLAGS_URL: 'https://flags.example.com',
         })
       ).toEqual({
@@ -163,6 +166,7 @@ describe('render-runtime-config script', () => {
         analyticsId: 'G-ABC123',
         tracePropagationTargets: ['https://a.example.com', 'https://b.example.com'],
         signUpEnabled: true,
+        swaggerRequestsEnabled: true,
         flagsUrl: 'https://flags.example.com',
       });
     });
@@ -175,6 +179,7 @@ describe('render-runtime-config script', () => {
         analyticsId: '',
         tracePropagationTargets: [],
         signUpEnabled: false,
+        swaggerRequestsEnabled: false,
         flagsUrl: '',
       });
     });
@@ -285,6 +290,7 @@ describe('render-runtime-config script', () => {
           analyticsId: '',
           tracePropagationTargets: [],
           signUpEnabled: false,
+          swaggerRequestsEnabled: false,
           flagsUrl: '',
         },
         environment: undefined,
@@ -1021,6 +1027,7 @@ describe('render-runtime-config script', () => {
         analyticsId: 'G-TEST',
         tracePropagationTargets: ['https://graphql.test.example.com'],
         signUpEnabled: true,
+        swaggerRequestsEnabled: true,
         flagsUrl: 'https://flags.test.example.com',
       };
       const PROD_FILE = {
@@ -1030,6 +1037,7 @@ describe('render-runtime-config script', () => {
         analyticsId: 'G-PROD',
         tracePropagationTargets: [],
         signUpEnabled: false,
+        swaggerRequestsEnabled: false,
         flagsUrl: '',
       };
 
@@ -1086,6 +1094,7 @@ describe('render-runtime-config script', () => {
           analyticsId: '',
           tracePropagationTargets: [],
           signUpEnabled: false,
+          swaggerRequestsEnabled: false,
           flagsUrl: '',
         });
       });

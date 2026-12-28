@@ -73,8 +73,9 @@ rules are load-bearing rather than incidental (issues #382 and #378):
   lowercase letter (Unicode-aware, so Cyrillic passwords are treated the same). The rules are
   stated up front in a visually-hidden description tied to the field, not only in the
   pointer-only tooltip.
-- **Error copy.** Auth-flow failures always render a generic localized message. Never surface
-  `graphQLErrors[].message` verbatim: it turns the form into an account-enumeration oracle.
+- **Error copy.** Auth-flow failures always render a localized message of this site. Never surface
+  `graphQLErrors[].message` verbatim. The table of messages, and why a registered address is named as
+  such, is in [`docs/sign-up-hardening.md`](../../../docs/sign-up-hardening.md).
 - **Telemetry.** A failed submission calls `reportHandledError` (`src/lib/telemetry`), which
   reports the exception with static `feature`/`action` tags and nothing derived from the
   submitted values.

@@ -44,6 +44,9 @@ export RUNTIME_GRAPHQL_API_URL="${RUNTIME_GRAPHQL_API_URL:-http://${WEBSITE_DOMA
 # the caller says otherwise (docs/runtime-config.md, "Sign-up switch").
 export RUNTIME_SIGN_UP_ENABLED="${RUNTIME_SIGN_UP_ENABLED:-true}"
 
+# The Swagger suites send requests to the API mock. Off in prod.
+export RUNTIME_SWAGGER_REQUESTS_ENABLED="${RUNTIME_SWAGGER_REQUESTS_ENABLED:-true}"
+
 SITE_URL="http://${WEBSITE_DOMAIN}:${PORT}"
 
 # Gitignored scratch dir: the pid lets `stop` be idempotent, the recorded start
