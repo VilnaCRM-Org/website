@@ -1,3 +1,12 @@
+## [1.13.1](https://github.com/VilnaCRM-Org/website/compare/v1.13.0...v1.13.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **#546:** keep request data out of the server log ([#628](https://github.com/VilnaCRM-Org/website/issues/628)) ([6443e4d](https://github.com/VilnaCRM-Org/website/commit/6443e4d9d19f2d04526f824add66346f0a9a6652)), closes [#546](https://github.com/VilnaCRM-Org/website/issues/546) [#546](https://github.com/VilnaCRM-Org/website/issues/546)
+
+
+
 # [1.13.0](https://github.com/VilnaCRM-Org/website/compare/v1.12.0...v1.13.0) (2026-12-27)
 
 
@@ -31,15 +40,6 @@
 ### Features
 
 * **#555:** allow the website chart in prod ([#601](https://github.com/VilnaCRM-Org/website/issues/601)) ([bede51c](https://github.com/VilnaCRM-Org/website/commit/bede51ccb713dcc96a83b082aa54d3e3e8bc2123)), closes [#555](https://github.com/VilnaCRM-Org/website/issues/555)
-
-
-
-# [1.9.0](https://github.com/VilnaCRM-Org/website/compare/v1.8.0...v1.9.0) (2026-12-23)
-
-
-### Features
-
-* **#556:** run every test suite on the published image ([#598](https://github.com/VilnaCRM-Org/website/issues/598)) ([2a43b00](https://github.com/VilnaCRM-Org/website/commit/2a43b00e4ea0b122d3dfa62d69763e97aebf85d7)), closes [#556](https://github.com/VilnaCRM-Org/website/issues/556)
 
 
 
