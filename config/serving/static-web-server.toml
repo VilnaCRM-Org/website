@@ -15,6 +15,10 @@ ignore-hidden-files = false
 disable-symlinks = true
 health = true
 metrics = false
+log-level = "error"
+log-remote-address = false
+log-x-real-ip = false
+log-forwarded-for = false
 
 [[advanced.rewrites]]
 source = "/"

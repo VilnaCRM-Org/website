@@ -48,6 +48,12 @@ check() { # check <description> <expected> <actual>
   echo "ok  $1"
 }
 
+# The server's log settings come from the committed config, which a variable cannot override; one
+# in deploy/ would claim otherwise, and another config file would replace them.
+if grep -rnE 'SERVER_(LOG_|CONFIG_FILE)' "$root_dir/deploy"; then
+  fail 'deploy/ must not set SERVER_LOG_* or SERVER_CONFIG_FILE'
+fi
+
 # Only the serving spec needs the edge, so nothing is pulled when the spec is off.
 run_spec="${SERVING_IMAGE_SPEC:-1}"
 edge_image=''
@@ -155,5 +161,34 @@ if [ "$run_spec" = 1 ]; then
   "${MAKE:-make}" -C "$root_dir" test-serving lint-headers-live \
     SERVING_DIRECT_PORT="$direct_port" SERVING_EDGE_PORT="$edge_port" SERVING_SITE="$workdir/website/site"
 fi
+
+# Nothing of a request may reach the pod log (docs/serving.md, "Logs"). Every request value here
+# carries a marker, and the server is stopped before its log is read, so buffered lines are out.
+marker="leak-$$-${RANDOM}"
+forwarded_for="203.0.113.$((RANDOM % 254 + 1))"
+real_ip="198.51.100.$((RANDOM % 254 + 1))"
+# Five headers of 90 kB are more than the server reads; curl refuses a single line of that size.
+filler="$(head -c 90000 /dev/zero | tr '\0' a)"
+for part in 1 2 3 4 5; do
+  printf 'X-Oversized-%s: %s-oversized-%s\n' "$part" "$marker" "$filler"
+done > "$workdir/oversized-header"
+probe() { # probe <path> [<curl argument>...]
+  local path="$1"
+  shift
+  curl -s -o /dev/null -w '%{http_code}' --max-time 10 --path-as-is -A "$marker-user-agent" \
+    -e "https://$marker-referer.invalid/" -H "Cookie: session=$marker-cookie" \
+    -H "Authorization: Bearer $marker-authorization" -H "X-Forwarded-For: $forwarded_for" \
+    -H "X-Real-IP: $real_ip" "$@" "$direct$path?token=$marker-query" || true
+}
+check 'a marked request is 200' '200' "$(probe /)"
+check 'a marked request for a missing page is 404' '404' "$(probe "/$marker-missing")"
+check 'a marked malformed path is refused' '404' "$(probe "/%ff%zz/$marker-malformed/%00")"
+check 'a marked oversized header is refused' '431' "$(probe / -H "@$workdir/oversized-header")"
+docker stop "$server" > /dev/null
+docker logs "$server" > "$workdir/server.log" 2>&1 || fail 'the server log cannot be read'
+leaked="$(grep -oE -e "$marker-(query|referer|cookie|authorization|user-agent|missing|malformed|oversized)" \
+  -e "${forwarded_for//./\\.}" -e "${real_ip//./\\.}" "$workdir/server.log" | sort -u)" || true
+[ -z "$leaked" ] || fail "request data reached the server log: $(xargs <<< "$leaked")"
+echo 'ok  no request data reached the server log'
 
 echo "test-image: $image passed"
