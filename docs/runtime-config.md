@@ -152,7 +152,7 @@ deploy of this image is the one live path left that can actually serve this site
 shipping the neutral `.invalid` placeholder by default on that path silently broke sign-up
 on every such deploy that forgot to set the variable. The `CMD` now defaults an unset or
 empty `RUNTIME_GRAPHQL_API_URL` to the real production address,
-`https://api.vilnacrm.com/api/graphql` (the only path that the public API gateway accepts;
+`https://api.vilnacrm.com/api/graphql` (the path at which the public API gateway accepts GraphQL;
 the retired pipeline used `/graphql`), via a shell parameter expansion
 (`${RUNTIME_GRAPHQL_API_URL:-https://api.vilnacrm.com/api/graphql}`) before the render step
 ever runs, and still prints one warning line to stderr naming the default so an operator
@@ -440,10 +440,14 @@ data:
       "sentryDsn": "",
       "sentryTracesSampleRate": 0.1,
       "analyticsId": "G-XXXXXXXXXX",
-      "tracePropagationTargets": ["https://api.vilnacrm.com"],
+      "tracePropagationTargets": [],
       "environment": "production"
     }
 ```
+
+Keep `tracePropagationTargets` empty in the cluster. An entry makes Sentry add the headers
+`sentry-trace` and `baggage` to the requests to that origin. The CORS policy of the API gateway
+allows neither, so the browser would refuse every sign-up. The gateway must allow both first.
 
 **`emptyDir` hand-off.** The init container renders into a staging directory inside
 `/site`, then swaps the finished tree in (see steps 5-7 above), so the web container never

@@ -140,7 +140,7 @@ describe('the runtime config of the chart', () => {
     expect(defaults).toEqual([graphqlApiUrl, graphqlApiUrl, graphqlApiUrl]);
   });
 
-  it('offers exactly the settings that the site reads, without the Swagger switch, and requires all but the optional ones', () => {
+  it('offers the settings that the site reads, without the Swagger switch', () => {
     const schema = JSON.parse(readText('deploy/chart/values.schema.json')) as {
       properties: { runtimeConfig: { required: string[]; properties: Record<string, unknown> } };
     };

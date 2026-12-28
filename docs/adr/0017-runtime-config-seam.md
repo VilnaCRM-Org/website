@@ -5,7 +5,8 @@
   unconditionally. Issue #571 pass 17 (2026-12-20) additionally defaults an unset or
   empty `RUNTIME_GRAPHQL_API_URL` to the real production endpoint rather than leaving the
   init step unrun, closing the gap left by the retirement of the external AWS CodePipeline
-  that used to bake that same value into the static export at build time — see "What this
+  that used to bake the production address of that time (`/graphql`) into the static export —
+  see "What this
   costs" below. The Kubernetes init-container + `emptyDir` wiring (S19.3/S7.8) this ADR
   was originally written for remains deferred.
 - **Date:** 2026-12-17 (pass 17 addendum: 2026-12-20)
@@ -142,8 +143,8 @@ locale and the contact/policy links.
     The `CMD` now defaults an unset or empty `RUNTIME_GRAPHQL_API_URL` to that exact same
     value via a shell parameter expansion before rendering, always renders, and keeps the
     stderr warning naming the default. (Since issue #546 the value is
-    `https://api.vilnacrm.com/api/graphql`, the only path that the public API gateway
-    accepts.) `.env.production` carries the identical value as a
+    `https://api.vilnacrm.com/api/graphql`, the path at which the public API gateway
+    accepts GraphQL.) `.env.production` carries the identical value as a
     checked-in `RUNTIME_GRAPHQL_API_URL` default for the same reason, for the
     static-export side of this story (`docs/runtime-config.md`'s "Pass 17" section). A
     test or staging deploy of this image now has to set `RUNTIME_GRAPHQL_API_URL` itself,

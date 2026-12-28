@@ -30,8 +30,9 @@ started with `RUNTIME_GRAPHQL_API_URL` unset or empty no longer serves `out/` wi
 neutral `.invalid` placeholder — it defaults the variable to the real production
 endpoint, `https://api.vilnacrm.com/api/graphql`, and renders and validates that instead,
 warning on stderr that it did so. This closed a real gap, not a hypothetical one: the
-external AWS CodePipeline that used to bake that exact value into the static export at
-build time no longer exists (the accounts it deployed through were emptied), so a
+external AWS CodePipeline that used to bake the production address of that time
+(`https://api.vilnacrm.com/graphql`) into the static export at build time no longer exists (the
+accounts it deployed through were emptied), so a
 Docker/Compose deploy of this image is the one checked-in path left that can serve the
 site, and the old fallback silently shipped a broken sign-up form on any such deploy that
 forgot to set the variable. **A test or staging deploy of this image must set
