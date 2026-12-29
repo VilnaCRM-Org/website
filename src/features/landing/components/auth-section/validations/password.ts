@@ -1,11 +1,13 @@
 import { t } from 'i18next';
 
-const isLengthValid: (value: string) => boolean = (value: string): boolean =>
-  value.length >= 8 && value.length <= 64;
+const isLengthValid: (value: string) => boolean = (value: string): boolean => {
+  const { length } = [...value];
+  return length >= 8 && length <= 64;
+};
 
 const hasNumber: (value: string) => boolean = (value: string): boolean => /[0-9]/.test(value);
 
-const hasUppercase: (value: string) => boolean = (value: string): boolean => /\p{Lu}/u.test(value);
+const hasUppercase: (value: string) => boolean = (value: string): boolean => /[A-Z]/.test(value);
 
 const hasLowercase: (value: string) => boolean = (value: string): boolean => /\p{Ll}/u.test(value);
 

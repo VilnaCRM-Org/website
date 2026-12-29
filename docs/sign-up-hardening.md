@@ -127,9 +127,10 @@ English identifier screen readers used to announce verbatim.
 ## F4 — Password policy and confirmation
 
 - **Policy** (`validations/password.ts`): 8–64 characters with at least one digit, one
-  uppercase and one lowercase letter, Unicode-aware so a Cyrillic password such as
-  `Пароль123` satisfies the case rules the same way a Latin one does. Length + digit +
-  uppercase alone accepted `PASSWORD1`; requiring a lowercase letter brings the enforced
+  uppercase and one lowercase letter. The uppercase letter must be a Latin one (A–Z) and the
+  length is counted in characters, because user-service checks both that way (`password.rs`): it
+  refuses `Пароль123`. The lowercase rule exists here only and accepts any alphabet. Length +
+  digit + uppercase alone accepted `PASSWORD1`; requiring a lowercase letter brings the enforced
   policy in line with the character classes the tip already advertises.
 - **The policy is stated up front** (`sign-up-fields.tsx`, `visuallyHidden` in
   `styles.ts`): the tooltip is a pointer-only affordance, so the rules also need a form
@@ -170,15 +171,19 @@ flow on the site (OWASP A04:2021, API4:2023, API6:2023). Every control this repo
 can hold is client-side, so the model is written down here to keep that limit visible.
 
 - **Mail-bombing a victim address with confirmation emails** (a script against the
-  API). Authoritative control: the user-service's per-IP / per-email rate limit and
-  coalesced confirmation emails per address. Held here: the honeypot below, and the
-  mutation is never issued while a submission is in flight (the in-flight lock below).
+  API). Authoritative control: user-service, but only in part. It limits registrations to 5 a
+  minute for one IP address. It has **no** limit per recipient, per day or in total, so one IP
+  address can cause about 7200 mails a day, and `name+1@`, `name+2@` reach one mailbox. Held here:
+  the honeypot below, and the mutation is never issued while a submission is in flight (the
+  in-flight lock below).
 - **Squatting attacker-chosen addresses before their owners register** (a script
-  against the API). Authoritative control: confirmation before the address is reserved
-  and expiry of unconfirmed accounts. Held here: nothing — the client cannot decide
-  ownership.
+  against the API). Authoritative control: only the expiry of unconfirmed accounts, after 30 days
+  by default. user-service reserves the address at the registration, before the confirmation, so
+  its owner reads that it is registered. If the owner opens the link of a mail they did not ask
+  for, the account is confirmed with the password of the stranger. Held here: nothing — the client
+  cannot decide ownership.
 - **Enumerating registered addresses from error text** (a script or a browser).
-  Authoritative control: generic, non-enumerating server responses. Held here:
+  Authoritative control: none today, because the answers of user-service differ. Held here:
   `handleApolloError` never echoes `graphQLErrors[].message`. It does say that an address is
   registered, because user-service already answers that to everybody ("Error copy" below).
 - **Driving transactional-email cost through a headless browser.** Authoritative
@@ -279,6 +284,7 @@ Every message is a localized text of this site, chosen by the status or by the c
 | Answer                                                            | Message                      |
 | ----------------------------------------------------------------- | ---------------------------- |
 | GraphQL code `EMAIL_ALREADY_REGISTERED`, also inside `violations` | The address is registered    |
+| 422 for any other reason                                          | Check the entries            |
 | 429 of the gateway or of user-service                             | Too many attempts, wait      |
 | 502, 503, 504, or no answer within 35 seconds                     | The server is not responding |
 | No connection, or an answer without CORS headers                  | The server cannot be reached |
@@ -297,6 +303,9 @@ Every message is a localized text of this site, chosen by the status or by the c
 
 `src/test/e2e/sign-up-open.spec.ts` checks each message in the browser, and that neither the console
 nor any URL holds the name, the address or the password.
+
+The rules for the address and the password follow those of user-service (`email.rs`, `password.rs`),
+so a visitor should meet the message for 422 only after the rules there change.
 
 Anything else falls back to a generic localized message. Echoing `graphQLErrors[].message` verbatim
 — as that branch used to — would pipe the address and internal server wording straight into the UI

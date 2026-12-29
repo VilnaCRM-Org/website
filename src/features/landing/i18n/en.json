@@ -143,9 +143,9 @@
         "required": "This field is required",
         "error_length": "Please enter a password between 8 and 64 characters",
         "error_numbers": "Please include at least one number",
-        "error_uppercase": "Please include at least one uppercase letter",
+        "error_uppercase": "Please include at least one uppercase Latin letter (A–Z)",
         "error_lowercase": "Please include at least one lowercase letter",
-        "requirements": "Use 8 to 64 characters, including at least one number, one uppercase letter and one lowercase letter"
+        "requirements": "Use 8 to 64 characters, including at least one number, one uppercase Latin letter (A–Z) and one lowercase letter"
       },
       "confirm_password_input": {
         "label": "Confirm password",
@@ -205,7 +205,8 @@
       "something_went_wrong": "Something went wrong with the request. Try again later",
       "unexpected_error": "An unexpected error occurred. Please try again",
       "too_many_requests": "Too many attempts. Please wait a minute and try again",
-      "email_already_registered": "This email is already registered. Go back and use another email"
+      "email_already_registered": "This email is already registered. Go back and use another email",
+      "invalid_input": "The server did not accept the details. Go back and check your name, email and password"
     },
     "network_errors": {
       "network_error": "We cannot reach the server. Please check your internet connection and try again in a few minutes"

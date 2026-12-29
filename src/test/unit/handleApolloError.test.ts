@@ -152,6 +152,14 @@ describe('Error Handling', () => {
       expect(handleNetworkError({ statusCode: 430 })).not.toBe(limited);
     });
 
+    it('asks to check the entries for 422, and not for its neighbours', () => {
+      const refused = messages[CLIENT_ERROR_KEYS.INVALID_INPUT];
+
+      expect(handleNetworkError({ statusCode: 422 })).toBe(refused);
+      expect(handleNetworkError({ statusCode: 421 })).not.toBe(refused);
+      expect(handleNetworkError({ statusCode: 423 })).not.toBe(refused);
+    });
+
     it.each([
       ['Chrome', 'Failed to fetch'],
       ['Firefox', 'NetworkError when attempting to fetch resource.'],
@@ -206,6 +214,19 @@ describe('Error Handling', () => {
 
       const props: HandleApolloErrorProps = { error };
       expect(handleApolloError(props)).toBe(messages[CLIENT_ERROR_KEYS.UNAUTHORIZED]);
+    });
+
+    it('asks to check the entries when user-service refuses one of them', () => {
+      const graphQLError: GraphQLFormattedError = {
+        message: 'password: refused',
+        extensions: {
+          code: 'VALIDATION_FAILED',
+          status: 422,
+          violations: [{ path: 'password', message: 'refused', code: null }],
+        },
+      };
+      const error = createMockCombinedGraphQLErrors([graphQLError]);
+      expect(handleApolloError({ error })).toBe(messages[CLIENT_ERROR_KEYS.INVALID_INPUT]);
     });
 
     it('should handle graphQLErrors with statusCode', () => {
@@ -271,7 +292,7 @@ describe('Error Handling', () => {
     });
 
     it.each([
-      ['no violations', { code: 'VALIDATION_FAILED', status: 422 }],
+      ['no violations', { code: 'VALIDATION_FAILED' }],
       ['an empty list', { violations: [] }],
       ['another violation', { violations: [{ path: 'email', code: 'other' }] }],
       ['a list with no objects', { violations: [null, undefined, EMAIL_TAKEN] }],

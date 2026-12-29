@@ -55,7 +55,7 @@ const lastName: string = faker.helpers.fromRegExp(/[A-Za-zА-Яа-яІіЇїЄє
 // random body can never miss a policy rule and make the suite flaky.
 export const userData: User = {
   fullName: `${firstName} ${lastName}`,
-  email: faker.internet.email(),
+  email: faker.internet.email({ provider: 'example.com' }),
   password: faker.internet.password({ length: 16, prefix: 'Q9a' }),
 };
 

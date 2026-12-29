@@ -70,9 +70,9 @@ rules are load-bearing rather than incidental (issues #382 and #378):
   password managers can offer a generated password. `ConfirmPassword` is a client-side typo
   guard only — it never reaches the `createUser` mutation.
 - **Password policy.** 8–64 characters with at least one digit, one uppercase and one
-  lowercase letter (Unicode-aware, so Cyrillic passwords are treated the same). The rules are
-  stated up front in a visually-hidden description tied to the field, not only in the
-  pointer-only tooltip.
+  lowercase letter. The capital must be a Latin one (A–Z), because user-service counts no other.
+  The rules are stated up front in a visually-hidden description tied to the field, not only in
+  the pointer-only tooltip.
 - **Error copy.** Auth-flow failures always render a localized message of this site. Never surface
   `graphQLErrors[].message` verbatim. The table of messages, and why a registered address is named as
   such, is in [`docs/sign-up-hardening.md`](../../../docs/sign-up-hardening.md).

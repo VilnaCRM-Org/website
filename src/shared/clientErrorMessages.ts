@@ -10,6 +10,7 @@ export type ClientErrorKeys = {
   readonly UNAVAILABLE: 'unavailable';
   readonly TOO_MANY_REQUESTS: 'too_many_requests';
   readonly EMAIL_TAKEN: 'email_taken';
+  readonly INVALID_INPUT: 'invalid_input';
 };
 export const CLIENT_ERROR_KEYS: ClientErrorKeys = {
   NETWORK: 'network',
@@ -21,6 +22,7 @@ export const CLIENT_ERROR_KEYS: ClientErrorKeys = {
   UNAVAILABLE: 'unavailable',
   TOO_MANY_REQUESTS: 'too_many_requests',
   EMAIL_TAKEN: 'email_taken',
+  INVALID_INPUT: 'invalid_input',
 } as const;
 
 export type ClientErrorKey = (typeof CLIENT_ERROR_KEYS)[keyof typeof CLIENT_ERROR_KEYS];
@@ -40,4 +42,5 @@ export const getClientErrorMessages: GetClientsErrorMessages = () => ({
   [CLIENT_ERROR_KEYS.UNAVAILABLE]: t('failure_responses.server_errors.service_unavailable'),
   [CLIENT_ERROR_KEYS.TOO_MANY_REQUESTS]: t('failure_responses.client_errors.too_many_requests'),
   [CLIENT_ERROR_KEYS.EMAIL_TAKEN]: t('failure_responses.client_errors.email_already_registered'),
+  [CLIENT_ERROR_KEYS.INVALID_INPUT]: t('failure_responses.client_errors.invalid_input'),
 });

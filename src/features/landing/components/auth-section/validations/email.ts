@@ -1,7 +1,12 @@
 import { t } from 'i18next';
 
+const MAX_EMAIL_LENGTH = 255;
+
+const EMAIL_PATTERN: RegExp =
+  /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+
 export const isValidEmailFormat: (email: string) => boolean = (email: string): boolean =>
-  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  email.length <= MAX_EMAIL_LENGTH && EMAIL_PATTERN.test(email);
 
 const validateEmail: (email: string) => string | boolean = (email: string): string | boolean => {
   if (!isValidEmailFormat(email)) {

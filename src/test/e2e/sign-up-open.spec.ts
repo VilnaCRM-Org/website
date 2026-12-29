@@ -66,6 +66,15 @@ const FAILURES: { name: string; reply: Answer; text: string }[] = [
     text: taken,
   },
   {
+    name: 'details that the server refuses',
+    reply: graphqlError({
+      code: 'VALIDATION_FAILED',
+      status: 422,
+      violations: [{ path: 'password', message: 'refused', code: null }],
+    }),
+    text: t('failure_responses.client_errors.invalid_input'),
+  },
+  {
     name: 'too many attempts',
     reply: problem(429),
     text: t('failure_responses.client_errors.too_many_requests'),
