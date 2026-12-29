@@ -140,5 +140,5 @@
     ],
     "*.{json,css,scss,md}": "prettier --write --ignore-path .prettierignore"
   },
-  "version": "1.13.1"
+  "version": "1.13.2"
 }
