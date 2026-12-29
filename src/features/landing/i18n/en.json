@@ -206,7 +206,11 @@
       "unexpected_error": "An unexpected error occurred. Please try again",
       "too_many_requests": "Too many attempts. Please wait a minute and try again",
       "email_already_registered": "This email is already registered. Go back and use another email",
-      "invalid_input": "The server did not accept the details. Go back and check your name, email and password"
+      "invalid_input": "The server did not accept the details. Go back and check your name, email and password",
+      "privacy_outdated": "The privacy policy has changed. Reload the page, read the new version and sign up again",
+      "sign_up_daily_limit": "We cannot accept more sign-ups today. Please try again tomorrow",
+      "sign_up_recipient_limit": "We have already sent the most emails allowed per day to this address. Check your inbox and spam folder, or try again tomorrow",
+      "sign_up_client_limit": "Too many sign-ups from your network today. Please try again tomorrow"
     },
     "network_errors": {
       "network_error": "We cannot reach the server. Please check your internet connection and try again in a few minutes"

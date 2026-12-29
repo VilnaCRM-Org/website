@@ -2,6 +2,12 @@ import { t } from 'i18next';
 
 const MAX_INITIALS_LENGTH: number = 255;
 
+const LETTERS: string = 'A-Za-zА-Яа-яІіЇїЄєҐґ';
+const APOSTROPHE_OR_HYPHEN: string = "'’ʼ-";
+const NAME: string = `[${LETTERS}]+(?:[${APOSTROPHE_OR_HYPHEN}][${LETTERS}]+)*`;
+const ALLOWED_PATTERN: RegExp = new RegExp(`^[${LETTERS}\\s${APOSTROPHE_OR_HYPHEN}]+$`);
+const FULL_NAME_PATTERN: RegExp = new RegExp(`^${NAME}\\s${NAME}$`);
+
 type ValidationMessageKey = 'formatError' | 'lettersOnlyError' | 'required';
 
 export const validationMessages: Record<ValidationMessageKey, string> = {
@@ -14,10 +20,8 @@ type ValidationFunction = (value: string) => boolean;
 type ValidationKeys = 'isLettersOnly' | 'isFormatted' | 'isEmpty';
 
 export const validators: Record<ValidationKeys, ValidationFunction> = {
-  isLettersOnly: value => /^[A-Za-zА-Яа-яІіЇїЄєҐґ\s'’-]+$/.test(value),
-  isFormatted: value =>
-    /^[A-Za-zА-Яа-яІіЇїЄєҐґ]+\s[A-Za-zА-Яа-яІіЇїЄєҐґ]+$/.test(value) &&
-    value.length <= MAX_INITIALS_LENGTH,
+  isLettersOnly: value => ALLOWED_PATTERN.test(value),
+  isFormatted: value => FULL_NAME_PATTERN.test(value) && value.length <= MAX_INITIALS_LENGTH,
   isEmpty: value => value.trim().length === 0,
 };
 

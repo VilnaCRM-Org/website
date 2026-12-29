@@ -23,6 +23,8 @@ site.
   landing/swagger header "email us" links.
 - `NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL` — Build-time (`src/config/env.ts`);
   consumed by the sign-up form's privacy-policy link and the footer.
+- `NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_VERSION` — Build-time (`src/config/env.ts`); the
+  version of that text, which the sign-up form sends as the consent. Empty: it sends none.
 - `NEXT_PUBLIC_VILNACRM_USE_POLICY_URL` — Build-time (`src/config/env.ts`); consumed
   by the sign-up form's terms-of-use link and the footer.
 - `NEXT_PUBLIC_PROD_HOST` — Build-time, infra-only; used by `docker-compose.test.yml`'s

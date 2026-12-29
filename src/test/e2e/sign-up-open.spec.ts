@@ -44,8 +44,13 @@ const graphqlError = (extensions: object): Answer =>
     errors: [{ message: `${userData.email} was refused`, path: ['createUser'], extensions }],
   });
 
-const problem = (status: number): Answer =>
-  answer(status, 'application/problem+json', { type: 'about:blank', title: 'Refused', status });
+const problem = (status: number, code?: string): Answer =>
+  answer(status, 'application/problem+json', {
+    type: 'about:blank',
+    title: 'Refused',
+    status,
+    code,
+  });
 
 const taken: string = t('failure_responses.client_errors.email_already_registered');
 const unavailable: string = t('failure_responses.server_errors.service_unavailable');
@@ -78,6 +83,21 @@ const FAILURES: { name: string; reply: Answer; text: string }[] = [
     name: 'too many attempts',
     reply: problem(429),
     text: t('failure_responses.client_errors.too_many_requests'),
+  },
+  {
+    name: 'a day without sign-up mails left',
+    reply: graphqlError({ code: 'SIGNUP_DAILY_LIMIT_REACHED', status: 429 }),
+    text: t('failure_responses.client_errors.sign_up_daily_limit'),
+  },
+  {
+    name: 'an address that got all mails of the day',
+    reply: graphqlError({ code: 'SIGNUP_RECIPIENT_LIMIT_REACHED', status: 429 }),
+    text: t('failure_responses.client_errors.sign_up_recipient_limit'),
+  },
+  {
+    name: 'a network with too many sign-ups',
+    reply: problem(429, 'SIGNUP_CLIENT_LIMIT_REACHED'),
+    text: t('failure_responses.client_errors.sign_up_client_limit'),
   },
   { name: 'a busy user-service', reply: graphqlError({ status: 503 }), text: unavailable },
   { name: 'a gateway without user-service', reply: problem(504), text: unavailable },

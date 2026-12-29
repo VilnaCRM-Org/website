@@ -8,7 +8,8 @@ import {
 } from '@/shared/clientErrorMessages';
 import HTTPStatusCodes from '@/shared/httpStatusCodes';
 
-import { getErrorStatus, isEmailTaken } from './graphQLErrorExtensions';
+import { getErrorStatus } from './graphQLErrorExtensions';
+import { getKeyByBody, getKeyByCode } from './signUpErrorCodes';
 
 export type ServerErrorShape = { statusCode?: number; message?: string };
 
@@ -96,7 +97,8 @@ function handleGraphQLErrors(
   if (firstError === undefined) return null;
 
   const { extensions, message } = firstError;
-  if (isEmailTaken(extensions)) return messages[CLIENT_ERROR_KEYS.EMAIL_TAKEN];
+  const codeKey = getKeyByCode(extensions);
+  if (codeKey) return messages[codeKey];
 
   const statusMessage = getMessageByStatusCode(getErrorStatus(extensions), messages);
   const isUnauthorized =
@@ -123,7 +125,10 @@ function resolveErrorMessage(error: object, messages: ClientErrorMessages): stri
     : null;
   if (graphQLMessage) return graphQLMessage;
 
-  const { name, message } = error as Partial<Error>;
+  const { name, message, bodyText } = error as Partial<Error> & { bodyText?: unknown };
+  const bodyKey = getKeyByBody(bodyText);
+  if (bodyKey) return messages[bodyKey];
+
   return name !== TIMEOUT_ERROR_NAME && isServerError(error)
     ? handleNetworkError(error)
     : messages[getTransportErrorKey(name, message)];

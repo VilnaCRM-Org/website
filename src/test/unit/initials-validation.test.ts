@@ -91,6 +91,42 @@ describe('initials Tests', () => {
       expect(validateFullName(`${testFullName}1`)).toBe(validationMessages.lettersOnlyError);
     });
 
+    it.each([
+      "Мар'яна Коваль",
+      'Мар’яна Коваль',
+      'Марʼяна Коваль',
+      'Іван Нечуй-Левицький',
+      "Anna-Maria O'Neil-Smith",
+    ])('accepts an apostrophe or a hyphen inside a name: %s', name => {
+      expect(validateFullName(name)).toBe(null);
+    });
+
+    it.each([
+      "'Мар Коваль",
+      "Мар' Коваль",
+      "Мар''яна Коваль",
+      'Іван Нечуй--Левицький',
+      'Іван -',
+      "- '",
+      'Іван Петрович Коваль',
+    ])('still refuses the format of %s', name => {
+      expect(validateFullName(name)).toBe(validationMessages.formatError);
+    });
+
+    it.each([
+      '<b>Іван</b> Коваль',
+      '<script> alert',
+      'Іван "Коваль"',
+      'Іван Коваль&amp;',
+      'ivan@example.com Коваль',
+      'https://example.com Коваль',
+      'Іван Кова\u0000ль',
+      'Іван Кова\u202Eль',
+      'Іван Коваль1',
+    ])('still refuses markup, addresses, control characters and digits: %j', name => {
+      expect(validateFullName(name)).toBe(validationMessages.lettersOnlyError);
+    });
+
     it('should return a required error message for empty or whitespace-only strings', () => {
       expect(validateFullName(``)).toBe(validationMessages.required);
       expect(validateFullName(`  `)).toBe(validationMessages.required);

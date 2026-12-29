@@ -11,6 +11,10 @@ export type ClientErrorKeys = {
   readonly TOO_MANY_REQUESTS: 'too_many_requests';
   readonly EMAIL_TAKEN: 'email_taken';
   readonly INVALID_INPUT: 'invalid_input';
+  readonly PRIVACY_OUTDATED: 'privacy_outdated';
+  readonly DAILY_LIMIT: 'daily_limit';
+  readonly RECIPIENT_LIMIT: 'recipient_limit';
+  readonly CLIENT_LIMIT: 'client_limit';
 };
 export const CLIENT_ERROR_KEYS: ClientErrorKeys = {
   NETWORK: 'network',
@@ -23,6 +27,10 @@ export const CLIENT_ERROR_KEYS: ClientErrorKeys = {
   TOO_MANY_REQUESTS: 'too_many_requests',
   EMAIL_TAKEN: 'email_taken',
   INVALID_INPUT: 'invalid_input',
+  PRIVACY_OUTDATED: 'privacy_outdated',
+  DAILY_LIMIT: 'daily_limit',
+  RECIPIENT_LIMIT: 'recipient_limit',
+  CLIENT_LIMIT: 'client_limit',
 } as const;
 
 export type ClientErrorKey = (typeof CLIENT_ERROR_KEYS)[keyof typeof CLIENT_ERROR_KEYS];
@@ -43,4 +51,8 @@ export const getClientErrorMessages: GetClientsErrorMessages = () => ({
   [CLIENT_ERROR_KEYS.TOO_MANY_REQUESTS]: t('failure_responses.client_errors.too_many_requests'),
   [CLIENT_ERROR_KEYS.EMAIL_TAKEN]: t('failure_responses.client_errors.email_already_registered'),
   [CLIENT_ERROR_KEYS.INVALID_INPUT]: t('failure_responses.client_errors.invalid_input'),
+  [CLIENT_ERROR_KEYS.PRIVACY_OUTDATED]: t('failure_responses.client_errors.privacy_outdated'),
+  [CLIENT_ERROR_KEYS.DAILY_LIMIT]: t('failure_responses.client_errors.sign_up_daily_limit'),
+  [CLIENT_ERROR_KEYS.RECIPIENT_LIMIT]: t('failure_responses.client_errors.sign_up_recipient_limit'),
+  [CLIENT_ERROR_KEYS.CLIENT_LIMIT]: t('failure_responses.client_errors.sign_up_client_limit'),
 });

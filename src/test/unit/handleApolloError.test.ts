@@ -292,6 +292,27 @@ describe('Error Handling', () => {
     });
 
     it.each([
+      ['SIGNUP_DAILY_LIMIT_REACHED', CLIENT_ERROR_KEYS.DAILY_LIMIT],
+      ['SIGNUP_RECIPIENT_LIMIT_REACHED', CLIENT_ERROR_KEYS.RECIPIENT_LIMIT],
+      ['SIGNUP_CLIENT_LIMIT_REACHED', CLIENT_ERROR_KEYS.CLIENT_LIMIT],
+    ])('has an own message for the limit %s', (code, key) => {
+      const limited = createMockCombinedGraphQLErrors([
+        { message: 'secret detail', extensions: { code, status: 429 } },
+      ]);
+
+      expect(handleApolloError({ error: limited })).toBe(messages[key]);
+    });
+
+    it('asks for a reload when the version of the privacy text is unknown', () => {
+      const violations = [{ path: 'acceptedPrivacyVersion', code: 'PRIVACY_VERSION_UNKNOWN' }];
+      const error = createMockCombinedGraphQLErrors([
+        { message: 'refused', extensions: { code: 'VALIDATION_FAILED', status: 422, violations } },
+      ]);
+
+      expect(handleApolloError({ error })).toBe(messages[CLIENT_ERROR_KEYS.PRIVACY_OUTDATED]);
+    });
+
+    it.each([
       ['no violations', { code: 'VALIDATION_FAILED' }],
       ['an empty list', { violations: [] }],
       ['another violation', { violations: [{ path: 'email', code: 'other' }] }],

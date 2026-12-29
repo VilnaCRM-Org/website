@@ -1,10 +1,12 @@
 import { v4 as uuidv4 } from 'uuid';
 
+import { env } from '@/config/env';
 import { reportHandledError } from '@/lib/telemetry/report-error';
 import { CLIENT_ERROR_KEYS, getClientErrorMessages } from '@/shared/clientErrorMessages';
 
 import { SignUpInput } from '../../../api/service/types';
 import { handleApolloError } from '../../../helpers/handleApolloError';
+import { buildPrivacyConsent } from '../../../helpers/privacyConsent';
 import { RegisterItem } from '../../../types/authentication/form';
 import { NotificationStatus } from '../../notification/types';
 
@@ -24,6 +26,7 @@ function buildSignupInput(userData: RegisterItem, clientID: string): SignUpInput
     initials: userData.FullName,
     password: userData.Password,
     clientMutationId: clientID,
+    ...buildPrivacyConsent(env.NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_VERSION),
   };
 }
 

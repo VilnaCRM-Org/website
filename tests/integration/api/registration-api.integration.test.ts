@@ -253,6 +253,22 @@ describe('integration: registration GraphQL API boundary', () => {
       }
     );
 
+    it.each([
+      ['SIGNUP_CLIENT_LIMIT_REACHED', CLIENT_ERROR_KEYS.CLIENT_LIMIT],
+      ['ANOTHER_CODE', CLIENT_ERROR_KEYS.TOO_MANY_REQUESTS],
+    ])('reads the code %s in the body of a 429', async (code, key) => {
+      fetchMock.mockResolvedValue(
+        new Response(JSON.stringify({ status: 429, code }), {
+          status: 429,
+          headers: { 'content-type': 'application/problem+json' },
+        })
+      );
+
+      const error = await captureError();
+
+      expect(handleApolloError({ error })).toBe(messages[key]);
+    });
+
     it('maps the end of the time limit to the message of an unavailable server', async () => {
       fetchMock.mockRejectedValue(new DOMException('signal timed out', 'TimeoutError'));
 

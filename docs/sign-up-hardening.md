@@ -277,6 +277,23 @@ for a double submit, and `AuthLayoutTelemetry.test.tsx` pins that a honeypot sub
 twice is reported once. A time-based cooldown on Retry after a failure is a separate UX
 decision and is not part of the lock.
 
+## Recorded consent (`src/features/landing/helpers/privacyConsent.ts`)
+
+The box is checked in the browser only, and user-service stores nothing about it yet. Its next
+release adds the optional field `acceptedPrivacyVersion` to `createUserInput`; the server sets the
+time. The form is ready for it: with a version in `NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_VERSION`, it
+sends that version. The variable stands next to the address of the text in `.env.production`, so one
+change moves both. A version has at most 64 letters, digits, `.`, `_` or `-`; the build refuses
+another one.
+
+The variable is empty today, and the form then sends no field, because the server refuses a field it
+does not know. Before it is filled in:
+
+1. user-service with the field runs in prod.
+2. `PRIVACY_POLICY_VERSIONS` of user-service lists the version. It refuses a version it does not
+   know, and then nobody can sign up.
+3. The address leads to the real text, and the version is the one that the text shows.
+
 ## Error copy (`src/features/landing/helpers/handleApolloError.ts`)
 
 Every message is a localized text of this site, chosen by the status or by the code of the answer:
@@ -284,6 +301,10 @@ Every message is a localized text of this site, chosen by the status or by the c
 | Answer                                                            | Message                      |
 | ----------------------------------------------------------------- | ---------------------------- |
 | GraphQL code `EMAIL_ALREADY_REGISTERED`, also inside `violations` | The address is registered    |
+| Code `PRIVACY_VERSION_UNKNOWN` inside `violations`                | Policy changed, reload       |
+| Code `SIGNUP_DAILY_LIMIT_REACHED`                                 | No sign-ups left today       |
+| Code `SIGNUP_RECIPIENT_LIMIT_REACHED`                             | All mails of the day sent    |
+| Code `SIGNUP_CLIENT_LIMIT_REACHED`, also in the body of a 429     | Too many from this network   |
 | 422 for any other reason                                          | Check the entries            |
 | 429 of the gateway or of user-service                             | Too many attempts, wait      |
 | 502, 503, 504, or no answer within 35 seconds                     | The server is not responding |
@@ -303,6 +324,10 @@ Every message is a localized text of this site, chosen by the status or by the c
 
 `src/test/e2e/sign-up-open.spec.ts` checks each message in the browser, and that neither the console
 nor any URL holds the name, the address or the password.
+
+A name is two words of Latin or Ukrainian letters. A word may hold an apostrophe (`'`, `’`, `ʼ`) or
+a hyphen between two letters. The owner agreed to that on 29 December 2026; digits, markup and
+addresses stay refused.
 
 The rules for the address and the password follow those of user-service (`email.rs`, `password.rs`),
 so a visitor should meet the message for 422 only after the rules there change.
