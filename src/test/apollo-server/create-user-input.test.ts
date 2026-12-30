@@ -77,12 +77,13 @@ describe('createUser input handling (mock reference pattern)', () => {
   });
 
   describe('assertOnlyAllowedProperties — mass assignment', () => {
-    it('accepts exactly the properties the pinned schema declares', () => {
+    it('accepts exactly the properties of the pinned schema and the consent', () => {
       expect(CREATE_USER_ALLOWED_PROPERTIES).toEqual([
         'email',
         'initials',
         'password',
         'clientMutationId',
+        'acceptedPrivacyVersion',
       ]);
       expect(() => assertOnlyAllowedProperties({ ...validInput })).not.toThrow();
     });
