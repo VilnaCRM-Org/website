@@ -75,7 +75,7 @@ labelling. jsdom has no layout or paint engine, so `color-contrast` and `link-in
 cannot produce a trustworthy result there and are disabled explicitly. A green component test
 is necessary, never sufficient: every criterion that depends on how the page actually renders
 belongs to the route layer. `link-in-text-block` is enforced there for real; `color-contrast`
-is not, because it is waived on every registered route until #423 lands — see
+is, except for the waivers of #423: whole pages, and the header and footer of the legal pages — see
 [Current exceptions](#current-exceptions).
 
 ### Route level
@@ -202,10 +202,10 @@ Treat these as manual review items on any change that touches UI:
 - Screen-reader output and reading order.
 - Whether alternative text is _correct_, not merely present.
 - Focus visibility and focus-order sanity beyond DOM order.
-- Contrast, in every state. Default-state contrast is waived on all three registered routes
-  until #423 lands, and hover, focus, active, disabled and placeholder contrast is never
-  scanned at all — the route scan sees a page at rest, and the interaction-state scans see only
-  the states they are registered for.
+- Contrast, in every state. Default-state contrast is waived on every route but the legal pages
+  until the colours of #423 are fixed, and hover, focus, active, disabled and placeholder contrast
+  is never scanned at all — the route scan sees a page at rest, and the interaction-state scans
+  see only the states they are registered for.
 - Keyboard traps and focus-order defects past the first 120 tab positions of a route, which is
   where the Tab sweep stops.
 - Reflow and zoom. The Playwright projects are desktop-only; the only scan at a mobile viewport
@@ -259,11 +259,18 @@ exception must be deleted in the same change that fixes its underlying defect.
 
 ### Current exceptions
 
-| Rule and scope               | Routes                | Tracking |
-| ---------------------------- | --------------------- | -------- |
-| `color-contrast`, every node | `/`, `/swagger`, docs | #423     |
+| Rule and scope                    | Routes      | Tracking |
+| --------------------------------- | ----------- | -------- |
+| `color-contrast`, every node      | older pages | #423     |
+| `color-contrast`, three selectors | legal pages | #423     |
 
-The exact scope is in `A11Y_EXCEPTIONS`; "docs" above is `/en/docs/api`.
+The older pages are `/`, `/en`, `/swagger`, `/en/docs/api` and `/offline`. The legal pages are
+`/privacy`, `/terms`, `/en/privacy` and `/en/terms`; there only the header button and the two
+policy links of the footer are waived.
+
+The exact scope is in `A11Y_EXCEPTIONS`. The owner accepted the second row on 2026-12-30; the
+content of the legal pages stays checked. #423 is closed, but its colours are not fixed, so it has
+to be reopened or replaced.
 
 It was surfaced by this gate's own output: the contrast failures come from shared brand tokens
 (#423), and the entry is tracked for burn-down rather than waived quietly.
@@ -317,12 +324,12 @@ scan stays green. The port was diffed against `swagger-ui-react` 5.32.6, and
 `SwaggerResponsesTable.test.tsx` fails on any other installed version. On every bump, re-diff
 the port against the new `responses.jsx` by hand, then move that pinned version.
 
-Be explicit about what that row costs: **SC 1.4.3, Contrast (Minimum), is currently
-enforced at neither layer.** The component layer disables `color-contrast` because jsdom has no
-paint engine, and the route layer waives it with a `*` scope on every route in the registry
-until #423 lands. The WCAG 2.1 AA target above therefore excludes contrast today. The
-Lighthouse accessibility score does not fill the gap — it is a weighted average over two URLs
-with no per-rule pass/fail, and its budgets were baselined with these failures already present.
+Be explicit about what the first row costs: **SC 1.4.3, Contrast (Minimum), is currently
+enforced only for the content of the legal pages.** The component layer disables `color-contrast`
+because jsdom has no paint engine, and the route layer waives it with a `*` scope on every other
+route in the registry until the colours are fixed. The WCAG 2.1 AA target above therefore
+excludes contrast there today. The Lighthouse accessibility score does not fill the gap — it is a
+weighted average over two URLs with no per-rule pass/fail, and its budgets were baselined with these failures already present.
 Closing #423 is what restores the criterion; widening the waiver, or adding a route to it, is
 not.
 

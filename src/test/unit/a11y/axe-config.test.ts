@@ -160,6 +160,43 @@ describe('accessibility acceptance standard', () => {
     });
   });
 
+  describe('the exception of the legal pages', () => {
+    const footerLink: string =
+      '.css-u137jx > .css-g2y7i2.MuiStack-root > .css-os97l6.MuiTypography-inherit';
+    const chrome: readonly string[] = [
+      '.MuiButton-contained',
+      `${footerLink}[href$="privacy"] > .css-aug5qp.MuiTypography-medium16`,
+      `${footerLink}[href$="terms"] > .css-aug5qp.MuiTypography-medium16`,
+    ];
+    const content: readonly string[] = [
+      'h1',
+      'main > p:nth-child(2)',
+      'main a[href$="privacy"]',
+      'main .MuiButton-contained',
+      `${footerLink}[href$="mail"]`,
+    ];
+
+    it.each(['/privacy', '/terms', '/en/privacy', '/en/terms'])(
+      'covers only the shared header button and footer links on %s',
+      route => {
+        const [remaining] = filterAllowedViolations(
+          [makeViolation('color-contrast', [...chrome, ...content])],
+          { layer: 'route', route }
+        );
+
+        expect(remaining?.nodes.map(selectorTextOf)).toEqual(content);
+      }
+    );
+
+    it('covers no other rule', () => {
+      const violation: Result = makeViolation('link-in-text-block', chrome);
+
+      expect(filterAllowedViolations([violation], { layer: 'route', route: '/privacy' })).toEqual([
+        violation,
+      ]);
+    });
+  });
+
   describe('findInvalidExceptions', () => {
     it('accepts a fully specified exception', () => {
       expect(findInvalidExceptions([makeException()])).toEqual([]);

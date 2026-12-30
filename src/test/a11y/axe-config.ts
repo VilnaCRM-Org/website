@@ -64,7 +64,7 @@ export const FORCED_RULES: RuleObject = {
  * `link-in-text-block` is covered for real by the route-level scan, which drives
  * Chromium, Firefox and WebKit. `color-contrast` runs there too, but every node
  * it reports is dropped by the `*`-scoped route exception below, so SC 1.4.3 is
- * enforced at neither layer until #423 lands.
+ * enforced only for the content of the legal pages until #423 is fixed.
  */
 export const JSDOM_UNSUPPORTED_RULES: RuleObject = {
   'color-contrast': { enabled: false },
@@ -109,6 +109,20 @@ export interface A11yException {
   readonly trackingUrl: string;
 }
 
+const FOOTER_POLICY_LINK: string =
+  '.css-u137jx > .css-g2y7i2.MuiStack-root > .css-os97l6.MuiTypography-inherit';
+
+/**
+ * The shared chrome that fails contrast on the legal pages, spelled as axe
+ * reports it. The class names are hashes of the styles: a changed style gives
+ * another name, and the gate then fails until somebody looks at it again.
+ */
+const SHARED_CHROME_SELECTORS: readonly string[] = [
+  '.MuiButton-contained',
+  `${FOOTER_POLICY_LINK}[href$="privacy"]`,
+  `${FOOTER_POLICY_LINK}[href$="terms"]`,
+];
+
 /**
  * The reviewed allowlist. Every entry is accepted debt with an owning issue,
  * never a way to silence a new regression — adding one is a reviewed change
@@ -134,6 +148,19 @@ export const A11Y_EXCEPTIONS: readonly A11yException[] = [
       'the same token pairs, no node of its own — so it carries the same #423 debt.',
     trackingUrl: 'https://github.com/VilnaCRM-Org/website/issues/423',
   },
+  ...SHARED_CHROME_SELECTORS.map(
+    (scope): A11yException => ({
+      ruleId: 'color-contrast',
+      scope,
+      layer: 'route',
+      routes: ['/privacy', '/terms', '/en/privacy', '/en/terms'],
+      reason:
+        'The shared header button and the two policy links of the footer, the same #423 debt ' +
+        'as above. Accepted by the owner on 2026-12-30 for these nodes only, so the content ' +
+        'of the legal pages stays checked. #423 is closed, but the colours are not fixed.',
+      trackingUrl: 'https://github.com/VilnaCRM-Org/website/issues/423',
+    })
+  ),
 ];
 
 const TRACKING_URL_PATTERN = /^https:\/\/github\.com\/VilnaCRM-Org\/website\/issues\/\d+$/;
