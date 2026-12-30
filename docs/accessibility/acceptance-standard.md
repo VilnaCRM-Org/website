@@ -324,14 +324,14 @@ scan stays green. The port was diffed against `swagger-ui-react` 5.32.6, and
 `SwaggerResponsesTable.test.tsx` fails on any other installed version. On every bump, re-diff
 the port against the new `responses.jsx` by hand, then move that pinned version.
 
-Be explicit about what the first row costs: **SC 1.4.3, Contrast (Minimum), is currently
-enforced only for the content of the legal pages.** The component layer disables `color-contrast`
-because jsdom has no paint engine, and the route layer waives it with a `*` scope on every other
-route in the registry until the colours are fixed. The WCAG 2.1 AA target above therefore
-excludes contrast there today. The Lighthouse accessibility score does not fill the gap — it is a
-weighted average over two URLs with no per-rule pass/fail, and its budgets were baselined with these failures already present.
-Closing #423 is what restores the criterion; widening the waiver, or adding a route to it, is
-not.
+Be explicit about what the first row costs: **SC 1.4.3, Contrast (Minimum), is currently enforced
+only for the content of the legal pages.** The component layer disables `color-contrast` because
+jsdom has no paint engine, and the route layer waives it with a `*` scope on every other route in
+the registry until the colours are fixed. The WCAG 2.1 AA target above therefore excludes contrast
+there today. The Lighthouse accessibility score does not fill the gap — it is a weighted average
+over two URLs with no per-rule pass/fail, and its budgets were baselined with these failures
+already present. Closing #423 is what restores the criterion; widening the waiver, or adding a
+route to it, is not.
 
 Interaction-state scanning also found one violation in **our own** code, which was fixed rather
 than waived: the mobile drawer passed `role="menu"` to MUI's `Drawer`, which forwards it to the
