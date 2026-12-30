@@ -277,22 +277,19 @@ for a double submit, and `AuthLayoutTelemetry.test.tsx` pins that a honeypot sub
 twice is reported once. A time-based cooldown on Retry after a failure is a separate UX
 decision and is not part of the lock.
 
-## Recorded consent (`src/features/landing/helpers/privacyConsent.ts`)
+## Recorded consent (`src/config/legal.ts`)
 
-The box is checked in the browser only, and user-service stores nothing about it yet. Its next
-release adds the optional field `acceptedPrivacyVersion` to `createUserInput`; the server sets the
-time. The form is ready for it: with a version in `NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_VERSION`, it
-sends that version. The variable stands next to the address of the text in `.env.production`, so one
-change moves both. A version has at most 64 letters, digits, `.`, `_` or `-`; the build refuses
-another one.
+The box is checked in the browser only. The form sends the version of the privacy policy that the
+page `/privacy` shows, as `acceptedPrivacyVersion` in `createUserInput`; the server sets the time.
+`LEGAL_VERSIONS.privacy` is the one place for the version, and
+`src/test/unit/legal/legal-texts.test.ts` fails when the text changes and the version does not.
 
-The variable is empty today, and the form then sends no field, because the server refuses a field it
-does not know. Before it is filled in:
+`PRIVACY_POLICY_VERSIONS` of user-service lists the versions that it accepts. It refuses another one,
+and then nobody can sign up. So a new version goes to user-service first, and to this site after that
+release runs in prod.
 
-1. user-service with the field runs in prod.
-2. `PRIVACY_POLICY_VERSIONS` of user-service lists the version. It refuses a version it does not
-   know, and then nobody can sign up.
-3. The address leads to the real text, and the version is the one that the text shows.
+The local Apollo mock knows the field through `docker/apollo-server/consent-extension.ts`, because
+the pinned contract of user-service does not have it yet.
 
 ## Error copy (`src/features/landing/helpers/handleApolloError.ts`)
 

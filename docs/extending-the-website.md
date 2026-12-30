@@ -135,6 +135,8 @@ notes that belong to one feature go in its README. The design notes that exist t
 
 - [`docs/seo-surface.md`](seo-surface.md) — titles, descriptions, canonical, social tags,
   structured data, the canonical origin, error documents.
+- [`src/features/legal/README.md`](../src/features/legal/README.md) — the privacy policy and the
+  terms of use: their texts, versions and facts.
 - [`docs/offline-shell.md`](offline-shell.md) — the offline document and service-worker
   registration.
 - [`docs/sign-up-hardening.md`](sign-up-hardening.md) — the #378 / #382 findings behind

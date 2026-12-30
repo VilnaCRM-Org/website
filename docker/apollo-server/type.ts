@@ -12,6 +12,7 @@ export interface CreateUserInput {
   initials: string;
   password: string;
   clientMutationId?: string | undefined;
+  acceptedPrivacyVersion?: string | undefined;
 }
 
 export interface User {

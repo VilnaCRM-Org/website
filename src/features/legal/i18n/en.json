@@ -1,0 +1,18 @@
+{
+  "legal": {
+    "version": "Version",
+    "links": "Contact and related pages",
+    "home_link": "Back to the home page",
+    "other_language": "Українською",
+    "privacy": {
+      "title": "Privacy policy — VilnaCRM",
+      "description": "Which data VilnaCRM collects, why, how long it is kept, who processes it and which rights you have.",
+      "link": "Privacy policy"
+    },
+    "terms": {
+      "title": "Terms of use — VilnaCRM",
+      "description": "The rules for using VilnaCRM: your account, fair use, your content, availability and how to end the use.",
+      "link": "Terms of use"
+    }
+  }
+}

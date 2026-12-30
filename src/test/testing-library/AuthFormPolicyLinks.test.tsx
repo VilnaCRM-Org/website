@@ -6,20 +6,11 @@ import { useForm } from 'react-hook-form';
 import AuthForm from '../../features/landing/components/auth-section/auth-form/auth-form';
 import { RegisterItem } from '../../features/landing/types/authentication/form';
 
-const privacyPolicyUrl: string = 'https://example.com/privacy-policy';
-const usePolicyUrl: string = 'https://example.com/use-policy';
+const privacyPolicyUrl: string = '/privacy';
+const usePolicyUrl: string = '/terms';
 
-// The two policy links are rendered from a single <Trans> string whose tag
-// indices decide which <UiLink> each half of the sentence is cloned from. Both
-// production URLs currently resolve to the same placeholder host, which is what
-// hid the duplicated `<1>` index until #382 — so the URLs are forced apart here.
-jest.mock('../../config/env', () => ({
-  env: {
-    NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL: 'https://example.com/privacy-policy',
-    NEXT_PUBLIC_VILNACRM_USE_POLICY_URL: 'https://example.com/use-policy',
-  },
-}));
-
+// The two policy links are rendered from a single <Trans> string whose tag indices decide which
+// <UiLink> each half of the sentence is cloned from (#382), so each address is checked on its own.
 function Harness(): React.ReactElement {
   const {
     handleSubmit,

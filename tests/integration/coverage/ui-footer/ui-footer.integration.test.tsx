@@ -83,7 +83,7 @@ describe('Mobile (integration)', () => {
 });
 
 describe('PrivacyPolicy (integration)', () => {
-  it('renders privacy and usage policy links from the configured policy URLs', () => {
+  it('renders privacy and usage policy links of this site', () => {
     render(<PrivacyPolicy />);
 
     const privacyLink: HTMLElement = screen.getByText(privacyText);
@@ -94,10 +94,10 @@ describe('PrivacyPolicy (integration)', () => {
 
     const privacyAnchor: HTMLElement | null = privacyLink.closest('a');
     const usageAnchor: HTMLElement | null = usagePolicyLink.closest('a');
-    expect(privacyAnchor).toHaveAttribute('href', env.NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL);
-    expect(privacyAnchor).toHaveAttribute('target', '_blank');
-    expect(usageAnchor).toHaveAttribute('href', env.NEXT_PUBLIC_VILNACRM_USE_POLICY_URL);
-    expect(usageAnchor).toHaveAttribute('target', '_blank');
+    expect(privacyAnchor).toHaveAttribute('href', '/privacy');
+    expect(privacyAnchor).not.toHaveAttribute('target');
+    expect(usageAnchor).toHaveAttribute('href', '/terms');
+    expect(usageAnchor).not.toHaveAttribute('target');
   });
 });
 

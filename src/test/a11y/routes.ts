@@ -40,6 +40,10 @@ export interface A11yRoute {
 export const A11Y_ROUTES: readonly A11yRoute[] = [
   { path: '/', name: 'landing', readySelector: 'header', lang: 'uk' },
   { path: '/en', name: 'landing-en', readySelector: 'header', lang: 'en' },
+  { path: '/privacy', name: 'privacy', readySelector: 'h1', lang: 'uk' },
+  { path: '/en/privacy', name: 'privacy-en', readySelector: 'h1', lang: 'en' },
+  { path: '/terms', name: 'terms', readySelector: 'h1', lang: 'uk' },
+  { path: '/en/terms', name: 'terms-en', readySelector: 'h1', lang: 'en' },
   { path: '/swagger', name: 'swagger', readySelector: '.swagger-ui', lang: 'en' },
   { path: '/en/docs/api', name: 'api-docs-en', readySelector: 'h1', lang: 'en' },
   {

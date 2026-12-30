@@ -39,6 +39,7 @@ const signUpInput = {
   initials: 'Client Layer',
   password: 'Strong-Password-123',
   clientMutationId: 'client-layer-id',
+  acceptedPrivacyVersion: '2026-12-30',
 };
 
 const createUserPayload = {

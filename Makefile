@@ -971,7 +971,7 @@ stop-serving: ## Stop the local static server and its edge (S19.3) — host-only
 test-serving: ## Run the live-server regression spec against the local static server and edge (S19.3) — host-only (needs host node_modules and Playwright)
 	env SERVING_DIRECT_URL="$(SERVING_DIRECT_URL)" SERVING_EDGE_URL="$(SERVING_EDGE_URL)" SERVING_SITE_ROOT="$(SERVING_SITE)" $(PLAYWRIGHT_BIN) test $(TEST_DIR_SERVING) --project=serving
 
-.PHONY: build-suite-images save-suite-images load-suite-images build-image test-image test-chart lint lint-api-versions lint-headers lint-headers-live lint-docker-policy lint-security-txt lint-placeholders lint-env-domains lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
+.PHONY: build-suite-images save-suite-images load-suite-images build-image test-image test-chart lint lint-api-versions lint-headers lint-headers-live lint-docker-policy lint-security-txt lint-placeholders lint-legal-facts lint-env-domains lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
 
 # The user-service inventory invariant (issue #381, F4): every consumer of the
 # upstream contracts — the GraphQL schema behind the Apollo mock and the OpenAPI
@@ -1055,6 +1055,9 @@ lint-placeholders: ## Fail on template placeholder tokens in the shipped sources
 # One image serves every environment, so src/, pages/, public/ and deploy/ may name an environment's
 # domain only where the reasoned list in the script says so. Host-only and dependency-free, like
 # lint-pins, and a member of `lint` and CI_LINT_TARGETS.
+lint-legal-facts: ## Fail while a fact about the operator is missing from the privacy policy or the terms (host-only; a step of static-testing.yml)
+	@node scripts/ci/check-legal-facts.mjs
+
 lint-env-domains: ## Fail on a hard-coded environment domain (vilnacrm.com, vilnacrmtest.com) outside the allow-list (S19.2)
 	@node scripts/ci/lint-env-domains.mjs
 

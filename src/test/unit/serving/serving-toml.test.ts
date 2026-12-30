@@ -19,7 +19,7 @@ describe('ServingToml.parse', () => {
     const { general, rewrites, headers } = ServingToml.parse(committed);
 
     expect(general).toMatchObject({ port: 8080, health: true, metrics: false, host: '0.0.0.0' });
-    expect(rewrites).toHaveLength(13);
+    expect(rewrites).toHaveLength(21);
     expect(rewrites[0]).toEqual({ source: '/', destination: '/index.html' });
     expect(headers.rules.map(rule => rule.source)).toEqual([
       '**',
@@ -104,8 +104,16 @@ describe('ServingToml.routeMap', () => {
       '/en/': '/en.html',
       '/en/docs/api': '/en/docs/api.html',
       '/en/docs/api/': '/en/docs/api.html',
+      '/en/privacy': '/en/privacy.html',
+      '/en/privacy/': '/en/privacy.html',
+      '/en/terms': '/en/terms.html',
+      '/en/terms/': '/en/terms.html',
+      '/privacy': '/privacy.html',
+      '/privacy/': '/privacy.html',
       '/swagger': '/swagger.html',
       '/swagger/': '/swagger.html',
+      '/terms': '/terms.html',
+      '/terms/': '/terms.html',
     });
   });
 

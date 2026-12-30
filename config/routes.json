@@ -2,6 +2,10 @@
   "/": "/index.html",
   "/en": "/en.html",
   "/en/docs/api": "/en/docs/api.html",
+  "/en/privacy": "/en/privacy.html",
+  "/en/terms": "/en/terms.html",
   "/offline": "/offline.html",
-  "/swagger": "/swagger.html"
+  "/privacy": "/privacy.html",
+  "/swagger": "/swagger.html",
+  "/terms": "/terms.html"
 }

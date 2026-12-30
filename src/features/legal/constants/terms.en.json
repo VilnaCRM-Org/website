@@ -1,0 +1,80 @@
+{
+  "heading": "Terms of use",
+  "intro": [
+    "These terms apply when you use VilnaCRM: this website, the application and its programming interface. By creating an account you accept them.",
+    "The service is provided by: {legalName}, {country}."
+  ],
+  "sections": [
+    {
+      "heading": "What the service is",
+      "paragraphs": [
+        "VilnaCRM is a customer relationship management system under development. Its source code is public. This is an early version: today it offers accounts and sign-in, and more functions follow step by step."
+      ],
+      "items": []
+    },
+    {
+      "heading": "Your account",
+      "paragraphs": [],
+      "items": [
+        "Accounts are only for people who are {lowestAge} or older.",
+        "Give correct details and an email address that belongs to you.",
+        "Keep your password secret. Do not let other people use your account.",
+        "Tell us without delay if you think that somebody else has got into your account."
+      ]
+    },
+    {
+      "heading": "Fair use",
+      "paragraphs": ["Do not use the service to:"],
+      "items": [
+        "break the law or the rights of other people;",
+        "send spam, harmful software or fraudulent messages;",
+        "get into accounts or data that are not yours;",
+        "overload the service, or get around its limits and protection;",
+        "enter personal data of other people when you have no right to do so."
+      ]
+    },
+    {
+      "heading": "Your content",
+      "paragraphs": [
+        "What you enter stays yours. You let us store and process it only as far as this is needed to run the service for you.",
+        "You are responsible for the content that you enter. How we handle personal data is described in the privacy policy."
+      ],
+      "items": []
+    },
+    {
+      "heading": "Availability",
+      "paragraphs": [
+        "The service is an early version. We do not promise that it is always available, free of errors or unchanged. Functions can change or be removed.",
+        "Keep your own copy of everything that is important to you."
+      ],
+      "items": []
+    },
+    {
+      "heading": "Ending the use",
+      "paragraphs": [
+        "You can stop using the service at any time. To have your account deleted, write to the address below from the email address of the account.",
+        "We may limit or close an account that breaks these terms or endangers the service or other people. When we can, we tell you the reason first."
+      ],
+      "items": []
+    },
+    {
+      "heading": "Changes to these terms",
+      "paragraphs": [
+        "When these terms change, we publish the new version with its date on this page. We announce important changes by email or in the service before they apply. If you do not agree, you can stop using the service and have your account deleted."
+      ],
+      "items": []
+    },
+    {
+      "heading": "Applicable law",
+      "paragraphs": [
+        "These terms are governed by {law}. This does not take away any right that the law of the country where you live gives you and that a contract cannot remove."
+      ],
+      "items": []
+    },
+    {
+      "heading": "Contact",
+      "paragraphs": ["Send questions about these terms to the email address below."],
+      "items": []
+    }
+  ]
+}

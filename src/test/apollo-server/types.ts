@@ -5,6 +5,7 @@ export interface CreateUserInput {
   email: string;
   initials: string;
   password: string;
+  acceptedPrivacyVersion?: string;
 }
 export interface OptionalPhoneInput {
   phone?: string;

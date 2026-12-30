@@ -41,8 +41,12 @@ describe('the rules agree with the site', () => {
       { path: '/', lang: 'uk', page: '/' },
       { path: '/en', lang: 'en', page: '/en' },
       { path: '/en/docs/api', lang: 'en', page: '/en/docs/api' },
+      { path: '/en/privacy', lang: 'en', page: '/en/privacy' },
+      { path: '/en/terms', lang: 'en', page: '/en/terms' },
       { path: '/offline.html', lang: 'uk', page: '/offline' },
+      { path: '/privacy', lang: 'uk', page: '/privacy' },
       { path: '/swagger', lang: 'en', page: '/swagger' },
+      { path: '/terms', lang: 'uk', page: '/terms' },
     ]);
   });
 });

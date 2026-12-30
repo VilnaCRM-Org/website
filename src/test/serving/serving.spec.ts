@@ -64,6 +64,10 @@ interface GoodRow {
 const GOOD_ROWS: readonly GoodRow[] = [
   { path: '/en', contains: 'lang="en"' },
   { path: '/en/docs/api', contains: 'Open the interactive API reference' },
+  { path: '/privacy', contains: 'Політика конфіденційності' },
+  { path: '/en/privacy', contains: 'Privacy policy' },
+  { path: '/terms', contains: 'Умови користування' },
+  { path: '/en/terms', contains: 'Terms of use' },
   { path: '/' },
   { path: '/en/' },
   { path: '/swagger' },

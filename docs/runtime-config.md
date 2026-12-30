@@ -21,12 +21,6 @@ site.
   `src/config/i18nConfig.ts`.
 - `NEXT_PUBLIC_VILNACRM_GMAIL` — Build-time (`src/config/env.ts`); consumed by the
   landing/swagger header "email us" links.
-- `NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL` — Build-time (`src/config/env.ts`);
-  consumed by the sign-up form's privacy-policy link and the footer.
-- `NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_VERSION` — Build-time (`src/config/env.ts`); the
-  version of that text, which the sign-up form sends as the consent. Empty: it sends none.
-- `NEXT_PUBLIC_VILNACRM_USE_POLICY_URL` — Build-time (`src/config/env.ts`); consumed
-  by the sign-up form's terms-of-use link and the footer.
 - `NEXT_PUBLIC_PROD_HOST` — Build-time, infra-only; used by `docker-compose.test.yml`'s
   `playwright` service to build `NEXT_PUBLIC_API_BASE_URL`
   (`http://${NEXT_PUBLIC_PROD_HOST}:${NEXT_PUBLIC_PROD_PORT}`), the test runner's own API

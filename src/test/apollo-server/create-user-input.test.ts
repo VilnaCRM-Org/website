@@ -41,6 +41,11 @@ function reasonOf(run: () => void): string | undefined {
 }
 
 describe('createUser input handling (mock reference pattern)', () => {
+  it('accepts the version of the privacy policy that the form sends', () => {
+    const input: CreateUserInput = { ...validInput, acceptedPrivacyVersion: '2026-12-30' };
+    expect(() => assertOnlyAllowedProperties(input)).not.toThrow();
+  });
+
   describe('buildNewUser — server-owned identity', () => {
     it('generates the primary key server-side and never from clientMutationId', () => {
       const user = buildNewUser(validInput);

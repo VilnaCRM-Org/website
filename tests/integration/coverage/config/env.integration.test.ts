@@ -11,12 +11,11 @@
  * https-or-loopback transport rule moved to `@/config/runtime/schema`
  * (`validateRuntimeConfig`), covered by
  * `tests/integration/coverage/config/runtime-schema.integration.test.ts`.
- * `env.ts` itself now declares only locale and contact/policy-link fields.
+ * `env.ts` itself now declares only the locale and contact fields.
  */
 describe('config/env (integration)', () => {
   const originalMainLanguage: string | undefined = process.env.NEXT_PUBLIC_MAIN_LANGUAGE;
-  const originalPrivacyPolicyUrl: string | undefined =
-    process.env.NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL;
+  const originalEmail: string | undefined = process.env.NEXT_PUBLIC_VILNACRM_GMAIL;
 
   beforeEach(() => {
     jest.resetModules();
@@ -24,7 +23,7 @@ describe('config/env (integration)', () => {
 
   afterEach(() => {
     process.env.NEXT_PUBLIC_MAIN_LANGUAGE = originalMainLanguage;
-    process.env.NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL = originalPrivacyPolicyUrl;
+    process.env.NEXT_PUBLIC_VILNACRM_GMAIL = originalEmail;
   });
 
   it('exposes the validated, typed environment', async () => {
@@ -32,9 +31,6 @@ describe('config/env (integration)', () => {
 
     expect(env.NEXT_PUBLIC_MAIN_LANGUAGE).toBe(process.env.NEXT_PUBLIC_MAIN_LANGUAGE);
     expect(env.NEXT_PUBLIC_VILNACRM_GMAIL).toBe(process.env.NEXT_PUBLIC_VILNACRM_GMAIL);
-    expect(env.NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL).toBe(
-      process.env.NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL
-    );
   });
 
   it('throws a descriptive error listing a missing required variable', async () => {
@@ -44,10 +40,10 @@ describe('config/env (integration)', () => {
     await expect(import('@/config/env')).rejects.toThrow(/NEXT_PUBLIC_MAIN_LANGUAGE/);
   });
 
-  it('rejects a malformed URL variable', async () => {
-    process.env.NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL = 'not-a-url';
+  it('rejects a malformed email variable', async () => {
+    process.env.NEXT_PUBLIC_VILNACRM_GMAIL = 'not-an-email';
 
-    await expect(import('@/config/env')).rejects.toThrow(/NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL/);
+    await expect(import('@/config/env')).rejects.toThrow(/NEXT_PUBLIC_VILNACRM_GMAIL/);
   });
 
   it('exposes isProductionBuild derived from NODE_ENV', async () => {

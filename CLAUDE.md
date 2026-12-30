@@ -290,6 +290,7 @@ make lint-prod-guardrails # production-safety invariants (see #383 below; B2/D2 
 make lint-pins            # Node/Bun/Playwright pin drift across .nvmrc, engines, Dockerfiles
 make lint-workflow-pins   # every workflow resolves Node through .nvmrc (parses the YAML)
 make lint-placeholders    # no template placeholder token in src/, pages/, public/, .env*, README
+make lint-legal-facts     # not in `make lint`: every fact about the operator is there (static-testing.yml)
 ```
 
 `.nvmrc` is the single authoritative Node version, and two gates hold every copy to it.
