@@ -34,15 +34,25 @@ export function tokenProblems(name, text) {
     .map(token => `${name}: the text names an unknown fact {${token}}`);
 }
 
+export function unusedFactProblems(facts, texts) {
+  const text = JSON.stringify(texts);
+  return FACTS.filter(name => facts[name]?.uk && !text.includes(`{${name}}`)).map(
+    name => `${name}: has a value, but no text shows it`
+  );
+}
+
 function readJson(directory, file) {
   return JSON.parse(readFileSync(path.join(directory, file), 'utf8'));
 }
 
 export function legalProblems(directory) {
   const texts = TEXTS.flatMap(text => LANGUAGES.map(language => `${text}.${language}.json`));
+  const facts = readJson(directory, 'operator-facts.json');
+  const contents = texts.map(file => readJson(directory, file));
   return [
-    ...factProblems(readJson(directory, 'operator-facts.json')),
-    ...texts.flatMap(file => tokenProblems(file, readJson(directory, file))),
+    ...factProblems(facts),
+    ...unusedFactProblems(facts, contents),
+    ...texts.flatMap((file, index) => tokenProblems(file, contents[index])),
   ];
 }
 

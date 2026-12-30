@@ -13,8 +13,8 @@ const DOCUMENTS: LegalDocument[] = ['privacy', 'terms'];
  * new hash. For the privacy policy, user-service has to accept the version first.
  */
 const PUBLISHED: Record<LegalDocument, { version: string; hash: string }> = {
-  privacy: { version: '2026-12-30', hash: '88e5b2002dac7894' },
-  terms: { version: '2026-12-30', hash: '96d8c7d8d424ef56' },
+  privacy: { version: '2026-12-30', hash: '7c2b9eadc8908c3b' },
+  terms: { version: '2026-12-30', hash: '076bd52e712ee846' },
 };
 
 function hashOf(document: LegalDocument): string {

@@ -3,6 +3,7 @@
   "intro": [
     "This policy says which personal data VilnaCRM processes, why, and for how long. It covers this website, the application and its programming interface.",
     "Responsible for your data: {legalName}, {country}.",
+    "Postal address: {postalAddress}.",
     "Accounts are for people who are {lowestAge} or older. Please do not sign up if you are younger."
   ],
   "sections": [
@@ -15,7 +16,7 @@
         "your name and your email address;",
         "a hash of your password. We do not store the password itself;",
         "the time when the account was created, and whether the address is confirmed;",
-        "the version of this policy that you accepted, and the time."
+        "if you create the account on this website: the version of this policy that you accepted, and the time."
       ]
     },
     {
@@ -107,7 +108,7 @@
     {
       "heading": "Changes to this policy",
       "paragraphs": [
-        "When this policy changes, we publish the new version with its date on this page. With each account we store the version that was accepted."
+        "When this policy changes, we publish the new version with its date on this page. With each account created on this website we store the version that was accepted."
       ],
       "items": []
     },

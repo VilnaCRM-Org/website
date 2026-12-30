@@ -12,7 +12,7 @@ setup() {
   TEXTS="$BATS_TEST_TMPDIR/texts"
   mkdir -p "$TEXTS"
   for file in privacy.uk privacy.en terms.uk terms.en; do
-    echo '{"intro":["Operator: {legalName}, {country}."]}' >"$TEXTS/$file.json"
+    echo '{"intro":["Operator: {legalName}, {country}, {lowestAge}, {law}."]}' >"$TEXTS/$file.json"
   done
   jq -n '{uk: "a", en: "b"} as $fact | {legalName: $fact, country: $fact, postalAddress: {uk: "", en: ""},
     lowestAge: $fact, law: $fact}' >"$TEXTS/operator-facts.json"
@@ -52,6 +52,13 @@ change_facts() {
   run node "$SCRIPT" "$TEXTS"
   [ "$status" -eq 1 ]
   [[ "$output" == *"terms.en.json: the text names an unknown fact {owner}"* ]]
+}
+
+@test "fails for a fact with a value that no text shows" {
+  change_facts '.postalAddress = {uk: "a", en: "b"}'
+  run node "$SCRIPT" "$TEXTS"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"postalAddress: has a value, but no text shows it"* ]]
 }
 
 @test "fails when a file is not there" {

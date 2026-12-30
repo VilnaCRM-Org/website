@@ -12,10 +12,10 @@ SCRIPT_REL='scripts/ci/validate-build-artifact.sh'
 # Build a minimal-but-valid static export under $1 that satisfies every shape,
 # route-layout, file-count-floor and JS-payload assertion the validator makes.
 # $2 overrides the number of non-JS filler files used to clear the 200-file
-# floor (default 210), so the total file count is 7 + $2.
-# Base files are 7 (index.html, en.html, 404.html, swagger.html, en/docs/api.html,
+# floor (default 210), so the total file count is 11 + $2.
+# Base files are 11 (index.html, en.html, 404.html, swagger.html, en/docs/api.html, the four legal pages,
 # one .js, and .well-known/security.txt), so a caller pinning an exact total must
-# pass filler = total - 7. Every base path is deliberately allow-list-compatible for
+# pass filler = total - 11. Every base path is deliberately allow-list-compatible for
 # the fail-closed serving policy (issue #383): `_next` is an allowed directory and
 # css/js/html are allowed extensions, so the completeness gate the validator runs
 # last stays green for a well-formed fixture.
@@ -35,6 +35,10 @@ make_valid_artifact() {
   mkdir -p "$dir/en/docs"
   printf '<!doctype html><title>API</title>' >"$dir/en/docs/api.html"
   printf '<!doctype html><title>Home (en)</title>' >"$dir/en.html"
+  local page
+  for page in privacy terms en/privacy en/terms; do
+    printf '<!doctype html><title>Legal</title>' >"$dir/$page.html"
+  done
   # The REAL committed policy, because the validator now also asserts the exported
   # copy is byte-identical to it — a synthetic fixture would not exercise that.
   cp "$PROJECT_ROOT/public/.well-known/security.txt" "$dir/.well-known/security.txt"
@@ -278,8 +282,8 @@ setup() {
 }
 
 @test "passes at exactly the file-count floor (200 files)" {
-  # 193 filler + the 7 base files = exactly the 200-file floor.
-  make_valid_artifact "$ARTIFACT" 193
+  # 189 filler + the 11 base files = exactly the 200-file floor.
+  make_valid_artifact "$ARTIFACT" 189
 
   run_validator "$ARTIFACT"
   [ "$status" -eq 0 ]
@@ -287,7 +291,7 @@ setup() {
 }
 
 @test "fails one file below the floor (199 files)" {
-  make_valid_artifact "$ARTIFACT" 192
+  make_valid_artifact "$ARTIFACT" 188
 
   run_validator "$ARTIFACT"
   [ "$status" -eq 1 ]

@@ -1052,12 +1052,14 @@ lint-security-txt: ## Validate the published RFC 9116 security.txt (fields + Exp
 lint-placeholders: ## Fail on template placeholder tokens in the shipped sources, env files and README (issue #327)
 	@bash scripts/ci/check-placeholders.sh
 
-# One image serves every environment, so src/, pages/, public/ and deploy/ may name an environment's
-# domain only where the reasoned list in the script says so. Host-only and dependency-free, like
-# lint-pins, and a member of `lint` and CI_LINT_TARGETS.
+# Not a member of `lint`: only the owner can fill a gap in the facts, and a gap must not stop the Git
+# hooks of everybody. static-testing.yml runs it on every pull request.
 lint-legal-facts: ## Fail while a fact about the operator is missing from the privacy policy or the terms (host-only; a step of static-testing.yml)
 	@node scripts/ci/check-legal-facts.mjs
 
+# One image serves every environment, so src/, pages/, public/ and deploy/ may name an environment's
+# domain only where the reasoned list in the script says so. Host-only and dependency-free, like
+# lint-pins, and a member of `lint` and CI_LINT_TARGETS.
 lint-env-domains: ## Fail on a hard-coded environment domain (vilnacrm.com, vilnacrmtest.com) outside the allow-list (S19.2)
 	@node scripts/ci/lint-env-domains.mjs
 
