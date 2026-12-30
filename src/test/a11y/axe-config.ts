@@ -123,6 +123,20 @@ const SHARED_CHROME_SELECTORS: readonly string[] = [
   `${FOOTER_POLICY_LINK}[href$="terms"]`,
 ];
 
+function legalPageException(scope: string): A11yException {
+  return {
+    ruleId: 'color-contrast',
+    scope,
+    layer: 'route',
+    routes: ['/privacy', '/terms', '/en/privacy', '/en/terms'],
+    reason:
+      'The shared header button and the two policy links of the footer, the same #423 debt ' +
+      'as above. Accepted by the owner on 2026-12-30 for these nodes only, so the content ' +
+      'of the legal pages stays checked. #423 is closed, but the colours are not fixed.',
+    trackingUrl: 'https://github.com/VilnaCRM-Org/website/issues/423',
+  };
+}
+
 /**
  * The reviewed allowlist. Every entry is accepted debt with an owning issue,
  * never a way to silence a new regression — adding one is a reviewed change
@@ -148,19 +162,7 @@ export const A11Y_EXCEPTIONS: readonly A11yException[] = [
       'the same token pairs, no node of its own — so it carries the same #423 debt.',
     trackingUrl: 'https://github.com/VilnaCRM-Org/website/issues/423',
   },
-  ...SHARED_CHROME_SELECTORS.map(
-    (scope): A11yException => ({
-      ruleId: 'color-contrast',
-      scope,
-      layer: 'route',
-      routes: ['/privacy', '/terms', '/en/privacy', '/en/terms'],
-      reason:
-        'The shared header button and the two policy links of the footer, the same #423 debt ' +
-        'as above. Accepted by the owner on 2026-12-30 for these nodes only, so the content ' +
-        'of the legal pages stays checked. #423 is closed, but the colours are not fixed.',
-      trackingUrl: 'https://github.com/VilnaCRM-Org/website/issues/423',
-    })
-  ),
+  ...SHARED_CHROME_SELECTORS.map(legalPageException),
 ];
 
 const TRACKING_URL_PATTERN = /^https:\/\/github\.com\/VilnaCRM-Org\/website\/issues\/\d+$/;
