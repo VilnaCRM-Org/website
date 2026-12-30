@@ -138,6 +138,7 @@ const CONFIG_FILE_DEFAULTS = {
   analyticsId: '',
   tracePropagationTargets: [],
   signUpEnabled: false,
+  swaggerRequestsEnabled: false,
   flagsUrl: '',
 };
 

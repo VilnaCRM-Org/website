@@ -20,13 +20,16 @@ import launchConfig from '../../e2e/fixtures/launch-runtime-config.json';
 import { apiSource, cspCandidate } from '../../e2e/utils/csp';
 
 /**
- * The sign-up switch is no chart value: a page whose config has no such key keeps sign-up
- * closed (docs/runtime-config.md, "Sign-up switch").
+ * The requests of `/swagger` are no chart value: the gateway accepts none of them from this site,
+ * and a page whose config has no such key offers none (docs/runtime-config.md, "Swagger requests").
  */
-const NOT_IN_CHART = { signUpEnabled: false };
+const NOT_IN_CHART = { swaggerRequestsEnabled: false };
 
 /** The chart offers the flags address, but no environment sets it, so flags are off. */
-const OPTIONAL_IN_CHART = { flagsUrl: '' };
+const UNSET_IN_CHART = { flagsUrl: '' };
+
+/** A page whose config has none of these keys keeps sign-up closed and flags off. */
+const OPTIONAL_IN_CHART = ['flagsUrl', 'signUpEnabled'];
 
 const REPO_ROOT: string = path.resolve(__dirname, '..', '..', '..', '..');
 
@@ -55,7 +58,7 @@ function readText(file: string): string {
 }
 
 interface ChartValues {
-  runtimeConfig: Omit<RuntimeConfig, 'signUpEnabled' | 'flagsUrl'>;
+  runtimeConfig: Omit<RuntimeConfig, keyof typeof NOT_IN_CHART | keyof typeof UNSET_IN_CHART>;
   'vilna-service': ServiceValues;
 }
 
@@ -118,7 +121,7 @@ describe('the runtime config of the chart', () => {
     runInPage(expectedScript(environment));
 
     expect(runtimeConfig).not.toHaveProperty('flagsUrl');
-    const settings: RuntimeConfig = { ...runtimeConfig, ...NOT_IN_CHART, ...OPTIONAL_IN_CHART };
+    const settings: RuntimeConfig = { ...runtimeConfig, ...NOT_IN_CHART, ...UNSET_IN_CHART };
     expect(readRuntimeConfig()).toEqual(settings);
     expect(validateRuntimeConfig(settings)).toEqual(settings);
     expect(runtimeConfig.graphqlApiUrl).toBe(`https://api.${zone}/api/graphql`);
@@ -137,7 +140,7 @@ describe('the runtime config of the chart', () => {
     expect(defaults).toEqual([graphqlApiUrl, graphqlApiUrl, graphqlApiUrl]);
   });
 
-  it('offers exactly the settings that the site reads, without the sign-up switch, and requires all but the flags address', () => {
+  it('offers the settings that the site reads, without the Swagger switch', () => {
     const schema = JSON.parse(readText('deploy/chart/values.schema.json')) as {
       properties: { runtimeConfig: { required: string[]; properties: Record<string, unknown> } };
     };
@@ -147,7 +150,7 @@ describe('the runtime config of the chart', () => {
 
     expect(Object.keys(schema.properties.runtimeConfig.properties).sort()).toEqual(fields);
     expect([...schema.properties.runtimeConfig.required].sort()).toEqual(
-      fields.filter(field => !(field in OPTIONAL_IN_CHART))
+      fields.filter(field => !OPTIONAL_IN_CHART.includes(field))
     );
   });
 
@@ -184,21 +187,19 @@ describe('the runtime config of the chart', () => {
 });
 
 describe('sign-up in the chart', () => {
-  it.each(['prod', 'test'])('is closed in %s', environment => {
-    expect(readChart(`values-${environment}.yaml`).runtimeConfig).not.toHaveProperty(
-      'signUpEnabled',
-      true
-    );
+  it.each(['prod', 'test'])('is open in %s', environment => {
+    expect(readChart(`values-${environment}.yaml`).runtimeConfig.signUpEnabled).toBe(true);
     installNeutralBlock();
+    expect(readRuntimeConfig().signUpEnabled).toBe(false);
+
     runInPage(expectedScript(environment));
 
-    const { textContent } = document.getElementById(RUNTIME_CONFIG_ELEMENT_ID) as HTMLElement;
-    expect(JSON.parse(textContent ?? '')).not.toHaveProperty('signUpEnabled', true);
-    expect(readRuntimeConfig()).not.toHaveProperty('signUpEnabled', true);
+    expect(readRuntimeConfig().signUpEnabled).toBe(true);
+    expect(readRuntimeConfig().swaggerRequestsEnabled).toBe(false);
   });
 });
 
-describe('the settings of the closed sign-up e2e cases', () => {
+describe('the settings of the launch image', () => {
   it('are the ones that the chart gives to prod', () => {
     expect(launchConfig).toEqual(readChart('values-prod.yaml').runtimeConfig);
   });

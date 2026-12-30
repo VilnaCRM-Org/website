@@ -8,6 +8,7 @@ const BASE_CONFIG: RuntimeConfig = {
   analyticsId: '',
   tracePropagationTargets: [],
   signUpEnabled: false,
+  swaggerRequestsEnabled: false,
   flagsUrl: '',
 };
 
@@ -45,6 +46,7 @@ describe('serializeRuntimeConfig', () => {
       ...BASE_CONFIG,
       tracePropagationTargets: ['https://example.com/</script>'],
       signUpEnabled: false,
+      swaggerRequestsEnabled: false,
     };
     const serialized = serializeRuntimeConfig(config);
 
@@ -83,6 +85,7 @@ describe('serializeRuntimeConfig', () => {
       sentryDsn: `<script>${allChars}</script>`,
       tracePropagationTargets: [allChars],
       signUpEnabled: false,
+      swaggerRequestsEnabled: false,
     };
     const serialized = serializeRuntimeConfig(config);
 

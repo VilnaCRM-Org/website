@@ -30,8 +30,9 @@ started with `RUNTIME_GRAPHQL_API_URL` unset or empty no longer serves `out/` wi
 neutral `.invalid` placeholder — it defaults the variable to the real production
 endpoint, `https://api.vilnacrm.com/api/graphql`, and renders and validates that instead,
 warning on stderr that it did so. This closed a real gap, not a hypothetical one: the
-external AWS CodePipeline that used to bake that exact value into the static export at
-build time no longer exists (the accounts it deployed through were emptied), so a
+external AWS CodePipeline that used to bake the production address of that time
+(`https://api.vilnacrm.com/graphql`) into the static export at build time no longer exists (the
+accounts it deployed through were emptied), so a
 Docker/Compose deploy of this image is the one checked-in path left that can serve the
 site, and the old fallback silently shipped a broken sign-up form on any such deploy that
 forgot to set the variable. **A test or staging deploy of this image must set
@@ -126,9 +127,10 @@ English identifier screen readers used to announce verbatim.
 ## F4 — Password policy and confirmation
 
 - **Policy** (`validations/password.ts`): 8–64 characters with at least one digit, one
-  uppercase and one lowercase letter, Unicode-aware so a Cyrillic password such as
-  `Пароль123` satisfies the case rules the same way a Latin one does. Length + digit +
-  uppercase alone accepted `PASSWORD1`; requiring a lowercase letter brings the enforced
+  uppercase and one lowercase letter. The uppercase letter must be a Latin one (A–Z) and the
+  length is counted in characters, because user-service checks both that way (`password.rs`): it
+  refuses `Пароль123`. The lowercase rule exists here only and accepts any alphabet. Length +
+  digit + uppercase alone accepted `PASSWORD1`; requiring a lowercase letter brings the enforced
   policy in line with the character classes the tip already advertises.
 - **The policy is stated up front** (`sign-up-fields.tsx`, `visuallyHidden` in
   `styles.ts`): the tooltip is a pointer-only affordance, so the rules also need a form
@@ -169,17 +171,21 @@ flow on the site (OWASP A04:2021, API4:2023, API6:2023). Every control this repo
 can hold is client-side, so the model is written down here to keep that limit visible.
 
 - **Mail-bombing a victim address with confirmation emails** (a script against the
-  API). Authoritative control: the user-service's per-IP / per-email rate limit and
-  coalesced confirmation emails per address. Held here: the honeypot below, and the
-  mutation is never issued while a submission is in flight (the in-flight lock below).
+  API). Authoritative control: user-service, but only in part. It limits registrations to 5 a
+  minute for one IP address. It has **no** limit per recipient, per day or in total, so one IP
+  address can cause about 7200 mails a day, and `name+1@`, `name+2@` reach one mailbox. Held here:
+  the honeypot below, and the mutation is never issued while a submission is in flight (the
+  in-flight lock below).
 - **Squatting attacker-chosen addresses before their owners register** (a script
-  against the API). Authoritative control: confirmation before the address is reserved
-  and expiry of unconfirmed accounts. Held here: nothing — the client cannot decide
-  ownership.
+  against the API). Authoritative control: only the expiry of unconfirmed accounts, after 30 days
+  by default. user-service reserves the address at the registration, before the confirmation, so
+  its owner reads that it is registered. If the owner opens the link of a mail they did not ask
+  for, the account is confirmed with the password of the stranger. Held here: nothing — the client
+  cannot decide ownership.
 - **Enumerating registered addresses from error text** (a script or a browser).
-  Authoritative control: generic, non-enumerating server responses. Held here:
-  `handleApolloError` renders one generic message and `graphQLErrors[].message` is never
-  echoed.
+  Authoritative control: none today, because the answers of user-service differ. Held here:
+  `handleApolloError` never echoes `graphQLErrors[].message`. It does say that an address is
+  registered, because user-service already answers that to everybody ("Error copy" below).
 - **Driving transactional-email cost through a headless browser.** Authoritative
   control: the user-service rate limit. Held here: the honeypot, and one in-flight lock
   shared by submit and retry that drops every submission landing while another is running;
@@ -271,9 +277,58 @@ for a double submit, and `AuthLayoutTelemetry.test.tsx` pins that a honeypot sub
 twice is reported once. A time-based cooldown on Retry after a failure is a separate UX
 decision and is not part of the lock.
 
+## Recorded consent (`src/config/legal.ts`)
+
+The box is checked in the browser only. The form sends the version of the privacy policy that the
+page `/privacy` shows, as `acceptedPrivacyVersion` in `createUserInput`; the server sets the time.
+`LEGAL_VERSIONS.privacy` is the one place for the version, and
+`src/test/unit/legal/legal-texts.test.ts` fails when the text changes and the version does not.
+
+`PRIVACY_POLICY_VERSIONS` of user-service lists the versions that it accepts. It refuses another one,
+and then nobody can sign up. So a new version goes to user-service first, and to this site after that
+release runs in prod.
+
+The local Apollo mock knows the field through `docker/apollo-server/consent-extension.ts`, because
+the pinned contract of user-service does not have it yet.
+
 ## Error copy (`src/features/landing/helpers/handleApolloError.ts`)
 
-Anything the status / `UNAUTHORIZED` mapping does not recognise falls back to a generic
-localized message. Echoing `graphQLErrors[].message` verbatim — as that branch used to —
-turns the sign-up form into an account-enumeration oracle ("user with this email already
-exists") and pipes internal server wording straight into the UI (#378 F2, CWE-209).
+Every message is a localized text of this site, chosen by the status or by the code of the answer:
+
+| Answer                                                            | Message                      |
+| ----------------------------------------------------------------- | ---------------------------- |
+| GraphQL code `EMAIL_ALREADY_REGISTERED`, also inside `violations` | The address is registered    |
+| Code `PRIVACY_VERSION_UNKNOWN` inside `violations`                | Policy changed, reload       |
+| Code `SIGNUP_DAILY_LIMIT_REACHED`                                 | No sign-ups left today       |
+| Code `SIGNUP_RECIPIENT_LIMIT_REACHED`                             | All mails of the day sent    |
+| Code `SIGNUP_CLIENT_LIMIT_REACHED`, also in the body of a 429     | Too many from this network   |
+| 422 for any other reason                                          | Check the entries            |
+| 429 of the gateway or of user-service                             | Too many attempts, wait      |
+| 502, 503, 504, or no answer within 35 seconds                     | The server is not responding |
+| No connection, or an answer without CORS headers                  | The server cannot be reached |
+| Any other 5xx                                                     | Server error                 |
+
+- user-service puts the status into `extensions.status`; the local mock uses `extensions.statusCode`.
+  Both are read (`graphQLErrorExtensions.ts`).
+- The time limit (`apollo.ts`) is longer than the 30 seconds of the gateway, so the gateway answers
+  first when it can. After a time-out the account may exist: a second try then says that the address
+  is registered.
+- **An address that is registered is named as such.** The owner asked for that on 29 December 2026.
+  It confirms to a visitor that an account exists. It gives a script nothing new, because
+  user-service already answers `EMAIL_ALREADY_REGISTERED` to everybody. To close this, user-service
+  must answer in the same way for both cases and tell the owner of the address by mail; then remove
+  this message.
+
+`src/test/e2e/sign-up-open.spec.ts` checks each message in the browser, and that neither the console
+nor any URL holds the name, the address or the password.
+
+A name is two words of Latin or Ukrainian letters. A word may hold an apostrophe (`'`, `’`, `ʼ`) or
+a hyphen between two letters. The owner agreed to that on 29 December 2026; digits, markup and
+addresses stay refused.
+
+The rules for the address and the password follow those of user-service (`email.rs`, `password.rs`),
+so a visitor should meet the message for 422 only after the rules there change.
+
+Anything else falls back to a generic localized message. Echoing `graphQLErrors[].message` verbatim
+— as that branch used to — would pipe the address and internal server wording straight into the UI
+(#378 F2, CWE-209).

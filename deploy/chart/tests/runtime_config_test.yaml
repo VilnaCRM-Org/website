@@ -15,7 +15,7 @@ tests:
       - equal:
           path: data
           value:
-            RUNTIME_CONFIG_JS: 'document.getElementById("runtime-config").textContent = "{\"analyticsId\":\"\",\"graphqlApiUrl\":\"https://api.vilnacrm.com/api/graphql\",\"sentryDsn\":\"\",\"sentryTracesSampleRate\":\"\",\"tracePropagationTargets\":[]}";'
+            RUNTIME_CONFIG_JS: 'document.getElementById("runtime-config").textContent = "{\"analyticsId\":\"\",\"graphqlApiUrl\":\"https://api.vilnacrm.com/api/graphql\",\"sentryDsn\":\"\",\"sentryTracesSampleRate\":\"\",\"signUpEnabled\":true,\"tracePropagationTargets\":[]}";'
 
   - it: generates the test script from the structured values
     template: templates/all.yaml
@@ -27,7 +27,7 @@ tests:
       - equal:
           path: data
           value:
-            RUNTIME_CONFIG_JS: 'document.getElementById("runtime-config").textContent = "{\"analyticsId\":\"\",\"graphqlApiUrl\":\"https://api.vilnacrmtest.com/api/graphql\",\"sentryDsn\":\"\",\"sentryTracesSampleRate\":\"\",\"tracePropagationTargets\":[]}";'
+            RUNTIME_CONFIG_JS: 'document.getElementById("runtime-config").textContent = "{\"analyticsId\":\"\",\"graphqlApiUrl\":\"https://api.vilnacrmtest.com/api/graphql\",\"sentryDsn\":\"\",\"sentryTracesSampleRate\":\"\",\"signUpEnabled\":true,\"tracePropagationTargets\":[]}";'
 
   - it: accepts every setting filled in
     template: templates/all.yaml
@@ -42,7 +42,7 @@ tests:
     asserts:
       - matchRegex:
           path: data.RUNTIME_CONFIG_JS
-          pattern: '\\"sentryTracesSampleRate\\":0\.1,\\"tracePropagationTargets\\":\[\\"https://api\.vilnacrm\.com\\"\]'
+          pattern: '\\"sentryTracesSampleRate\\":0\.1,\\"signUpEnabled\\":true,\\"tracePropagationTargets\\":\[\\"https://api\.vilnacrm\.com\\"\]'
 
   - it: refuses an API address in the other environment's zone
     values:
@@ -116,13 +116,33 @@ tests:
     asserts:
       - failedTemplate: { errorPattern: tracePropagationTargets }
 
-  - it: refuses to open sign-up, which stays closed until the API is live
+  - it: closes sign-up again with one setting
+    template: templates/all.yaml
     values:
       - ../values-prod.yaml
     set:
-      runtimeConfig.signUpEnabled: true
+      runtimeConfig.signUpEnabled: false
+    documentSelector: { path: '$[?(@.kind == "ConfigMap")].metadata.name', value: website }
+    asserts:
+      - matchRegex:
+          path: data.RUNTIME_CONFIG_JS
+          pattern: '\\"signUpEnabled\\":false'
+
+  - it: refuses a sign-up setting that is no boolean, which would keep the form closed unnoticed
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.signUpEnabled: 'true'
     asserts:
       - failedTemplate: { errorPattern: signUpEnabled }
+
+  - it: refuses the requests of the API documentation, which the gateway does not accept
+    values:
+      - ../values-prod.yaml
+    set:
+      runtimeConfig.swaggerRequestsEnabled: true
+    asserts:
+      - failedTemplate: { errorPattern: swaggerRequestsEnabled }
 
   - it: accepts the flag service of prod
     template: templates/all.yaml

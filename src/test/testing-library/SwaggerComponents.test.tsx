@@ -142,7 +142,7 @@ describe('ApiDocumentation', () => {
       info: { title: 'Test API', version: '1.0.0' },
     };
 
-    function setSignUpSwitch(value: unknown): void {
+    function setSwitches(switches: Record<string, unknown>): void {
       const block: HTMLScriptElement = document.createElement('script');
       block.type = 'application/json';
       block.id = 'runtime-config';
@@ -152,7 +152,7 @@ describe('ApiDocumentation', () => {
         sentryTracesSampleRate: '',
         analyticsId: '',
         tracePropagationTargets: [],
-        signUpEnabled: value,
+        ...switches,
       });
       document.head.append(block);
     }
@@ -167,7 +167,7 @@ describe('ApiDocumentation', () => {
       return plugins.find(plugin => plugin.wrapComponents?.authorizeBtn);
     }
 
-    it('hides the Authorize buttons while sign-up is closed', () => {
+    it('hides the Authorize buttons by default', () => {
       mockUseSwagger.mockReturnValue(hookState({ swaggerContent: content, loading: false }));
 
       render(<ApiDocumentation />);
@@ -177,8 +177,8 @@ describe('ApiDocumentation', () => {
       expect(plugin?.wrapComponents.authorizeOperationBtn()()).toBeNull();
     });
 
-    it('keeps the Authorize buttons when sign-up is open', () => {
-      setSignUpSwitch(true);
+    it('keeps the Authorize buttons when requests are switched on', () => {
+      setSwitches({ swaggerRequestsEnabled: true });
       mockUseSwagger.mockReturnValue(hookState({ swaggerContent: content, loading: false }));
 
       render(<ApiDocumentation />);
@@ -194,16 +194,22 @@ describe('ApiDocumentation', () => {
       document.getElementById('runtime-config')?.remove();
     });
 
-    it('offers no request to send while sign-up is closed', () => {
+    it.each([
+      ['no switch', {}],
+      ['only sign-up open', { signUpEnabled: true }],
+      ['the string "true"', { swaggerRequestsEnabled: 'true' }],
+    ])('offers no request and no Authorize button with %s', (_label, switches) => {
+      setSwitches(switches);
       mockUseSwagger.mockReturnValue(hookState({ swaggerContent: content, loading: false }));
 
       render(<ApiDocumentation />);
 
       expect(lastSubmitMethods()).toEqual([]);
+      expect(hidingPlugin()).toBeDefined();
     });
 
-    it('offers requests again when sign-up is open', () => {
-      setSignUpSwitch(true);
+    it('offers requests when they are switched on', () => {
+      setSwitches({ swaggerRequestsEnabled: true });
       mockUseSwagger.mockReturnValue(hookState({ swaggerContent: content, loading: false }));
 
       render(<ApiDocumentation />);

@@ -1,60 +1,59 @@
-import { test, expect, Page, Locator } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 
-import { createLocalizedRegExp } from '@/test/e2e/utils/createLocalizedRegExp';
-import { t } from '@/test/e2e/utils/initializeLocalization';
+import { LEGAL_VERSIONS } from '@/config/legal';
 
-const vilnaCRMPrivacyPolicyURL: string = process.env
-  .NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL as string;
-const privacyPolicyText: RegExp = createLocalizedRegExp('footer.privacy');
-const usePolicyText: RegExp = createLocalizedRegExp('footer.usage_policy');
-const companyNameText: RegExp = createLocalizedRegExp('sign_up.vilna_text');
+import en from '../../features/legal/i18n/en.json';
+import uk from '../../features/legal/i18n/uk.json';
 
-// Differs in case/wording from the footer's copy (see AuthFormPolicyLinks.test.tsx),
-// so it's extracted here rather than reused from `footer.usage_policy`.
-const formConfidentialText: string = t('sign_up.form.confidential_text.fullText');
-const formUsePolicyText: RegExp = new RegExp(
-  formConfidentialText.replace(/^.*<3>(.*?)<\/3>.*$/s, '$1')
-);
+const LANGUAGES = [
+  { lang: 'uk', home: '/', prefix: '', copy: uk.legal, other: '/en' },
+  { lang: 'en', home: '/en', prefix: '/en', copy: en.legal, other: '' },
+] as const;
 
-const mockedPage: string = 'Mocked Page';
+const DOCUMENTS = ['privacy', 'terms'] as const;
 
-async function navigateToPrivacyPolicy(
-  page: Page,
-  linkScope: Locator,
-  linkName: string | RegExp,
-  expectedURL: string | RegExp
-): Promise<void> {
-  await page.route(vilnaCRMPrivacyPolicyURL, route => {
-    route.fulfill({
-      status: 200,
-      body: mockedPage,
-      headers: {
-        'Content-Type': 'text/html',
-      },
-    });
-  });
-  // `exact` is ignored for RegExp names, so an unscoped lookup would also match
-  // the sign-up form's policy link; each test scopes to its own landmark.
-  await linkScope.getByRole('link', { name: linkName, exact: true }).click();
-  await page.goto(vilnaCRMPrivacyPolicyURL);
-  await page.waitForURL(expectedURL);
-  await expect(page).toHaveURL(expectedURL);
+async function expectDocument(page: Page, path: string, lang: string): Promise<void> {
+  await expect(page).toHaveURL(url => url.pathname === path);
+  await expect(page.locator('html')).toHaveAttribute('lang', lang);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
 }
 
-test.describe('Checking if the links to privacy policy are working', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/');
-  });
+LANGUAGES.forEach(({ lang, home, prefix, copy, other }) => {
+  test.describe(`Privacy policy and terms of use (${lang})`, () => {
+    DOCUMENTS.forEach(document => {
+      const path = `${prefix}/${document}`;
 
-  test('Links to privacy policy', async ({ page }) => {
-    await navigateToPrivacyPolicy(page, page.locator('footer'), privacyPolicyText, companyNameText);
-  });
+      test(`the footer links to ${path}`, async ({ page }) => {
+        await page.goto(home);
+        await page.locator(`footer a[href="${path}"]`).filter({ visible: true }).click();
+        await expectDocument(page, path, lang);
+      });
 
-  test('Links to usage policy in footer', async ({ page }) => {
-    await navigateToPrivacyPolicy(page, page.locator('footer'), usePolicyText, companyNameText);
+      test(`${path} leads to the other language and back`, async ({ page }) => {
+        await page.goto(path);
+        await expect(page).toHaveTitle(copy[document].title);
+        await page.getByRole('link', { name: copy.other_language }).click();
+        await expectDocument(page, `${other}/${document}`, lang === 'uk' ? 'en' : 'uk');
+        await page.goBack();
+        await expectDocument(page, path, lang);
+      });
+    });
   });
+});
 
-  test('Links to usage policy in form', async ({ page }) => {
-    await navigateToPrivacyPolicy(page, page.getByRole('form'), formUsePolicyText, companyNameText);
-  });
+test.describe('without scripts', () => {
+  test.use({ javaScriptEnabled: false });
+
+  LANGUAGES.forEach(({ lang, prefix, copy }) =>
+    DOCUMENTS.forEach(document => {
+      test(`${prefix}/${document} is readable`, async ({ page }) => {
+        await page.goto(`${prefix}/${document}`);
+        await expectDocument(page, `${prefix}/${document}`, lang);
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        await expect(page.getByText(LEGAL_VERSIONS[document])).toBeVisible();
+        await expect(page.getByRole('heading', { level: 2 }).last()).toBeVisible();
+        await expect(page.getByRole('link', { name: copy.home_link })).toBeVisible();
+      });
+    })
+  );
 });

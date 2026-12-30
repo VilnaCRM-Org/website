@@ -9,6 +9,7 @@ describe('RUNTIME_ENV_VAR_NAMES', () => {
       analyticsId: 'RUNTIME_ANALYTICS_ID',
       tracePropagationTargets: 'RUNTIME_TRACE_PROPAGATION_TARGETS',
       signUpEnabled: 'RUNTIME_SIGN_UP_ENABLED',
+      swaggerRequestsEnabled: 'RUNTIME_SWAGGER_REQUESTS_ENABLED',
       flagsUrl: 'RUNTIME_FLAGS_URL',
     });
     expect(new Set(Object.values(RUNTIME_ENV_VAR_NAMES)).size).toBe(
@@ -36,6 +37,21 @@ describe('buildRuntimeConfigFromEnv sign-up switch', () => {
   });
 });
 
+describe('buildRuntimeConfigFromEnv Swagger requests', () => {
+  it.each([
+    ['true', true],
+    [' TRUE ', true],
+    ['1', false],
+    ['', false],
+    [undefined, false],
+  ])('reads %p as %p', (value, expected) => {
+    const config = buildRuntimeConfigFromEnv({ RUNTIME_SWAGGER_REQUESTS_ENABLED: value });
+
+    expect(config.swaggerRequestsEnabled).toBe(expected);
+    expect(config.signUpEnabled).toBe(false);
+  });
+});
+
 describe('buildRuntimeConfigFromEnv flags address', () => {
   it('trims the address (boundary)', () => {
     expect(
@@ -58,6 +74,7 @@ describe('buildRuntimeConfigFromEnv', () => {
         RUNTIME_ANALYTICS_ID: 'G-ABC123',
         RUNTIME_TRACE_PROPAGATION_TARGETS: 'https://a.example.com, https://b.example.com',
         RUNTIME_SIGN_UP_ENABLED: 'true',
+        RUNTIME_SWAGGER_REQUESTS_ENABLED: 'true',
         RUNTIME_FLAGS_URL: 'https://flags.example.com',
       })
     ).toEqual({
@@ -67,6 +84,7 @@ describe('buildRuntimeConfigFromEnv', () => {
       analyticsId: 'G-ABC123',
       tracePropagationTargets: ['https://a.example.com', 'https://b.example.com'],
       signUpEnabled: true,
+      swaggerRequestsEnabled: true,
       flagsUrl: 'https://flags.example.com',
     });
   });
@@ -79,6 +97,7 @@ describe('buildRuntimeConfigFromEnv', () => {
       analyticsId: '',
       tracePropagationTargets: [],
       signUpEnabled: false,
+      swaggerRequestsEnabled: false,
       flagsUrl: '',
     });
   });

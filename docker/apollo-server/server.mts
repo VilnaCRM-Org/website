@@ -9,6 +9,7 @@ import { startStandaloneServer } from '@apollo/server/standalone';
 import { ApolloServerPluginLandingPageDisabled } from '@apollo/server/plugin/disabled';
 import * as landingPage from '@apollo/server/plugin/landingPage/default';
 
+import { CONSENT_EXTENSION } from './consent-extension.js';
 import { formatError } from './error-formatting.js';
 import {
   createQueryGuardPlugins,
@@ -48,7 +49,7 @@ async function startServer() {
     const limits = resolveQueryGuardLimits();
 
     server = new ApolloServer<BaseContext>({
-      typeDefs,
+      typeDefs: [typeDefs, CONSENT_EXTENSION],
       resolvers,
       csrfPrevention: {
         requestHeaders: ['Apollo-Require-Preflight', 'X-Apollo-Operation-Name'],

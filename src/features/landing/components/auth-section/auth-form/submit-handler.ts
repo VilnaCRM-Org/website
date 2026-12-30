@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 
+import { LEGAL_VERSIONS } from '@/config/legal';
 import { reportHandledError } from '@/lib/telemetry/report-error';
 import { CLIENT_ERROR_KEYS, getClientErrorMessages } from '@/shared/clientErrorMessages';
 
@@ -24,6 +25,7 @@ function buildSignupInput(userData: RegisterItem, clientID: string): SignUpInput
     initials: userData.FullName,
     password: userData.Password,
     clientMutationId: clientID,
+    acceptedPrivacyVersion: LEGAL_VERSIONS.privacy,
   };
 }
 

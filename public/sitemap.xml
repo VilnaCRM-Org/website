@@ -7,6 +7,18 @@
     <loc>https://vilnacrm.com/en</loc>
   </url>
   <url>
+    <loc>https://vilnacrm.com/en/privacy</loc>
+  </url>
+  <url>
+    <loc>https://vilnacrm.com/en/terms</loc>
+  </url>
+  <url>
+    <loc>https://vilnacrm.com/privacy</loc>
+  </url>
+  <url>
     <loc>https://vilnacrm.com/swagger</loc>
+  </url>
+  <url>
+    <loc>https://vilnacrm.com/terms</loc>
   </url>
 </urlset>

@@ -3,31 +3,21 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { UiTypography } from '@/components';
-import { env } from '@/config/env';
+import { legalPath } from '@/config/legal';
 
 import styles from './styles';
 
 function PrivacyPolicy(): React.ReactElement {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   return (
     <Stack direction="row" sx={styles.wrapper}>
-      <Link
-        target="_blank"
-        rel="noopener noreferrer"
-        sx={styles.policyLink}
-        href={env.NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL}
-      >
+      <Link sx={styles.policyLink} href={legalPath('privacy', i18n.language)}>
         <UiTypography variant="medium16" sx={styles.textColor}>
           {t('footer.privacy')}
         </UiTypography>
       </Link>
-      <Link
-        target="_blank"
-        rel="noopener noreferrer"
-        sx={styles.policyLink}
-        href={env.NEXT_PUBLIC_VILNACRM_USE_POLICY_URL}
-      >
+      <Link sx={styles.policyLink} href={legalPath('terms', i18n.language)}>
         <UiTypography variant="medium16" sx={styles.textColor}>
           {t('footer.usage_policy')}
         </UiTypography>

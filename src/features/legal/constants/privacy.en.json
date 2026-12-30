@@ -1,0 +1,123 @@
+{
+  "heading": "Privacy policy",
+  "intro": [
+    "This policy says which personal data VilnaCRM processes, why, and for how long. It covers this website, the application and its programming interface.",
+    "Responsible for your data: {legalName}, {country}.",
+    "Postal address: {postalAddress}.",
+    "Accounts are for people who are {lowestAge} or older. Please do not sign up if you are younger."
+  ],
+  "sections": [
+    {
+      "heading": "When you create an account",
+      "paragraphs": [
+        "We store the data below to run your account and to send you the email that confirms your address. Without it we cannot offer an account."
+      ],
+      "items": [
+        "your name and your email address;",
+        "a hash of your password. We do not store the password itself;",
+        "the time when the account was created, and whether the address is confirmed;",
+        "if you create the account on this website: the version of this policy that you accepted, and the time."
+      ]
+    },
+    {
+      "heading": "When you sign in",
+      "paragraphs": [
+        "For each sign-in we store your IP address and the name of your browser. We need them to protect your account. A sign-in lasts 15 minutes, or 30 days with “remember me”. We remove the record when that time is over. This is also so when you sign out or when your account is deleted before."
+      ],
+      "items": []
+    },
+    {
+      "heading": "What you can add",
+      "paragraphs": ["These data are optional. We store them only if you add them:"],
+      "items": [
+        "a profile photo. It has a public address, so anyone who has the link can open it;",
+        "a second factor: an encrypted secret and hashed recovery codes;",
+        "passkeys: the public key, its label, the type of the device and the time of the last use."
+      ]
+    },
+    {
+      "heading": "Protection against abuse",
+      "paragraphs": [
+        "To stop attacks and unwanted email, we count requests and failed sign-ins. For this we keep marks computed from the IP address, the email address or the account identifier, not the data itself. They last from one minute to one day."
+      ],
+      "items": []
+    },
+    {
+      "heading": "Logs",
+      "paragraphs": [
+        "Our services write technical logs, so that we can find errors and attacks. The central log store removes email addresses and shortens IP addresses. It keeps the entries for 3 days.",
+        "The log files on the servers can hold a full IP address, an account identifier and, in rare cases, an email address. We do not archive these files, but we cannot name a fixed number of days for them yet."
+      ],
+      "items": []
+    },
+    {
+      "heading": "How long we keep the data",
+      "paragraphs": [],
+      "items": [
+        "Account: until you ask us to delete it. We remove an account whose email address is not confirmed after 30 days.",
+        "Records of the emails that we send you: encrypted, for 30 days after the email is sent or has failed for good, or until the account is deleted.",
+        "Internal messages between our services, which name an account by its identifier: for up to 30 days.",
+        "Backups of the database: encrypted. One copy is kept for 14 days and a second one for about 35 days. Deleted data stay in the backups until then."
+      ]
+    },
+    {
+      "heading": "Who helps us",
+      "paragraphs": ["We do not sell your data. These companies process data for us:"],
+      "items": [
+        "Contabo: servers in its region “European Union”.",
+        "Cloudflare: network protection and delivery of the pages, storage of profile photos and encrypted backups. Cloudflare works worldwide, so data can be processed outside your country.",
+        "Brevo: sending of email. It gets your email address and the text of the email."
+      ]
+    },
+    {
+      "heading": "Cookies and storage in the browser",
+      "paragraphs": [
+        "This website sets no advertising cookies. We do not use Google Analytics. Your browser can store the following:"
+      ],
+      "items": [
+        "on this website: a copy of the page that you see without a connection, and possibly a random number that chooses which version of a function you see. The number is gone when you close the tab;",
+        "in the application: whether the side menu is folded, and technical notes that are gone when you close the tab;",
+        "from our programming interface: a cookie that keeps you signed in, if you sign in by a way that needs it. It lasts as long as the sign-in."
+      ]
+    },
+    {
+      "heading": "Cloudflare scripts",
+      "paragraphs": [
+        "Cloudflare adds a script to this website that counts visits and measures the speed of the pages. It can also add a script that tells people from robots."
+      ],
+      "items": []
+    },
+    {
+      "heading": "Your rights",
+      "paragraphs": ["You can write to the address below and ask us to:"],
+      "items": [
+        "tell you which data we have about you, and give you a copy;",
+        "correct wrong data;",
+        "delete your data;",
+        "stop a use of your data that you object to."
+      ]
+    },
+    {
+      "heading": "How to use your rights",
+      "paragraphs": [
+        "Please write from the email address of your account, so that we know that the request is yours.",
+        "In the application you can change your name, email address and password, and add or remove the photo and the second factor. You can also complain to the data protection authority of the country where you live."
+      ],
+      "items": []
+    },
+    {
+      "heading": "Changes to this policy",
+      "paragraphs": [
+        "When this policy changes, we publish the new version with its date on this page. With each account created on this website we store the version that was accepted."
+      ],
+      "items": []
+    },
+    {
+      "heading": "Contact",
+      "paragraphs": [
+        "Send questions and requests about your data, also to delete them, to the email address below."
+      ],
+      "items": []
+    }
+  ]
+}

@@ -29,6 +29,7 @@ export const CREATE_USER_ALLOWED_PROPERTIES: readonly string[] = [
   'initials',
   'password',
   'clientMutationId',
+  'acceptedPrivacyVersion',
 ];
 
 /**

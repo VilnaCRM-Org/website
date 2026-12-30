@@ -29,6 +29,7 @@ jest.mock('../../config/runtime/source', () => ({
     analyticsId: '',
     tracePropagationTargets: [],
     signUpEnabled: false,
+    swaggerRequestsEnabled: false,
     flagsUrl: '',
   }),
 }));
@@ -38,6 +39,7 @@ const signUpInput = {
   initials: 'Client Layer',
   password: 'Strong-Password-123',
   clientMutationId: 'client-layer-id',
+  acceptedPrivacyVersion: '2026-12-30',
 };
 
 const createUserPayload = {
@@ -152,6 +154,38 @@ describe('landing Apollo client request', () => {
     }
 
     expect(sentRequest().acceptLanguage).toBe('en');
+  });
+
+  it('sends no credentials to the API', async () => {
+    await signUp();
+
+    const [, init] = fetchMock.mock.calls[0] as Parameters<typeof fetch>;
+    expect(init?.credentials).toBeUndefined();
+    expect(new Headers(init?.headers).has('authorization')).toBe(false);
+  });
+
+  it('ends a request that gets no answer after the time limit', async () => {
+    const limit = new AbortController();
+    const timeout = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+    fetchMock.mockImplementation(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        })
+    );
+
+    const answer = signUp();
+    const outcome = expect(answer).rejects.toHaveProperty('name', 'TimeoutError');
+    await new Promise(resolve => {
+      setImmediate(resolve);
+    });
+    limit.abort(new DOMException('signal timed out', 'TimeoutError'));
+    await outcome;
+
+    expect(timeout).toHaveBeenCalledTimes(1);
+    // Longer than the 30 s of the gateway, so its own answer (504) comes first.
+    expect(timeout).toHaveBeenCalledWith(35_000);
+    timeout.mockRestore();
   });
 
   it.each([

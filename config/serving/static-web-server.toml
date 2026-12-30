@@ -41,12 +41,44 @@ source = "/en/docs/api/"
 destination = "/en/docs/api.html"
 
 [[advanced.rewrites]]
+source = "/en/privacy"
+destination = "/en/privacy.html"
+
+[[advanced.rewrites]]
+source = "/en/privacy/"
+destination = "/en/privacy.html"
+
+[[advanced.rewrites]]
+source = "/en/terms"
+destination = "/en/terms.html"
+
+[[advanced.rewrites]]
+source = "/en/terms/"
+destination = "/en/terms.html"
+
+[[advanced.rewrites]]
+source = "/privacy"
+destination = "/privacy.html"
+
+[[advanced.rewrites]]
+source = "/privacy/"
+destination = "/privacy.html"
+
+[[advanced.rewrites]]
 source = "/swagger"
 destination = "/swagger.html"
 
 [[advanced.rewrites]]
 source = "/swagger/"
 destination = "/swagger.html"
+
+[[advanced.rewrites]]
+source = "/terms"
+destination = "/terms.html"
+
+[[advanced.rewrites]]
+source = "/terms/"
+destination = "/terms.html"
 
 [[advanced.rewrites]]
 source = "/404"

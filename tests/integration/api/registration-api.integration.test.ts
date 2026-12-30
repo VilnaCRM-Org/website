@@ -219,12 +219,62 @@ describe('integration: registration GraphQL API boundary', () => {
       expect(handleApolloError({ error })).toBe(messages[CLIENT_ERROR_KEYS.SERVER_ERROR]);
     });
 
-    it('maps an HTTP 5xx transport failure to the server-error message', async () => {
-      fetchMock.mockResolvedValue(httpError(503));
+    it.each([
+      [500, CLIENT_ERROR_KEYS.SERVER_ERROR],
+      [503, CLIENT_ERROR_KEYS.UNAVAILABLE],
+      [504, CLIENT_ERROR_KEYS.UNAVAILABLE],
+      [429, CLIENT_ERROR_KEYS.TOO_MANY_REQUESTS],
+    ])('maps the HTTP status %i to its own message', async (status, key) => {
+      fetchMock.mockResolvedValue(httpError(status));
 
       const error = await captureError();
 
-      expect(handleApolloError({ error })).toBe(messages[CLIENT_ERROR_KEYS.SERVER_ERROR]);
+      expect(handleApolloError({ error })).toBe(messages[key]);
+    });
+
+    it.each([
+      [
+        'a violation',
+        {
+          code: 'VALIDATION_FAILED',
+          status: 422,
+          violations: [{ path: 'email', message: 'taken', code: 'EMAIL_ALREADY_REGISTERED' }],
+        },
+      ],
+      ['a conflict', { code: 'EMAIL_ALREADY_REGISTERED', status: 409 }],
+    ])(
+      'maps a registered address, answered as %s, to its own message',
+      async (_label, extensions) => {
+        fetchMock.mockResolvedValue(graphqlErrors([{ message: 'taken', extensions }]));
+
+        const error = await captureError();
+
+        expect(handleApolloError({ error })).toBe(messages[CLIENT_ERROR_KEYS.EMAIL_TAKEN]);
+      }
+    );
+
+    it.each([
+      ['SIGNUP_CLIENT_LIMIT_REACHED', CLIENT_ERROR_KEYS.CLIENT_LIMIT],
+      ['ANOTHER_CODE', CLIENT_ERROR_KEYS.TOO_MANY_REQUESTS],
+    ])('reads the code %s in the body of a 429', async (code, key) => {
+      fetchMock.mockResolvedValue(
+        new Response(JSON.stringify({ status: 429, code }), {
+          status: 429,
+          headers: { 'content-type': 'application/problem+json' },
+        })
+      );
+
+      const error = await captureError();
+
+      expect(handleApolloError({ error })).toBe(messages[key]);
+    });
+
+    it('maps the end of the time limit to the message of an unavailable server', async () => {
+      fetchMock.mockRejectedValue(new DOMException('signal timed out', 'TimeoutError'));
+
+      const error = await captureError();
+
+      expect(handleApolloError({ error })).toBe(messages[CLIENT_ERROR_KEYS.UNAVAILABLE]);
     });
 
     it('maps a dropped connection to the network-error message', async () => {

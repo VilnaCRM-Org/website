@@ -160,6 +160,60 @@ describe('accessibility acceptance standard', () => {
     });
   });
 
+  describe('the exception of the legal pages', () => {
+    const footerLink: string =
+      '.css-u137jx > .css-g2y7i2.MuiStack-root > .css-os97l6.MuiTypography-inherit';
+    const button: string = '.MuiButton-contained';
+    const privacyLink: string = `${footerLink}[href$="privacy"] > .css-aug5qp.MuiTypography-medium16`;
+    const termsLink: string = `${footerLink}[href$="terms"] > .css-aug5qp.MuiTypography-medium16`;
+    const inHeader: string = 'html > body > div > header > div:nth-child(1) > button';
+    const inFooter: string = 'html > body > div > footer:nth-child(3) > div > a > p';
+    const inContent: string = 'html > body > div > main > button';
+
+    const nodeAt = (selector: string, ancestry?: string): NodeResult => ({
+      ...makeNode(selector),
+      ...(ancestry === undefined ? {} : { ancestry: [ancestry] }),
+    });
+    const remainingOn = (route: string, nodes: NodeResult[]): NodeResult[] =>
+      filterAllowedViolations([{ ...makeViolation('color-contrast', []), nodes }], {
+        layer: 'route',
+        route,
+      }).flatMap(violation => violation.nodes);
+
+    const chrome: NodeResult[] = [
+      nodeAt(button, inHeader),
+      nodeAt(privacyLink, inFooter),
+      nodeAt(termsLink, inFooter),
+    ];
+
+    it.each(['/privacy', '/terms', '/en/privacy', '/en/terms'])(
+      'covers the shared header button and footer links on %s',
+      route => {
+        expect(remainingOn(route, chrome)).toEqual([]);
+      }
+    );
+
+    it.each([
+      ['a button of the content', nodeAt(button, inContent)],
+      ['a button of the footer', nodeAt(button, inFooter)],
+      ['a button with no known place', nodeAt(button)],
+      ['a button of an element with a similar name', nodeAt(button, 'html > header-note > button')],
+      ['a policy link of the content', nodeAt(privacyLink, inContent)],
+      ['another element of the header', nodeAt('.MuiButton-outlined', inHeader)],
+      ['another link of the footer', nodeAt(`${footerLink}[href$="mail"]`, inFooter)],
+    ])('still reports %s', (_label, node) => {
+      expect(remainingOn('/privacy', [...chrome, node])).toEqual([node]);
+    });
+
+    it('covers no other rule', () => {
+      const violation: Result = { ...makeViolation('link-in-text-block', []), nodes: chrome };
+
+      expect(filterAllowedViolations([violation], { layer: 'route', route: '/privacy' })).toEqual([
+        violation,
+      ]);
+    });
+  });
+
   describe('findInvalidExceptions', () => {
     it('accepts a fully specified exception', () => {
       expect(findInvalidExceptions([makeException()])).toEqual([]);

@@ -8,6 +8,9 @@ import {
 } from '@/shared/clientErrorMessages';
 import HTTPStatusCodes from '@/shared/httpStatusCodes';
 
+import { getErrorStatus } from './graphQLErrorExtensions';
+import { getKeyByBody, getKeyByCode } from './signUpErrorCodes';
+
 export type ServerErrorShape = { statusCode?: number; message?: string };
 
 export function isServerError(error: unknown): error is ServerErrorShape {
@@ -36,32 +39,32 @@ export const NETWORK_ERROR_PATTERNS: readonly string[] = Object.freeze([
   'network request failed',
   'fetch failed',
   'network error',
+  'networkerror',
+  'load failed',
   'request to',
 ] as const);
 
-type StatusCodeHandler = {
-  match: (statusCode: number | undefined) => boolean;
-  key: keyof ClientErrorMessages;
-};
+const TIMEOUT_ERROR_NAME = 'TimeoutError';
 
-const STATUS_CODE_HANDLERS: StatusCodeHandler[] = [
-  {
-    match: (code): boolean => code === HTTPStatusCodes.UNAUTHORIZED,
-    key: CLIENT_ERROR_KEYS.UNAUTHORIZED,
-  },
-  { match: (code): boolean => code === HTTPStatusCodes.FORBIDDEN, key: CLIENT_ERROR_KEYS.DENIED },
-  {
-    match: (code): boolean => typeof code === 'number' && code >= 500 && code < 600,
-    key: CLIENT_ERROR_KEYS.SERVER_ERROR,
-  },
-];
+const STATUS_CODE_KEYS: ReadonlyMap<number | undefined, keyof ClientErrorMessages> = new Map([
+  [HTTPStatusCodes.UNAUTHORIZED, CLIENT_ERROR_KEYS.UNAUTHORIZED],
+  [HTTPStatusCodes.FORBIDDEN, CLIENT_ERROR_KEYS.DENIED],
+  [HTTPStatusCodes.UNPROCESSABLE_ENTITY, CLIENT_ERROR_KEYS.INVALID_INPUT],
+  [HTTPStatusCodes.TOO_MANY_REQUESTS, CLIENT_ERROR_KEYS.TOO_MANY_REQUESTS],
+  [HTTPStatusCodes.BAD_GATEWAY, CLIENT_ERROR_KEYS.UNAVAILABLE],
+  [HTTPStatusCodes.SERVICE_UNAVAILABLE, CLIENT_ERROR_KEYS.UNAVAILABLE],
+  [HTTPStatusCodes.GATEWAY_TIMEOUT, CLIENT_ERROR_KEYS.UNAVAILABLE],
+]);
 
 function getMessageByStatusCode(
   statusCode: number | undefined,
   messages: ClientErrorMessages
 ): string | null {
-  const handler = STATUS_CODE_HANDLERS.find(h => h.match(statusCode));
-  return handler ? messages[handler.key] : null;
+  const isServerFailure = statusCode !== undefined && statusCode >= 500 && statusCode < 600;
+  const key =
+    STATUS_CODE_KEYS.get(statusCode) ??
+    (isServerFailure ? CLIENT_ERROR_KEYS.SERVER_ERROR : undefined);
+  return key === undefined ? null : messages[key];
 }
 
 function isNetworkErrorMessage(message: string): boolean {
@@ -94,8 +97,10 @@ function handleGraphQLErrors(
   if (firstError === undefined) return null;
 
   const { extensions, message } = firstError;
-  const statusCode = extensions?.statusCode as number | undefined;
-  const statusMessage = getMessageByStatusCode(statusCode, messages);
+  const codeKey = getKeyByCode(extensions);
+  if (codeKey) return messages[codeKey];
+
+  const statusMessage = getMessageByStatusCode(getErrorStatus(extensions), messages);
   const isUnauthorized =
     typeof message === 'string' && message.toUpperCase().includes('UNAUTHORIZED');
 
@@ -106,18 +111,27 @@ function handleGraphQLErrors(
   return statusMessage ?? fallback;
 }
 
+function getTransportErrorKey(name: unknown, message: unknown): keyof ClientErrorMessages {
+  if (name === TIMEOUT_ERROR_NAME) return CLIENT_ERROR_KEYS.UNAVAILABLE;
+
+  return typeof message === 'string' && isNetworkErrorMessage(message)
+    ? CLIENT_ERROR_KEYS.NETWORK
+    : CLIENT_ERROR_KEYS.UNEXPECTED;
+}
+
 function resolveErrorMessage(error: object, messages: ClientErrorMessages): string {
   const graphQLMessage = CombinedGraphQLErrors.is(error)
     ? handleGraphQLErrors(error.errors, messages)
     : null;
   if (graphQLMessage) return graphQLMessage;
 
-  if (isServerError(error)) return handleNetworkError(error);
+  const { name, message, bodyText } = error as Partial<Error> & { bodyText?: unknown };
+  const bodyKey = getKeyByBody(bodyText);
+  if (bodyKey) return messages[bodyKey];
 
-  const { message } = error as Partial<Error>;
-  return typeof message === 'string' && isNetworkErrorMessage(message)
-    ? messages[CLIENT_ERROR_KEYS.NETWORK]
-    : messages[CLIENT_ERROR_KEYS.UNEXPECTED];
+  return name !== TIMEOUT_ERROR_NAME && isServerError(error)
+    ? handleNetworkError(error)
+    : messages[getTransportErrorKey(name, message)];
 }
 
 export const handleApolloError: HandleApolloErrorType = ({

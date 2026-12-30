@@ -50,6 +50,10 @@ const OUT_FILES: Record<string, string> = {
   '/swagger.html': '<html>',
   '/404.html': '<html>',
   '/en/docs/api.html': '<html>',
+  '/privacy.html': '<html>',
+  '/terms.html': '<html>',
+  '/en/privacy.html': '<html>',
+  '/en/terms.html': '<html>',
   '/sw.js': 'sw',
   '/secret.json': '{}',
   '/_next/static/chunks/a.js': 'a',
@@ -324,7 +328,7 @@ describe('ServedRootCli.run', () => {
     expect(result).toEqual({
       code: 0,
       lines: [
-        'served root ready: 8 files, 0 retained release(s), 0 expired, 0 chunk path(s) pruned',
+        'served root ready: 12 files, 0 retained release(s), 0 expired, 0 chunk path(s) pruned',
       ],
     });
     expect(fs.existsSync(path.join(f.cwd, f.dest, 'sw.js'))).toBe(true);
@@ -411,7 +415,7 @@ describe('ServedRootCli.run', () => {
       expect(buildChain(f, [])).toEqual({
         code: 0,
         lines: [
-          'served root ready: 11 files, 3 retained release(s), 0 expired, 0 chunk path(s) pruned',
+          'served root ready: 15 files, 3 retained release(s), 0 expired, 0 chunk path(s) pruned',
         ],
       });
       expect(fs.existsSync(path.join(f.cwd, 'build/site-r4/_next/static/chunks/a.js'))).toBe(true);
@@ -422,7 +426,7 @@ describe('ServedRootCli.run', () => {
       expect(buildChain(f, ['--now', '2026-02-23T00:00:00Z'])).toEqual({
         code: 0,
         lines: [
-          'served root ready: 10 files, 2 retained release(s), 1 expired, 1 chunk path(s) pruned',
+          'served root ready: 14 files, 2 retained release(s), 1 expired, 1 chunk path(s) pruned',
         ],
       });
       expect(fs.existsSync(path.join(f.cwd, 'build/site-r4/_next/static/chunks/a.js'))).toBe(false);
@@ -466,7 +470,7 @@ describe('ServedRootCli.run', () => {
     expect(result).toEqual({
       code: 0,
       lines: [
-        'served root ready: 9 files, 1 retained release(s), 0 expired, 0 chunk path(s) pruned',
+        'served root ready: 13 files, 1 retained release(s), 0 expired, 0 chunk path(s) pruned',
       ],
     });
     expect(fs.existsSync(path.join(f.cwd, 'build/site2/_next/static/chunks/a.js'))).toBe(true);
@@ -592,7 +596,7 @@ describe('scripts/ci/build-served-root.mjs', () => {
     const f = fixture();
     const result = run(f.cwd, baseArguments(f));
     expect(result.status).toBe(0);
-    expect(result.stdout).toMatch(/^served root ready: 8 files, 0 retained release\(s\)/);
+    expect(result.stdout).toMatch(/^served root ready: 12 files, 0 retained release\(s\)/);
     expect(fs.existsSync(path.join(f.cwd, f.manifest))).toBe(true);
   });
 

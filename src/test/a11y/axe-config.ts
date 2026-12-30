@@ -64,7 +64,7 @@ export const FORCED_RULES: RuleObject = {
  * `link-in-text-block` is covered for real by the route-level scan, which drives
  * Chromium, Firefox and WebKit. `color-contrast` runs there too, but every node
  * it reports is dropped by the `*`-scoped route exception below, so SC 1.4.3 is
- * enforced at neither layer until #423 lands.
+ * enforced only for the content of the legal pages until #423 is fixed.
  */
 export const JSDOM_UNSUPPORTED_RULES: RuleObject = {
   'color-contrast': { enabled: false },
@@ -95,6 +95,12 @@ export interface A11yException {
    * failing node's selector chain, or `EXCEPTION_SCOPE_ANY` for every node.
    */
   readonly scope: string;
+  /**
+   * The landmark element the node has to stand in. axe shortens a selector to
+   * what is unique on the page, so a class alone does not say where a node is.
+   * A node without a known ancestry is never waived.
+   */
+  readonly within?: 'header' | 'footer';
   /** Which layer the waiver applies to. */
   readonly layer: A11yLayer;
   /**
@@ -107,6 +113,34 @@ export interface A11yException {
   readonly reason: string;
   /** GitHub issue tracking the accepted debt. */
   readonly trackingUrl: string;
+}
+
+const FOOTER_POLICY_LINK: string =
+  '.css-u137jx > .css-g2y7i2.MuiStack-root > .css-os97l6.MuiTypography-inherit';
+
+/**
+ * The shared chrome that fails contrast on the legal pages, spelled as axe
+ * reports it. The class names are hashes of the styles: a changed style gives
+ * another name, and the gate then fails until somebody looks at it again.
+ */
+const SHARED_CHROME: readonly Required<Pick<A11yException, 'scope' | 'within'>>[] = [
+  { scope: '.MuiButton-contained', within: 'header' },
+  { scope: `${FOOTER_POLICY_LINK}[href$="privacy"]`, within: 'footer' },
+  { scope: `${FOOTER_POLICY_LINK}[href$="terms"]`, within: 'footer' },
+];
+
+function legalPageException(node: (typeof SHARED_CHROME)[number]): A11yException {
+  return {
+    ...node,
+    ruleId: 'color-contrast',
+    layer: 'route',
+    routes: ['/privacy', '/terms', '/en/privacy', '/en/terms'],
+    reason:
+      'The shared header button and the two policy links of the footer, the same #423 debt ' +
+      'as above. Accepted by the owner on 2026-12-30 for these nodes only, so the content ' +
+      'of the legal pages stays checked. #423 is closed, but the colours are not fixed.',
+    trackingUrl: 'https://github.com/VilnaCRM-Org/website/issues/423',
+  };
 }
 
 /**
@@ -134,6 +168,7 @@ export const A11Y_EXCEPTIONS: readonly A11yException[] = [
       'the same token pairs, no node of its own — so it carries the same #423 debt.',
     trackingUrl: 'https://github.com/VilnaCRM-Org/website/issues/423',
   },
+  ...SHARED_CHROME.map(legalPageException),
 ];
 
 const TRACKING_URL_PATTERN = /^https:\/\/github\.com\/VilnaCRM-Org\/website\/issues\/\d+$/;
@@ -246,6 +281,16 @@ function matchesScope(selectorText: string, scope: string): boolean {
   );
 }
 
+function standsWithin(node: NodeResult, landmark: A11yException['within']): boolean {
+  if (landmark === undefined) {
+    return true;
+  }
+
+  const elements = flattenSelector(node.ancestry ?? []).flatMap(path => path.split(' > '));
+
+  return elements.some(element => element === landmark || element.startsWith(`${landmark}:`));
+}
+
 /** A component-level scan; component exceptions apply, route ones never do. */
 export interface ComponentScanContext {
   readonly layer: 'component';
@@ -292,7 +337,10 @@ export function filterAllowedViolations(
 
     const remainingNodes = violation.nodes.filter(node => {
       const selectorText = selectorTextOf(node);
-      return !applicable.some(exception => matchesScope(selectorText, exception.scope));
+      return !applicable.some(
+        exception =>
+          matchesScope(selectorText, exception.scope) && standsWithin(node, exception.within)
+      );
     });
 
     return remainingNodes.length === 0 ? [] : [{ ...violation, nodes: remainingNodes }];

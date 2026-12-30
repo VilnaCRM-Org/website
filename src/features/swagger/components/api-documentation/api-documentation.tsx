@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import SwaggerUI from 'swagger-ui-react';
 
 import { UiButton, UiTypography } from '@/components';
-import { useSignUpEnabled } from '@/hooks/use-sign-up-enabled';
+import { useRuntimeSwitch } from '@/hooks/use-runtime-switch';
 
 import useSwagger from '../../hooks/useSwagger';
 import { Loading } from '../loading';
@@ -62,7 +62,7 @@ function LoadError({
 function ApiDocumentation(): React.ReactElement {
   const { t } = useTranslation();
   const { swaggerContent, error, loading, retry } = useSwagger();
-  const signUpEnabled: boolean = useSignUpEnabled();
+  const requestsEnabled: boolean = useRuntimeSwitch('swaggerRequestsEnabled');
   const [retried, setRetried] = useState<boolean>(false);
 
   const handleRetry: () => void = (): void => {
@@ -80,9 +80,9 @@ function ApiDocumentation(): React.ReactElement {
       {swaggerContent ? (
         <SwaggerUI
           spec={swaggerContent}
-          plugins={signUpEnabled ? swaggerPlugins : [...swaggerPlugins, hideAuthorizePlugin]}
+          plugins={requestsEnabled ? swaggerPlugins : [...swaggerPlugins, hideAuthorizePlugin]}
           defaultModelsExpandDepth={-1}
-          supportedSubmitMethods={signUpEnabled ? SUBMIT_METHODS : []}
+          supportedSubmitMethods={requestsEnabled ? SUBMIT_METHODS : []}
         />
       ) : null}
     </Box>

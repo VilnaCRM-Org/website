@@ -20,6 +20,8 @@ RUNTIME_TRACE_PROPAGATION_TARGETS_ORIGIN         := $(origin RUNTIME_TRACE_PROPA
 RUNTIME_TRACE_PROPAGATION_TARGETS_EXPORTED_VALUE := $(value RUNTIME_TRACE_PROPAGATION_TARGETS)
 RUNTIME_SIGN_UP_ENABLED_ORIGIN           := $(origin RUNTIME_SIGN_UP_ENABLED)
 RUNTIME_SIGN_UP_ENABLED_EXPORTED_VALUE   := $(value RUNTIME_SIGN_UP_ENABLED)
+RUNTIME_SWAGGER_REQUESTS_ENABLED_ORIGIN := $(origin RUNTIME_SWAGGER_REQUESTS_ENABLED)
+RUNTIME_SWAGGER_REQUESTS_ENABLED_EXPORTED_VALUE := $(value RUNTIME_SWAGGER_REQUESTS_ENABLED)
 RUNTIME_FLAGS_URL_ORIGIN                 := $(origin RUNTIME_FLAGS_URL)
 RUNTIME_FLAGS_URL_EXPORTED_VALUE         := $(value RUNTIME_FLAGS_URL)
 RUNTIME_ENVIRONMENT_ORIGIN               := $(origin RUNTIME_ENVIRONMENT)
@@ -59,6 +61,9 @@ RUNTIME_TRACE_PROPAGATION_TARGETS := $(RUNTIME_TRACE_PROPAGATION_TARGETS_EXPORTE
 endif
 ifneq (,$(filter environment%,$(RUNTIME_SIGN_UP_ENABLED_ORIGIN)))
 RUNTIME_SIGN_UP_ENABLED := $(RUNTIME_SIGN_UP_ENABLED_EXPORTED_VALUE)
+endif
+ifneq (,$(filter environment%,$(RUNTIME_SWAGGER_REQUESTS_ENABLED_ORIGIN)))
+RUNTIME_SWAGGER_REQUESTS_ENABLED := $(RUNTIME_SWAGGER_REQUESTS_ENABLED_EXPORTED_VALUE)
 endif
 ifneq (,$(filter environment%,$(RUNTIME_FLAGS_URL_ORIGIN)))
 RUNTIME_FLAGS_URL := $(RUNTIME_FLAGS_URL_EXPORTED_VALUE)
@@ -966,7 +971,7 @@ stop-serving: ## Stop the local static server and its edge (S19.3) — host-only
 test-serving: ## Run the live-server regression spec against the local static server and edge (S19.3) — host-only (needs host node_modules and Playwright)
 	env SERVING_DIRECT_URL="$(SERVING_DIRECT_URL)" SERVING_EDGE_URL="$(SERVING_EDGE_URL)" SERVING_SITE_ROOT="$(SERVING_SITE)" $(PLAYWRIGHT_BIN) test $(TEST_DIR_SERVING) --project=serving
 
-.PHONY: build-suite-images save-suite-images load-suite-images build-image test-image test-chart lint lint-api-versions lint-headers lint-headers-live lint-docker-policy lint-security-txt lint-placeholders lint-env-domains lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
+.PHONY: build-suite-images save-suite-images load-suite-images build-image test-image test-chart lint lint-api-versions lint-headers lint-headers-live lint-docker-policy lint-security-txt lint-placeholders lint-legal-facts lint-env-domains lint-prod-guardrails lint-pins lint-workflow-pins lint-runtime-config render-runtime-config lint-serving-config
 
 # The user-service inventory invariant (issue #381, F4): every consumer of the
 # upstream contracts — the GraphQL schema behind the Apollo mock and the OpenAPI
@@ -1046,6 +1051,11 @@ lint-security-txt: ## Validate the published RFC 9116 security.txt (fields + Exp
 # token list in scripts/ci/check-placeholders.sh.
 lint-placeholders: ## Fail on template placeholder tokens in the shipped sources, env files and README (issue #327)
 	@bash scripts/ci/check-placeholders.sh
+
+# Not a member of `lint`: only the owner can fill a gap in the facts, and a gap must not stop the Git
+# hooks of everybody. static-testing.yml runs it on every pull request.
+lint-legal-facts: ## Fail while a fact about the operator is missing from the privacy policy or the terms (host-only; a step of static-testing.yml)
+	@node scripts/ci/check-legal-facts.mjs
 
 # One image serves every environment, so src/, pages/, public/ and deploy/ may name an environment's
 # domain only where the reasoned list in the script says so. Host-only and dependency-free, like
@@ -1133,6 +1143,7 @@ render-runtime-config: ## Render the runtime-config data block into RUNTIME_CONF
 		RUNTIME_ANALYTICS_ID="$$RUNTIME_ANALYTICS_ID" \
 		RUNTIME_TRACE_PROPAGATION_TARGETS="$$RUNTIME_TRACE_PROPAGATION_TARGETS" \
 		RUNTIME_SIGN_UP_ENABLED="$$RUNTIME_SIGN_UP_ENABLED" \
+		RUNTIME_SWAGGER_REQUESTS_ENABLED="$$RUNTIME_SWAGGER_REQUESTS_ENABLED" \
 		RUNTIME_FLAGS_URL="$$RUNTIME_FLAGS_URL" \
 		RUNTIME_ENVIRONMENT="$$RUNTIME_ENVIRONMENT" \
 		node scripts/render-runtime-config.mjs "$$OUT_DIR" "$$RUNTIME_CONFIG_TARGET_DIR"

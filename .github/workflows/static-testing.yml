@@ -66,6 +66,12 @@ jobs:
         with:
           node-version-file: '.nvmrc'
 
+      # Not a part of `make lint`: a gap that only the owner can fill must stop a release, and it must
+      # not stop the Git hooks of everybody (src/features/legal/README.md).
+      - name: Check that the legal pages name the operator
+        if: ${{ !cancelled() }}
+        run: make lint-legal-facts
+
       - name: Start the dev container
         if: ${{ !cancelled() }}
         uses: ./.github/actions/dev-container

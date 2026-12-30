@@ -34,8 +34,8 @@ Do not start until every line is true. "Owner" is the platform owner.
 Two things can be checked on prod only, at launch step 18, before the apex moves:
 
 - `curl -sI https://www.vilnacrm.com/` has no `x-robots-tag`, so search engines may list the site.
-- `/layout/runtime-config.js` holds no `signUpEnabled`, so the sign-up form stays closed. The chart
-  refuses the key.
+- `/layout/runtime-config.js` names `https://api.vilnacrm.com/api/graphql`. When it also holds
+  `signUpEnabled` with `true`, the API must be public before the page is.
 
 Missing chunks: ask twice for a script that does not exist.
 

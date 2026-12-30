@@ -3,6 +3,7 @@ import { fireEvent, waitFor } from '@testing-library/react';
 import { t } from 'i18next';
 import { AriaRole } from 'react';
 
+import { LEGAL_VERSIONS } from '@/config/legal';
 import {
   ClientErrorMessages,
   getClientErrorMessages,
@@ -183,6 +184,7 @@ describe('AuthLayout', () => {
       expect(input.email).toBe(testEmail.toLowerCase());
       expect(input.password).toBe(testPassword);
       expect(input.clientMutationId).toBe('132');
+      expect(input).toHaveProperty('acceptedPrivacyVersion', LEGAL_VERSIONS.privacy);
     });
   });
   it('shows loading spinner during registration and hides it after completion', async () => {
@@ -505,6 +507,7 @@ describe('AuthLayoutWithNotification', () => {
             initials: testInitials,
             password: testPassword,
             clientMutationId: '132',
+            acceptedPrivacyVersion: LEGAL_VERSIONS.privacy,
           },
         },
       },

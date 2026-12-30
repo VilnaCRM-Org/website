@@ -3,5 +3,6 @@
   "graphqlApiUrl": "https://api.vilnacrm.com/api/graphql",
   "sentryDsn": "",
   "sentryTracesSampleRate": "",
-  "tracePropagationTargets": []
+  "tracePropagationTargets": [],
+  "signUpEnabled": true
 }

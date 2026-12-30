@@ -41,6 +41,11 @@ function reasonOf(run: () => void): string | undefined {
 }
 
 describe('createUser input handling (mock reference pattern)', () => {
+  it('accepts the version of the privacy policy that the form sends', () => {
+    const input: CreateUserInput = { ...validInput, acceptedPrivacyVersion: '2026-12-30' };
+    expect(() => assertOnlyAllowedProperties(input)).not.toThrow();
+  });
+
   describe('buildNewUser — server-owned identity', () => {
     it('generates the primary key server-side and never from clientMutationId', () => {
       const user = buildNewUser(validInput);
@@ -72,12 +77,13 @@ describe('createUser input handling (mock reference pattern)', () => {
   });
 
   describe('assertOnlyAllowedProperties — mass assignment', () => {
-    it('accepts exactly the properties the pinned schema declares', () => {
+    it('accepts exactly the properties of the pinned schema and the consent', () => {
       expect(CREATE_USER_ALLOWED_PROPERTIES).toEqual([
         'email',
         'initials',
         'password',
         'clientMutationId',
+        'acceptedPrivacyVersion',
       ]);
       expect(() => assertOnlyAllowedProperties({ ...validInput })).not.toThrow();
     });

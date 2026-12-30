@@ -193,6 +193,7 @@ describe('integration: AuthLayout', () => {
     // Exact key set, not just the expected fields: `ConfirmPassword` is a
     // client-side typo guard and must never reach the server (#382 F4).
     expect(Object.keys(input).sort()).toEqual([
+      'acceptedPrivacyVersion',
       'clientMutationId',
       'email',
       'initials',

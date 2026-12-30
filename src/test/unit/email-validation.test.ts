@@ -29,6 +29,37 @@ describe('Email Tests', () => {
     });
   });
 
+  // The rules of NormalizedEmail in user-service.
+  describe('addresses that user-service refuses', () => {
+    const label = (length: number): string => 'a'.repeat(length);
+
+    it.each([
+      ['a Cyrillic local part', 'пошта@example.com'],
+      ['a Cyrillic domain', 'user@пошта.укр'],
+      ['two at signs', 'user@one@example.com'],
+      ['an empty label', 'user@example..com'],
+      ['a label that starts with a hyphen', 'user@-example.com'],
+      ['a label that ends with a hyphen', 'user@example-.com'],
+      ['a last label that ends with a hyphen', 'user@example.com-'],
+      ['a quoted local part', '"user"@example.com'],
+      ['a label of 64 characters', `user@${label(64)}.com`],
+      ['a last label of 64 characters', `user@example.${label(64)}`],
+      ['256 characters', `${label(244)}@example.com`],
+    ])('refuses %s', (_name: string, email: string) => {
+      expect(validateEmail(email)).toBe(emailInvalidError);
+    });
+
+    it.each([
+      ['every symbol of a local part', "a.!#$%&'*+/=?^_`{|}~-b@example.com"],
+      ['capitals', 'User@Example.COM'],
+      ['a label of one character', 'user@a.b'],
+      ['labels of 63 characters', `user@${label(63)}.${label(63)}`],
+      ['255 characters', `${label(243)}@example.com`],
+    ])('accepts %s', (_name: string, email: string) => {
+      expect(validateEmail(email)).toBe(true);
+    });
+  });
+
   describe('validateEmail', () => {
     it('should return localized error message when email is an empty string', () => {
       expect(validateEmail('')).toBe(emailStepError);

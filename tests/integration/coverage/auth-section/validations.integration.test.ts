@@ -82,7 +82,11 @@ describe('integration: AuthSection validators', () => {
 
     it('returns the lowercase error when no lowercase letter present (#382 F4)', () => {
       expect(validatePassword('PASSWORD1')).toBe(passwordLowercaseError);
-      expect(validatePassword('ПАРОЛЬ123')).toBe(passwordLowercaseError);
+      expect(validatePassword('AПАРОЛЬ123')).toBe(passwordLowercaseError);
+    });
+
+    it('asks for a Latin capital, as user-service does', () => {
+      expect(validatePassword('Пароль123')).toBe(passwordUppercaseError);
     });
   });
 

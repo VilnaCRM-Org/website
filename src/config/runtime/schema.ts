@@ -35,6 +35,7 @@ export const runtimeConfigSchema = z.object({
   }),
   tracePropagationTargets: z.array(credentialEndpoint()),
   signUpEnabled: z.boolean(),
+  swaggerRequestsEnabled: z.boolean(),
   flagsUrl: optionalEndpoint(),
 });
 

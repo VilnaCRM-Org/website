@@ -72,8 +72,21 @@ describe('validatePassword', () => {
     expect(validatePassword(noLowercasePassword)).toBe(passwordLowercaseError);
   });
 
-  it('applies the case rules to non-Latin alphabets', () => {
-    expect(validatePassword(cyrillicPassword)).toBe(true);
-    expect(validatePassword(cyrillicNoLowercase)).toBe(passwordLowercaseError);
+  // user-service counts A-Z only, so a Cyrillic capital alone would be refused after the submit.
+  it('asks for a Latin capital, as user-service does', () => {
+    expect(validatePassword(cyrillicPassword)).toBe(passwordUppercaseError);
+    expect(validatePassword(`Z${cyrillicPassword}`)).toBe(true);
+    expect(validatePassword(`A${cyrillicPassword}`)).toBe(true);
+  });
+
+  it('accepts a lowercase letter of any alphabet', () => {
+    expect(validatePassword('Aпароль1')).toBe(true);
+    expect(validatePassword(`A${cyrillicNoLowercase}`)).toBe(passwordLowercaseError);
+  });
+
+  it('counts characters, not UTF-16 units, as user-service does', () => {
+    expect(validatePassword('Aa1😀😀😀😀')).toBe(passwordLengthError);
+    expect(validatePassword(`Aa1${'😀'.repeat(61)}`)).toBe(true);
+    expect(validatePassword(`Aa1${'😀'.repeat(62)}`)).toBe(passwordLengthError);
   });
 });

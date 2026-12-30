@@ -1,0 +1,10 @@
+{
+  "legalName": {
+    "uk": "фізична особа-підприємець Yaroslav Kravtsov",
+    "en": "individual entrepreneur Yaroslav Kravtsov"
+  },
+  "country": { "uk": "Грузія", "en": "Georgia" },
+  "postalAddress": { "uk": "", "en": "" },
+  "lowestAge": { "uk": "18", "en": "18" },
+  "law": { "uk": "право Грузії", "en": "the law of Georgia" }
+}

@@ -157,7 +157,7 @@ describe('the policy is held to the allow-lists of production', () => {
     expect([...policy.directories].sort()).toEqual(['_next', 'en', 'images', 'layout']);
   });
 
-  test('files are the fourteen exact paths', () => {
+  test('files are the sixteen exact paths', () => {
     expect([...policy.files].sort()).toEqual([
       '/.well-known/security.txt',
       '/404.html',
@@ -165,12 +165,14 @@ describe('the policy is held to the allow-lists of production', () => {
       '/favicon.svg',
       '/index.html',
       '/offline.html',
+      '/privacy.html',
       '/robots.txt',
       '/sitemap.xml',
       '/supportUkraine.svg',
       '/sw.js',
       '/swagger-schema.json',
       '/swagger.html',
+      '/terms.html',
       '/vercel.svg',
       '/version.json',
     ]);
@@ -245,15 +247,23 @@ describe('the rewrite table', () => {
   const policy = new ServingPolicy(rawPolicy);
   const table = new RewriteTable(rawRoutes, policy);
 
-  test('route rewrites are these seven, in order', () => {
+  test('route rewrites are these fifteen, in order', () => {
     expect(table.routes.map(entry => [entry.source, entry.destination])).toEqual([
       ['/', '/index.html'],
       ['/en', '/en.html'],
       ['/en/', '/en.html'],
       ['/en/docs/api', '/en/docs/api.html'],
       ['/en/docs/api/', '/en/docs/api.html'],
+      ['/en/privacy', '/en/privacy.html'],
+      ['/en/privacy/', '/en/privacy.html'],
+      ['/en/terms', '/en/terms.html'],
+      ['/en/terms/', '/en/terms.html'],
+      ['/privacy', '/privacy.html'],
+      ['/privacy/', '/privacy.html'],
       ['/swagger', '/swagger.html'],
       ['/swagger/', '/swagger.html'],
+      ['/terms', '/terms.html'],
+      ['/terms/', '/terms.html'],
     ]);
   });
 
@@ -487,7 +497,7 @@ describe('the generated TOML', () => {
           `[[advanced.rewrites]]\nsource = "${entry.source}"\ndestination = "${entry.destination}"`
       );
     expect(toml).toContain(blocks.join('\n\n'));
-    expect(toml.match(/\[\[advanced\.rewrites\]\]/g)).toHaveLength(13);
+    expect(toml.match(/\[\[advanced\.rewrites\]\]/g)).toHaveLength(21);
   });
 
   test('emits the header rules with title-cased names after the rewrites', () => {

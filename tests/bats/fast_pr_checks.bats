@@ -103,7 +103,7 @@ last_run_step() {
   workflow_json static-testing.yml >"$doc"
 
   run jq -r '[.jobs.static.steps[].run // empty | select(startswith("make "))] | join("|")' "$doc"
-  [ "$output" = 'make lint-metrics|make -k lint' ]
+  [ "$output" = 'make lint-metrics|make lint-legal-facts|make -k lint' ]
   # Only the signature step may be skipped; tests/bats/ui_toolkit_signature.bats says when.
   run jq -r '[.jobs.static.steps[2:][] | select(.uses // "" | contains("/verify-release@") | not) | .if]
     | unique | join("|")' "$doc"

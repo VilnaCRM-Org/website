@@ -5,6 +5,7 @@ import { ApolloServer, BaseContext } from '@apollo/server';
 import { startStandaloneServer } from '@apollo/server/standalone';
 import type { GraphQLFormattedError } from 'graphql';
 
+import { CONSENT_EXTENSION } from '../../../docker/apollo-server/consent-extension';
 import { createFormatError } from '../../../docker/apollo-server/error-formatting';
 import {
   QueryGuardLimits,
@@ -75,7 +76,7 @@ export async function startMockServer(options: MockServerOptions = {}): Promise<
   };
 
   const server: ApolloServer<BaseContext> = new ApolloServer<BaseContext>({
-    typeDefs: readPinnedSchema(),
+    typeDefs: [readPinnedSchema(), CONSENT_EXTENSION],
     resolvers: options.resolverOverrides ?? resolvers,
     csrfPrevention: {
       requestHeaders: ['Apollo-Require-Preflight', 'X-Apollo-Operation-Name'],

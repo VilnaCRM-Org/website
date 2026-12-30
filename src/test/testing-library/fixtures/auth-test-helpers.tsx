@@ -2,6 +2,7 @@ import { TypedDocumentNode } from '@apollo/client';
 import { MockedResponse } from '@apollo/client/testing';
 import { RenderResult } from '@testing-library/react';
 
+import { LEGAL_VERSIONS } from '@/config/legal';
 import { CreateUserInput } from '@/test/apollo-server/types';
 import { testEmail, testInitials, testPassword } from '@/test/testing-library/constants';
 import { ServerError } from '@/test/testing-library/fixtures/errors';
@@ -70,6 +71,7 @@ const createTestInput: CreateTestInputFn = (overrides = {}) => ({
   initials: testInitials,
   password: testPassword,
   clientMutationId: '132',
+  acceptedPrivacyVersion: LEGAL_VERSIONS.privacy,
   ...overrides,
 });
 

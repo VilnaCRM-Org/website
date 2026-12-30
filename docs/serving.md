@@ -430,8 +430,8 @@ either server and the visual baselines stay valid:
   this file, because the server would send that copy instead of the mounted file (Q8).
 
 A second container of the same image, `web-launch` (`http://web-launch:8080`, on the host
-`http://127.0.0.1:3003`), runs with the settings that prod starts with, so with sign-up closed.
-`src/test/e2e/sign-up-closed.spec.ts` opens it, and Lighthouse audits it. The settings are in
+`http://127.0.0.1:3003`), runs with the settings of prod: sign-up open, requests of `/swagger` off.
+`src/test/e2e/sign-up-open.spec.ts` opens it, and Lighthouse audits it. The settings are in
 `src/test/e2e/fixtures/launch-runtime-config.json`; a unit test compares them with
 `deploy/chart/values-prod.yaml`, and a bats case compares the mounted script with the one that the
 chart tests expect from the template. `src/test/e2e/runtime-config.spec.ts` still renders its two
@@ -502,7 +502,7 @@ which suites pass on the deployed site.
 These stay on the local image: the visual suite, whose baselines show the open sign-up form and a
 schema with the address of the mock, and every spec that uses the form, a mock or the API. So do two
 Swagger tests, `should display main Swagger UI components` and `should handle authorization modal`:
-they need the authorize button, and the page hides it while sign-up is closed, as it is on test.
+they need the authorize button, and the page hides it while requests are off, as they are on test.
 
 #### The content check
 

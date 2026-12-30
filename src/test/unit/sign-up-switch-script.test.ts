@@ -43,6 +43,7 @@ const FULL = {
   analyticsId: '',
   tracePropagationTargets: [],
   signUpEnabled: true,
+  swaggerRequestsEnabled: true,
   flagsUrl: '',
 };
 

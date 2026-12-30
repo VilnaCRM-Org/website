@@ -31,6 +31,8 @@ function createMockCombinedGraphQLErrors(
   };
 }
 
+const EMAIL_TAKEN = 'EMAIL_ALREADY_REGISTERED';
+
 type StatusCode = Pick<ServerErrorShape, 'statusCode'>;
 
 describe('Error Handling', () => {
@@ -134,14 +136,36 @@ describe('Error Handling', () => {
       expect(handleNetworkError(error)).toBe(messages[CLIENT_ERROR_KEYS.WENT_WRONG]);
     });
 
-    it('should return server error for 502 status', () => {
-      const error: StatusCode = { statusCode: 502 };
-      expect(handleNetworkError(error)).toBe(messages[CLIENT_ERROR_KEYS.SERVER_ERROR]);
+    it.each([502, 503, 504])('says that the server is not responding for %i', statusCode => {
+      expect(handleNetworkError({ statusCode })).toBe(messages[CLIENT_ERROR_KEYS.UNAVAILABLE]);
     });
 
-    it('should return server error for 504 status', () => {
-      const error: StatusCode = { statusCode: 504 };
-      expect(handleNetworkError(error)).toBe(messages[CLIENT_ERROR_KEYS.SERVER_ERROR]);
+    it.each([500, 501, 505])('keeps the server error for its neighbour %i', statusCode => {
+      expect(handleNetworkError({ statusCode })).toBe(messages[CLIENT_ERROR_KEYS.SERVER_ERROR]);
+    });
+
+    it('asks to wait for 429, and not for its neighbours', () => {
+      const limited = messages[CLIENT_ERROR_KEYS.TOO_MANY_REQUESTS];
+
+      expect(handleNetworkError({ statusCode: 429 })).toBe(limited);
+      expect(handleNetworkError({ statusCode: 428 })).not.toBe(limited);
+      expect(handleNetworkError({ statusCode: 430 })).not.toBe(limited);
+    });
+
+    it('asks to check the entries for 422, and not for its neighbours', () => {
+      const refused = messages[CLIENT_ERROR_KEYS.INVALID_INPUT];
+
+      expect(handleNetworkError({ statusCode: 422 })).toBe(refused);
+      expect(handleNetworkError({ statusCode: 421 })).not.toBe(refused);
+      expect(handleNetworkError({ statusCode: 423 })).not.toBe(refused);
+    });
+
+    it.each([
+      ['Chrome', 'Failed to fetch'],
+      ['Firefox', 'NetworkError when attempting to fetch resource.'],
+      ['Safari', 'Load failed'],
+    ])('knows the message of %s for a server that cannot be reached', (_browser, message) => {
+      expect(handleNetworkError({ message })).toBe(messages[CLIENT_ERROR_KEYS.NETWORK]);
     });
 
     it('should return "went wrong" error for undefined statusCode', () => {
@@ -192,6 +216,19 @@ describe('Error Handling', () => {
       expect(handleApolloError(props)).toBe(messages[CLIENT_ERROR_KEYS.UNAUTHORIZED]);
     });
 
+    it('asks to check the entries when user-service refuses one of them', () => {
+      const graphQLError: GraphQLFormattedError = {
+        message: 'password: refused',
+        extensions: {
+          code: 'VALIDATION_FAILED',
+          status: 422,
+          violations: [{ path: 'password', message: 'refused', code: null }],
+        },
+      };
+      const error = createMockCombinedGraphQLErrors([graphQLError]);
+      expect(handleApolloError({ error })).toBe(messages[CLIENT_ERROR_KEYS.INVALID_INPUT]);
+    });
+
     it('should handle graphQLErrors with statusCode', () => {
       const graphQLError: GraphQLFormattedError = {
         message: 'Server Error',
@@ -227,6 +264,80 @@ describe('Error Handling', () => {
       expect(result).toBe(messages[CLIENT_ERROR_KEYS.WENT_WRONG]);
       expect(result).not.toContain('Error 1');
       expect(result).not.toContain('Error 2');
+    });
+
+    // The answers of user-service: `extensions.status` is its status, never `statusCode`.
+    it.each([
+      [
+        'a violation of the address',
+        {
+          code: 'VALIDATION_FAILED',
+          status: 422,
+          violations: [
+            { path: 'initials', code: null },
+            { path: 'email', code: EMAIL_TAKEN },
+          ],
+        },
+      ],
+      ['a conflict', { code: EMAIL_TAKEN, status: 409 }],
+    ])('says that the address is registered for %s', (_label, extensions) => {
+      const taken = createMockCombinedGraphQLErrors([
+        { message: 'secret@example.com is taken', extensions },
+      ]);
+
+      const result = handleApolloError({ error: taken });
+
+      expect(result).toBe(messages[CLIENT_ERROR_KEYS.EMAIL_TAKEN]);
+      expect(result).not.toContain('secret@example.com');
+    });
+
+    it.each([
+      ['SIGNUP_DAILY_LIMIT_REACHED', CLIENT_ERROR_KEYS.DAILY_LIMIT],
+      ['SIGNUP_RECIPIENT_LIMIT_REACHED', CLIENT_ERROR_KEYS.RECIPIENT_LIMIT],
+      ['SIGNUP_CLIENT_LIMIT_REACHED', CLIENT_ERROR_KEYS.CLIENT_LIMIT],
+    ])('has an own message for the limit %s', (code, key) => {
+      const limited = createMockCombinedGraphQLErrors([
+        { message: 'secret detail', extensions: { code, status: 429 } },
+      ]);
+
+      expect(handleApolloError({ error: limited })).toBe(messages[key]);
+    });
+
+    it('asks for a reload when the version of the privacy text is unknown', () => {
+      const violations = [{ path: 'acceptedPrivacyVersion', code: 'PRIVACY_VERSION_UNKNOWN' }];
+      const error = createMockCombinedGraphQLErrors([
+        { message: 'refused', extensions: { code: 'VALIDATION_FAILED', status: 422, violations } },
+      ]);
+
+      expect(handleApolloError({ error })).toBe(messages[CLIENT_ERROR_KEYS.PRIVACY_OUTDATED]);
+    });
+
+    it.each([
+      ['no violations', { code: 'VALIDATION_FAILED' }],
+      ['an empty list', { violations: [] }],
+      ['another violation', { violations: [{ path: 'email', code: 'other' }] }],
+      ['a list with no objects', { violations: [null, undefined, EMAIL_TAKEN] }],
+      ['violations that are no list', { violations: { code: EMAIL_TAKEN } }],
+    ])('does not call the address registered for %s', (_label, extensions) => {
+      const error = createMockCombinedGraphQLErrors([{ message: 'refused', extensions }]);
+
+      expect(handleApolloError({ error })).toBe(messages[CLIENT_ERROR_KEYS.WENT_WRONG]);
+    });
+
+    it.each([
+      [429, CLIENT_ERROR_KEYS.TOO_MANY_REQUESTS],
+      [500, CLIENT_ERROR_KEYS.SERVER_ERROR],
+      [503, CLIENT_ERROR_KEYS.UNAVAILABLE],
+    ])('reads the status %i of a GraphQL error of user-service', (status, key) => {
+      const error = createMockCombinedGraphQLErrors([{ message: 'x', extensions: { status } }]);
+
+      expect(handleApolloError({ error })).toBe(messages[key]);
+    });
+
+    it('says that the server is not responding when the time limit ends the request', () => {
+      const error = new DOMException('signal timed out', 'TimeoutError');
+
+      expect(handleApolloError({ error })).toBe(messages[CLIENT_ERROR_KEYS.UNAVAILABLE]);
     });
 
     it('does not leak an account-enumeration signal from an unmapped server error', () => {

@@ -962,15 +962,27 @@ describe('ServedRoutes', () => {
       '/en/',
       '/en/docs/api',
       '/en/docs/api/',
+      '/en/privacy',
+      '/en/privacy/',
+      '/en/terms',
+      '/en/terms/',
+      '/privacy',
+      '/privacy/',
       '/swagger',
       '/swagger/',
+      '/terms',
+      '/terms/',
     ]);
     expect(served.targets).toEqual([
       '/en.html',
       '/en/docs/api.html',
+      '/en/privacy.html',
+      '/en/terms.html',
       '/index.html',
       '/offline.html',
+      '/privacy.html',
       '/swagger.html',
+      '/terms.html',
     ]);
   });
 
@@ -1048,6 +1060,10 @@ describe('ListingVerifier', () => {
     '/swagger.html',
     '/404.html',
     '/en/docs/api.html',
+    '/en/privacy.html',
+    '/en/terms.html',
+    '/privacy.html',
+    '/terms.html',
     '/sw.js',
     chunk('current'),
   ];
@@ -1184,7 +1200,11 @@ describe('ListingVerifier', () => {
     expect(verify({ routeTargets: [] })).toEqual([
       'served document /en.html is neither a route target nor denied at /en',
       'served document /en/docs/api.html is neither a route target nor denied at /en/docs/api',
+      'served document /en/privacy.html is neither a route target nor denied at /en/privacy',
+      'served document /en/terms.html is neither a route target nor denied at /en/terms',
+      'served document /privacy.html is neither a route target nor denied at /privacy',
       'served document /swagger.html is neither a route target nor denied at /swagger',
+      'served document /terms.html is neither a route target nor denied at /terms',
     ]);
   });
 
@@ -1293,6 +1313,10 @@ const PAGES: Record<string, string> = {
   '/swagger.html': '<html>swagger',
   '/404.html': '<html>404',
   '/en/docs/api.html': '<html>api',
+  '/privacy.html': '<html>privacy',
+  '/terms.html': '<html>terms',
+  '/en/privacy.html': '<html>en privacy',
+  '/en/terms.html': '<html>en terms',
 };
 
 const OTHER_ALLOWED: Record<string, string> = {

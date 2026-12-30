@@ -3,4 +3,5 @@ export type SignUpInput = {
   email: string;
   password: string;
   clientMutationId: string;
+  acceptedPrivacyVersion: string;
 };

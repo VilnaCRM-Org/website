@@ -1,31 +1,29 @@
 import React from 'react';
 import { Controller } from 'react-hook-form';
-import { Trans } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 
 import { UiCheckbox, UiLink, UiTypography } from '@/components';
-import { env } from '@/config/env';
+import { legalPath } from '@/config/legal';
 
 import styles from './styles';
 import { AuthFormProps } from './types';
 
 function PolicyConsentText(): React.ReactElement {
+  const { i18n } = useTranslation();
+
   return (
     <UiTypography variant="medium14" sx={styles.privacyText}>
       <Trans i18nKey="sign_up.form.confidential_text.fullText">
         I have read and accept the
         <UiLink
-          href={env.NEXT_PUBLIC_VILNACRM_PRIVACY_POLICY_URL}
+          href={legalPath('privacy', i18n.language)}
           target="_blank"
           rel="noopener noreferrer"
         >
           Privacy Policy
         </UiLink>
         and the
-        <UiLink
-          href={env.NEXT_PUBLIC_VILNACRM_USE_POLICY_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
+        <UiLink href={legalPath('terms', i18n.language)} target="_blank" rel="noopener noreferrer">
           Usage Policy
         </UiLink>
         of the VilnaCRM Service

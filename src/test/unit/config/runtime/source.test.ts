@@ -10,6 +10,7 @@ const REAL_CONFIG: RuntimeConfig = {
   analyticsId: 'G-ABC123',
   tracePropagationTargets: ['https://api.example.com'],
   signUpEnabled: true,
+  swaggerRequestsEnabled: true,
   flagsUrl: '',
 };
 
