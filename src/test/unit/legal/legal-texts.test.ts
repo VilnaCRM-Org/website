@@ -1,4 +1,8 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { load } from 'js-yaml';
 
 import { LEGAL_VERSIONS, LegalDocument, legalAlternates, legalPath } from '../../../config/legal';
 import { LEGAL_TEXTS, OPERATOR_FACTS } from '../../../features/legal/constants';
@@ -71,6 +75,23 @@ describe('the legal texts', () => {
       expect(new Set(lines).size).toBe(lines.length);
       expect(JSON.stringify(text)).not.toMatch(/\{\w+\}/);
     });
+  });
+});
+
+/** The policy says that the site does not use Google Analytics, so no environment may turn it on. */
+describe('Google Analytics', () => {
+  it.each([
+    ['uk', 'Ми не користуємося Google Analytics.'],
+    ['en', 'We do not use Google Analytics.'],
+  ] as const)('is ruled out by the %s policy', (language, sentence) => {
+    expect(JSON.stringify(LEGAL_TEXTS.privacy[language])).toContain(sentence);
+  });
+
+  it.each(['test', 'prod'])('has no id in the %s values', environment => {
+    const file = resolve(process.cwd(), `deploy/chart/values-${environment}.yaml`);
+    const values = load(readFileSync(file, 'utf8')) as { runtimeConfig: { analyticsId: string } };
+
+    expect(values.runtimeConfig.analyticsId).toBe('');
   });
 });
 

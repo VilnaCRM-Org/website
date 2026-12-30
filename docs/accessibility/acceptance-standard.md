@@ -266,7 +266,7 @@ exception must be deleted in the same change that fixes its underlying defect.
 
 The older pages are `/`, `/en`, `/swagger`, `/en/docs/api` and `/offline`. The legal pages are
 `/privacy`, `/terms`, `/en/privacy` and `/en/terms`; there only the header button and the two
-policy links of the footer are waived.
+policy links of the footer are waived, and only inside the `header` and `footer` elements.
 
 The exact scope is in `A11Y_EXCEPTIONS`. The owner accepted the second row on 2026-12-30; the
 content of the legal pages stays checked. #423 is closed, but its colours are not fixed, so it has

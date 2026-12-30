@@ -95,6 +95,12 @@ export interface A11yException {
    * failing node's selector chain, or `EXCEPTION_SCOPE_ANY` for every node.
    */
   readonly scope: string;
+  /**
+   * The landmark element the node has to stand in. axe shortens a selector to
+   * what is unique on the page, so a class alone does not say where a node is.
+   * A node without a known ancestry is never waived.
+   */
+  readonly within?: 'header' | 'footer';
   /** Which layer the waiver applies to. */
   readonly layer: A11yLayer;
   /**
@@ -117,16 +123,16 @@ const FOOTER_POLICY_LINK: string =
  * reports it. The class names are hashes of the styles: a changed style gives
  * another name, and the gate then fails until somebody looks at it again.
  */
-const SHARED_CHROME_SELECTORS: readonly string[] = [
-  '.MuiButton-contained',
-  `${FOOTER_POLICY_LINK}[href$="privacy"]`,
-  `${FOOTER_POLICY_LINK}[href$="terms"]`,
+const SHARED_CHROME: readonly Required<Pick<A11yException, 'scope' | 'within'>>[] = [
+  { scope: '.MuiButton-contained', within: 'header' },
+  { scope: `${FOOTER_POLICY_LINK}[href$="privacy"]`, within: 'footer' },
+  { scope: `${FOOTER_POLICY_LINK}[href$="terms"]`, within: 'footer' },
 ];
 
-function legalPageException(scope: string): A11yException {
+function legalPageException(node: (typeof SHARED_CHROME)[number]): A11yException {
   return {
+    ...node,
     ruleId: 'color-contrast',
-    scope,
     layer: 'route',
     routes: ['/privacy', '/terms', '/en/privacy', '/en/terms'],
     reason:
@@ -162,7 +168,7 @@ export const A11Y_EXCEPTIONS: readonly A11yException[] = [
       'the same token pairs, no node of its own — so it carries the same #423 debt.',
     trackingUrl: 'https://github.com/VilnaCRM-Org/website/issues/423',
   },
-  ...SHARED_CHROME_SELECTORS.map(legalPageException),
+  ...SHARED_CHROME.map(legalPageException),
 ];
 
 const TRACKING_URL_PATTERN = /^https:\/\/github\.com\/VilnaCRM-Org\/website\/issues\/\d+$/;
@@ -275,6 +281,16 @@ function matchesScope(selectorText: string, scope: string): boolean {
   );
 }
 
+function standsWithin(node: NodeResult, landmark: A11yException['within']): boolean {
+  if (landmark === undefined) {
+    return true;
+  }
+
+  const elements = flattenSelector(node.ancestry ?? []).flatMap(path => path.split(' > '));
+
+  return elements.some(element => element === landmark || element.startsWith(`${landmark}:`));
+}
+
 /** A component-level scan; component exceptions apply, route ones never do. */
 export interface ComponentScanContext {
   readonly layer: 'component';
@@ -321,7 +337,10 @@ export function filterAllowedViolations(
 
     const remainingNodes = violation.nodes.filter(node => {
       const selectorText = selectorTextOf(node);
-      return !applicable.some(exception => matchesScope(selectorText, exception.scope));
+      return !applicable.some(
+        exception =>
+          matchesScope(selectorText, exception.scope) && standsWithin(node, exception.within)
+      );
     });
 
     return remainingNodes.length === 0 ? [] : [{ ...violation, nodes: remainingNodes }];

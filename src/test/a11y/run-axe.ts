@@ -64,6 +64,7 @@ export async function runAxe(page: Page, label: string): Promise<AxeResults> {
     .options({
       runOnly: { type: 'tag', values: [...WCAG_AA_TAGS] },
       rules: FORCED_RULES,
+      ancestry: true,
     })
     .analyze();
 
