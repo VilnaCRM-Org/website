@@ -23,7 +23,7 @@ function LegalPage({ document }: { document: LegalDocument }): React.ReactElemen
 
   return (
     <Box component="article" sx={styles.wrapper}>
-      <UiTypography component="h1" variant="h2">
+      <UiTypography component="h1" variant="h2" sx={styles.heading}>
         {text.heading}
       </UiTypography>
       <LegalVersion document={document} />

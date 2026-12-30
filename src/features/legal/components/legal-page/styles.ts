@@ -10,6 +10,11 @@ export default {
     overflowWrap: 'anywhere',
   },
 
+  heading: {
+    fontSize: { xs: '1.75rem', md: '2.875rem' },
+    lineHeight: 1.2,
+  },
+
   version: {
     mt: 2,
     mb: 3,
